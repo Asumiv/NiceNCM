@@ -3,9 +3,8 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   const inSpotify = ui?.mode === 'spotify';
   const settingsSelector = '.cmd-icon-setting, a[href="#/m/setting/"]';
   const storageKey = 'NiceNCM.panel.settings';
-  const defaults = { theme: 'auto', highlight: false };
-  const preferences = { ...defaults };
-  let saveMessage = '更改自动保存';
+  const preferences = { theme: 'auto', highlight: false };
+  let saveMessage = '';
   try {
     const saved = JSON.parse(window.localStorage.getItem(storageKey));
     if (['auto', 'light', 'dark'].includes(saved?.theme)) preferences.theme = saved.theme;
@@ -89,12 +88,11 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     label:hover span { color:inherit }
     input:checked + span { color:var(--accent); background:var(--active); box-shadow:0 1px 4px #161d301a }
     [role=switch] { width:100%; min-height:38px; justify-content:space-between }
-    [role=switch]:hover, #reset:hover { color:var(--accent) }
+    [role=switch]:hover { color:var(--accent) }
     [role=switch]::after { content:""; width:32px; height:18px; border-radius:10px;
       background:radial-gradient(circle at 9px 50%, white 6.5px, transparent 7.5px) var(--off) }
     [aria-checked=true]::after {
       background:radial-gradient(circle at 23px 50%, white 6.5px, transparent 7.5px) #fa4059 }
-    #settings footer { margin-top:8px }
     .update { border-top:1px solid var(--line); margin-top:10px; padding-top:11px }
     #check-update { padding:5px 9px; background:var(--track); color:var(--accent); font-weight:600 }
     #check-update:hover:not(:disabled) { background:var(--active) }
@@ -112,7 +110,6 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     #update-notes summary { cursor:pointer }
     #update-notes pre { font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; max-height:132px; overflow:auto }
     #update-guide { display:block; margin-top:4px }
-    #reset { gap:5px; padding:5px 0; font-size:12px; color:var(--dim) }
   </style>
   <section role="dialog" aria-label="NiceNCM">
     <header>
@@ -156,11 +153,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
             stroke-linejoin="round"><path d="M17.5 12A7.8 7.8 0 018 2.5 7.8 7.8 0 1017.5 12Z"/></svg>深色</span></label>
       </div>
       <button role="switch" id="highlight">高亮顶栏声波图标</button>
-      <footer>
-        <small role="status" id="save-status"></small>
-        <button id="reset"><svg width="14" height="14" viewBox="0 0 20 20" stroke="currentColor" fill="none"
-          stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5M3 9a7 7 0 112 6"/></svg>恢复默认</button>
-      </footer>
+      <small role="status" id="save-status" hidden></small>
       <div class="update">
         <div class="row"><span>当前版本 <b id="update-version"></b></span>
           <button type="button" id="check-update" aria-describedby="update-status">检查更新</button>
@@ -209,14 +202,15 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     trigger.classList.toggle('highlight', preferences.highlight);
     for (const input of themes) input.checked = input.value === preferences.theme;
     highlight.setAttribute('aria-checked', preferences.highlight);
-    shadow.getElementById('save-status').textContent = saveMessage;
+    const status = shadow.getElementById('save-status');
+    status.hidden = !saveMessage;
+    status.textContent = saveMessage;
   }
 
-  function savePreferences(reset = false) {
+  function savePreferences() {
     try {
-      if (reset) window.localStorage.removeItem(storageKey);
-      else window.localStorage.setItem(storageKey, JSON.stringify(preferences));
-      saveMessage = reset ? '已恢复默认设置' : '已保存';
+      window.localStorage.setItem(storageKey, JSON.stringify(preferences));
+      saveMessage = '';
     } catch {
       saveMessage = '设置仅本次有效';
     }
@@ -232,10 +226,6 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   highlight.onclick = () => {
     preferences.highlight = !preferences.highlight;
     savePreferences();
-  };
-  shadow.getElementById('reset').onclick = () => {
-    Object.assign(preferences, defaults);
-    savePreferences(true);
   };
   trigger.classList.toggle('highlight', preferences.highlight);
 

@@ -98,10 +98,9 @@
     check(b.find('section.dark') && !b.find('#client').hidden && b.trigger.matches('.highlight'),
       '重新加载后恢复设置');
     b.click('#open');
-    b.click('#reset');
-    check(!data.size && b.find('[value=auto]').checked && !b.trigger.matches('.highlight'), '恢复默认设置');
+    check(!b.find('#reset') && !b.find('#settings footer') && b.find('#save-status').hidden, '设置页不显示保存与重置栏');
     b.click('#back');
-    check(!b.find('#client').hidden, '恢复默认后版本仍可见');
+    check(!b.find('#client').hidden, '返回后版本仍可见');
     b.outside();
     check(!b.panel.host.isConnected, '点击外部收起');
 
