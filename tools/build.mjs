@@ -179,7 +179,7 @@ function main() {
     `/I${buildDirectory}`
   ];
   const nativeObjects = [];
-  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'now_playing.cpp', 'smtc.cpp', 'dllmain.cpp'];
+  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'now_playing.cpp', 'smtc.cpp', 'update_check.cpp', 'dllmain.cpp'];
   for (const source of nativeSources) {
     const sourcePath = join(root, 'native', source);
     const objectPath = join(objDirectory, source.replace(/\.cpp$/, '.obj'));
@@ -198,13 +198,23 @@ function main() {
     `/OUT:${outputDll}`,
     `/IMPLIB:${join(buildDirectory, 'msimg32.lib')}`,
     `/PDB:${join(buildDirectory, 'msimg32.pdb')}`,
-    'user32.lib', 'dwmapi.lib', 'ws2_32.lib', 'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib',
+    'user32.lib', 'dwmapi.lib', 'ws2_32.lib', 'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib', 'shell32.lib', 'ole32.lib',
     ...nativeObjects,
     ...minhookObjects
   ], 'link-msimg32'), 'link msimg32.dll');
 
   if (!existsSync(outputDll)) throw new Error('build/msimg32.dll was not produced.');
   console.log(`[NiceNCM] Built ${outputDll} (${statSync(outputDll).size} bytes)`);
+  if (process.argv.includes('--check-updates')) {
+    const check = join(buildDirectory, 'update-check-test.exe');
+    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + join(objDirectory, 'update-check-test.obj'),
+      join(root, 'test', 'update-check-native.cpp')], 'update-check-test'), 'compile update channel fixtures');
+    ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check,
+      join(objDirectory, 'update-check-test.obj'), 'winhttp.lib', 'shell32.lib', 'ole32.lib'], 'update-check-test-link'), 'link update channel fixtures');
+    const result = runTool(check, [], 'update-check-test-run');
+    ensureSuccess(result, 'update channel fixtures');
+    console.log(result.stdout.trim());
+  }
   if (process.argv.includes('--check-smtc')) {
     const check = join(buildDirectory, 'smtc-check.exe');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + join(objDirectory, 'check.obj'),

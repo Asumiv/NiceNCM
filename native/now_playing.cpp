@@ -27,6 +27,7 @@
 #include "log.h"
 #include "now_playing.h"
 #include "smtc.h"
+#include "update_check.h"
 
 namespace nicencm::now_playing {
 namespace {
@@ -1134,6 +1135,16 @@ void handleClient(SOCKET socket) {
             respond(socket, 204, "text/plain; charset=utf-8", "");
         } else if (request.path == "/nicencm/status" && request.method == "GET") {
             respond(socket, 200, "application/json; charset=utf-8", statusJson());
+        } else if (request.target == "/nicencm/open-release" && request.method == "POST") {
+            const char* type = "application/json; charset=utf-8";
+            if (!internalAuthorized) respond(socket, 403, type, forbidden());
+            else respond(socket, 200, type, update_check::openRelease(request.body));
+        } else if ((request.target == "/nicencm/check-update" ||
+                    request.target == "/nicencm/update-notes") && request.method == "GET") {
+            const char* type = "application/json; charset=utf-8";
+            if (!internalAuthorized) respond(socket, 403, type, forbidden());
+            else respond(socket, 200, type, request.target == "/nicencm/check-update" ?
+                         update_check::latestReleaseJson() : update_check::releaseNotesJson());
         } else if (request.path == "/nicencm/fullscreen-frame" && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());

@@ -1,0 +1,239 @@
+// Release metadata and scheduling shared by both NiceNCM interfaces.
+(function (root) {
+  'use strict';
+  const storageKey = 'NiceNCM.updateCheck.v2';
+  const releases = 'https://github.com/Asumiv/NiceNCM/releases';
+  const bridge = 'http://127.0.0.1:9863/nicencm/';
+  const maxTtl = 7 * 24 * 60 * 60;
+  const interval = 60 * 60 * 1000;
+  const accepted = ['not-found', 'limited', 'unavailable', 'unexpected', 'busy'];
+  const atomNs = 'http://www.w3.org/2005/Atom';
+  let saved, pending, atomNote, firstTimer, timer, scanning = false;
+  const listeners = new Set();
+
+  function version(value) {
+    if (typeof value !== 'string' || value.length > 128) return null;
+    const m = /^[vV]?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(value);
+    if (!m || m[0] !== value || (m[4] && m[4].split('.').some(id => /^0\d+$/.test(id)))) return null;
+    return { components: m.slice(1, 4), prerelease: !!m[4] };
+  }
+
+  function stable(tag) {
+    const parsed = version(tag);
+    return parsed && !parsed.prerelease;
+  }
+
+  function tagFromLink(value) {
+    const prefix = releases + '/tag/';
+    if (typeof value !== 'string' || !value.startsWith(prefix)) return null;
+    try {
+      const tag = decodeURIComponent(value.slice(prefix.length));
+      return stable(tag) ? tag : null;
+    } catch (_) { return null; }
+  }
+
+  function plain(value) {
+    if (typeof value !== 'string') return '';
+    const text = value.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]/g, '').trim();
+    return text.length > 6000 ? text.slice(0, 6000) + '…' : text;
+  }
+
+  function ttl(raw) {
+    return Number.isInteger(raw.ttlSeconds) ? Math.max(0, Math.min(raw.ttlSeconds, maxTtl)) : 0;
+  }
+
+  function normalize(raw) {
+    if (!raw || !['api', 'page', ''].includes(raw.source)) return { status: 'unexpected', ttlSeconds: 60 };
+    if (accepted.includes(raw.status)) return { status: raw.status, ttlSeconds: ttl(raw) };
+    if (raw.status === 'release' && raw.source === 'page' && stable(raw.tag))
+      return { status: 'release', source: 'page', tag: raw.tag, notes: '', ttlSeconds: ttl(raw) };
+    if (raw.status === 'metadata' && (raw.source === 'api' || raw.source === 'page')) {
+      try {
+        const release = JSON.parse(raw.data);
+        if (stable(release.tag_name) && release.draft === false && release.prerelease === false &&
+            tagFromLink(release.html_url) === release.tag_name)
+          return { status: 'release', source: raw.source, tag: release.tag_name,
+            notes: raw.source === 'api' ? plain(release.body) : '', ttlSeconds: ttl(raw) };
+      } catch (_) {}
+    }
+    return { status: 'unexpected', ttlSeconds: 60 };
+  }
+
+  function readCache() {
+    const now = Date.now();
+    const valid = item => item && Number.isFinite(item.expires) &&
+      item.expires > now && item.expires - now <= maxTtl * 1000;
+    if (valid(saved)) return saved.result;
+    try {
+      const found = JSON.parse(root.localStorage.getItem(storageKey));
+      if (valid(found)) {
+        const value = found.result;
+        if (value?.status === 'release' && stable(value.tag) && ['page', 'api'].includes(value.source))
+          saved = { expires: found.expires, result: { ...value, notes: plain(value.notes) } };
+        else if (value && accepted.includes(value.status)) saved = found;
+        else return null;
+        return saved.result;
+      }
+    } catch (_) { /* Keep the session cache if storage is unavailable. */ }
+    return null;
+  }
+
+  function remember(result) {
+    if (result.ttlSeconds <= 0) return result;
+    saved = { expires: Date.now() + result.ttlSeconds * 1000, result };
+    writeCache();
+    return result;
+  }
+
+  function writeCache() {
+    try { root.localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (_) {}
+  }
+
+  async function request(path, timeout, payload) {
+    if (typeof root.__NiceNCMToken !== 'string' || !root.__NiceNCMToken) throw new Error('missing loopback token');
+    const controller = new root.AbortController();
+    let deadline;
+    try {
+      const response = (async () => {
+        const reply = await root.fetch(bridge + path, {
+          method: payload === undefined ? 'GET' : 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
+          referrerPolicy: 'no-referrer', redirect: 'error',
+          headers: { 'X-NiceNCM-Token': root.__NiceNCMToken }, signal: controller.signal,
+          ...(payload === undefined ? {} : { body: payload })
+        });
+        if (!reply.ok) throw new Error('update bridge unavailable');
+        const bytes = await reply.arrayBuffer();
+        if (bytes.byteLength > 2 * 1024 * 1024) throw new Error('update metadata too large');
+        return JSON.parse(new root.TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      })();
+      const overdue = new Promise((_, reject) => {
+        deadline = root.setTimeout(() => { controller.abort(); reject(new Error('update timed out')); }, timeout);
+      });
+      return await Promise.race([response, overdue]);
+    } finally { root.clearTimeout(deadline); }
+  }
+
+  function getLatest() {
+    if (pending) return pending;
+    const cached = readCache();
+    if (cached) return Promise.resolve(cached);
+    pending = request('check-update', 25000).then(normalize,
+      () => ({ status: 'unavailable', ttlSeconds: 60 })).then(remember).finally(() => { pending = null; });
+    return pending;
+  }
+
+  function htmlText(html) {
+    const template = root.document.createElement('template');
+    template.innerHTML = html;  // Inert: it is not added to the document.
+    let output = '';
+    function walk(node, depth) {
+      if (depth > 32 || output.length > 6000) return;
+      if (node.nodeType === 3) { output += node.nodeValue; return; }
+      const tag = node.localName;
+      if (['script', 'style', 'iframe', 'object', 'template', 'svg'].includes(tag)) return;
+      if (tag === 'li') output += '\n• ';
+      for (const child of node.childNodes) walk(child, depth + 1);
+      if (['p', 'div', 'li', 'br', 'pre', 'h1', 'h2', 'h3', 'h4'].includes(tag)) output += '\n';
+    }
+    walk(template.content, 0);
+    return plain(output);
+  }
+
+  function atomNotes(xml, tag) {
+    if (typeof xml !== 'string' || /<!DOCTYPE|<!ENTITY/i.test(xml)) return '';
+    const feed = new root.DOMParser().parseFromString(xml, 'application/xml').documentElement;
+    if (feed?.localName !== 'feed' || feed.namespaceURI !== atomNs) return '';
+    const entries = Array.from(feed.children).filter(e => e.localName === 'entry' && e.namespaceURI === atomNs);
+    for (const entry of entries.slice(0, 50)) {
+      const nodes = Array.from(entry.children).filter(e => e.namespaceURI === atomNs);
+      if (!nodes.some(n => n.localName === 'link' && tagFromLink(n.getAttribute('href')) === tag)) continue;
+      const content = nodes.find(n => n.localName === 'content' || n.localName === 'summary');
+      if (!content) return '';
+      const type = content.getAttribute('type');
+      return type === 'html' ? htmlText(content.textContent) : type === 'xhtml' ?
+        htmlText(content.firstElementChild?.outerHTML || '') : plain(content.textContent);
+    }
+    return '';
+  }
+
+  function fetchNotes(result) {
+    if (result.notes || result.notesChecked || result.source !== 'page') return Promise.resolve(result.notes);
+    if (atomNote?.result === result) return atomNote.promise;
+    const promise = request('update-notes', 5000).then(payload => atomNotes(payload.xml, result.tag))
+      .catch(() => '').then(notes => {
+        result.notes = notes;
+        result.notesChecked = true;
+        if (saved?.result === result) writeCache();
+        return notes;
+      });
+    atomNote = { result, promise };
+    return promise;
+  }
+
+  async function check(currentTag) {
+    const current = version(currentTag);
+    if (!current) return { status: 'unexpected', releaseUrl: releases };
+    const result = await getLatest();
+    if (result.status !== 'release') return { status: result.status, releaseUrl: releases };
+    const latest = version(result.tag);
+    let compare = 0;
+    for (let i = 0; i < 3 && !compare; i++) {
+      const a = latest.components[i], b = current.components[i];
+      compare = a.length - b.length || (a === b ? 0 : a > b ? 1 : -1);
+    }
+    if (!compare && current.prerelease) compare = 1;
+    return {
+      status: compare > 0 ? 'update' : compare < 0 ? 'ahead' : 'current',
+      tag: result.tag,
+      notes: compare > 0 ? await fetchNotes(result) : '',
+      releaseUrl: releases + '/tag/' + encodeURIComponent(result.tag)
+    };
+  }
+
+  async function tick() {
+    if (scanning || !listeners.size) return;
+    scanning = true;
+    try {
+      for (const item of [...listeners]) {
+        const result = await check(item.currentTag);
+        if (listeners.has(item)) {
+          try { item.notify(result); } catch (_) {}
+        }
+      }
+    } finally { scanning = false; }
+  }
+
+  function stop() {
+    root.clearTimeout(firstTimer);
+    root.clearInterval(timer);
+    firstTimer = timer = undefined;
+    listeners.clear();
+  }
+
+  function start(currentTag, notify) {
+    if (typeof notify !== 'function') return () => {};
+    const item = { currentTag, notify };
+    listeners.add(item);
+    if (timer === undefined) {
+      firstTimer = root.setTimeout(tick, 0);
+      timer = root.setInterval(tick, interval);
+      root.addEventListener('pagehide', stop, { once: true });
+    }
+    return () => {
+      listeners.delete(item);
+      if (!listeners.size) {
+        root.removeEventListener('pagehide', stop);
+        stop();
+      }
+    };
+  }
+
+  async function openRelease(url) {
+    const tag = url === releases ? '' : tagFromLink(url);
+    if (tag === null) throw new Error('invalid NiceNCM release URL');
+    const result = await request('open-release', 8000, tag);
+    if (!result || result.ok !== true) throw new Error('default browser unavailable');
+  }
+
+  root.NiceNCM._updateCheck = Object.freeze({ check, openRelease, releases, start });
+})(window);

@@ -917,7 +917,7 @@
               <button class="icon-button" id="lyrics-comments" aria-label="歌曲评论" aria-expanded="false" aria-controls="comments-panel" title="歌曲评论">${icon("comments")}</button>
               <button class="icon-button" id="lyrics-fullscreen" aria-label="全屏歌词" aria-pressed="false">${icon("fullscreen")}</button>
             </div>
-            <div id="sleeve"><div id="sleeve-cover"></div><div class="lyrics-heading"><span id="lyrics-song">歌曲</span><small id="lyrics-artist"></small></div></div>
+            <div id="sleeve"><div id="sleeve-cover"></div><div class="lyrics-heading"><span id="lyrics-song">歌曲</span><small id="lyrics-artist"></small><small id="lyrics-source" title="原歌词来源没有歌词时，自动使用曲目信息向 LRCLIB 联网查询。" hidden></small></div></div>
             <div class="lyrics-scroll" id="lyrics-scroll"><p class="lyrics-status" id="lyrics-status" role="status"></p><div class="lyrics-lines" id="lyrics-lines"></div><button class="lyrics-retry" id="lyrics-retry" hidden>重试</button></div>
           </section>
           <aside id="comments-panel" aria-label="歌曲评论" hidden></aside>
@@ -2066,7 +2066,7 @@
       lyricLines = Array.isArray(result && result.lines) ? result.lines : [];
       lyricSynced = !!(result && result.synced);
       lyricActive = -2;
-      $("#lyrics-status").textContent = lyricLines.length ? "" : "这首歌暂时没有歌词";
+      $("#lyrics-status").textContent = lyricLines.length ? "" : result?.instrumental ? "纯音乐，无歌词" : "这首歌暂时没有歌词";
       $("#lyrics-lines").innerHTML = lyricLines.map(function (line) {
         const text = line.words?.length > 1 ? line.words.map(word => '<span data-word>' + escape(word.text) + '</span>').join("") : escape(line.text);
         var content = '<span>' + text + '</span>' +
@@ -2096,6 +2096,9 @@
       }
       $("#lyrics-song").textContent = value.song ? value.song.name : "尚未播放歌曲";
       $("#lyrics-artist").innerHTML = value.song ? artistLinks(value.song) : "";
+      const source = $("#lyrics-source");
+      source.hidden = value.source !== "LRCLIB";
+      source.textContent = source.hidden ? "" : "歌词来源：LRCLIB";
       $("#lyrics-retry").hidden = value.status !== "error";
       showLyrics(value);
       if (value.status === "ready") return;

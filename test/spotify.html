@@ -105,7 +105,7 @@
   const music = {
     library, player, volume: () => .7, initialized: library.initialize(), ready: Promise.resolve(),
     play: async (song, options) => plays.push({ song, ...options }), onError: () => noop,
-    lyrics: { subscribe(fn) { onLyrics = fn; return noop; }, setVisible(open) {
+    lyrics: { setExternalEnabled() { throw Error("外部歌词不应由旧设置控制"); }, subscribe(fn) { onLyrics = fn; return noop; }, setVisible(open) {
       if (open) onLyrics({ song: current.song, status: "loading", lines: [] });
     } }
   };
@@ -156,7 +156,7 @@
     current.playback.duration = 218;
     current.playback.current = 84;
   }
-  const preferences = {};
+  const preferences = location.hash === "#external-lyrics" ? { externalLyrics: false } : {};
   let apply;
   const settings = { get: () => preferences, subscribe(fn) { apply = fn; return noop; },
     set(key,value) { preferences[key] = value; apply(preferences); } };
@@ -171,6 +171,19 @@
   }
   async function run() {
     await settle();
+    if (location.hash === "#external-lyrics") {
+      await click("#lyrics-toggle");
+      const push = extra => onLyrics({ song: current.song, status: "ready", lines: [], source: "LRCLIB", ...extra });
+      push({ synced: true, lines: [{ time: 1, text: "Fixture <one>" }] });
+      check(!$("#lyrics-source").hidden && $("#lyrics-source").textContent.includes("LRCLIB"), "忽略旧设置，外部来源仍可见");
+      check($("#lyrics-source").title.includes("自动") && $("#lyrics-source").title.includes("联网"), "说明自动联网查询");
+      check($("#lyrics-lines button")?.textContent === "Fixture <one>", "同步歌词安全渲染为可定位的行");
+      push({ synced: false, lines: [{ time: null, text: "Fixture plain" }] });
+      check($("#lyrics-lines p")?.textContent === "Fixture plain" && !$("#lyrics-lines button"), "纯文本不伪造时间");
+      push({ instrumental: true }); check($("#lyrics-status").textContent.includes("纯音乐"), "纯音乐独立状态");
+      push({ source: null }); check($("#lyrics-source").hidden && $("#lyrics-status").textContent.includes("没有歌词"), "空结果清除来源");
+      result.textContent = "PASS"; return;
+    }
     if (location.hash === "#bar-check") {
       const app = $(".app"), bar = $(".player");
       const waitHide = () => new Promise(resolve => setTimeout(resolve, 950));

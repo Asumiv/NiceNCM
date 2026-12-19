@@ -95,6 +95,23 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     [aria-checked=true]::after {
       background:radial-gradient(circle at 23px 50%, white 6.5px, transparent 7.5px) #fa4059 }
     #settings footer { margin-top:8px }
+    .update { border-top:1px solid var(--line); margin-top:10px; padding-top:11px }
+    #check-update { padding:5px 9px; background:var(--track); color:var(--accent); font-weight:600 }
+    #check-update:hover:not(:disabled) { background:var(--active) }
+    #check-update:disabled { opacity:.65; cursor:wait }
+    #check-update:focus-visible, #release-link:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+    #update-status { display:block; margin-top:5px; overflow-wrap:anywhere }
+    #release-link { display:inline-block; margin-top:4px; color:var(--accent); font-size:12px }
+    #release-link:hover { text-decoration:underline }
+    #release-link:disabled { opacity:.65; cursor:wait }
+    #release-address { box-sizing:border-box; position:static; width:100%; height:auto; opacity:1; margin-top:5px;
+      padding:5px; color:inherit; background:var(--track); border:1px solid var(--line); border-radius:6px; font:inherit }
+    #update-available { margin-top:10px; color:var(--accent); font-size:12px }
+    #update-available:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+    #update-notes { margin-top:6px; font-size:12px }
+    #update-notes summary { cursor:pointer }
+    #update-notes pre { font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; max-height:132px; overflow:auto }
+    #update-guide { display:block; margin-top:4px }
     #reset { gap:5px; padding:5px 0; font-size:12px; color:var(--dim) }
   </style>
   <section role="dialog" aria-label="NiceNCM">
@@ -112,6 +129,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     <div id="overview">
       <div class="row">插件状态<span class="status">已加载</span></div>
       <div class="row" id="client">网易云音乐<span id="version"></span></div>
+      <button type="button" id="update-available" hidden></button>
       <button id="spotify" class="${inSpotify ? 'original' : ''}" type="button">${inSpotify ? '切换到原版界面' : '切换到 Spotify 界面'}<span aria-hidden="true">→</span></button>
       <small id="music-error" role="alert" hidden></small>
       <footer>
@@ -143,6 +161,17 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
         <button id="reset"><svg width="14" height="14" viewBox="0 0 20 20" stroke="currentColor" fill="none"
           stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5M3 9a7 7 0 112 6"/></svg>恢复默认</button>
       </footer>
+      <div class="update">
+        <div class="row"><span>当前版本 <b id="update-version"></b></span>
+          <button type="button" id="check-update" aria-describedby="update-status">检查更新</button>
+        </div>
+        <small id="update-status" role="status">启动时与运行期间每小时检查，不会自动安装。</small>
+        <details id="update-notes" hidden><summary>更新日志</summary><pre></pre></details>
+        <small id="update-guide" hidden>请到 GitHub 发布页查看更新内容并下载安装器。</small>
+        <button type="button" id="release-link" hidden>查看 GitHub 发布页 ↗</button>
+        <small id="release-open-error" role="status" hidden>未能打开浏览器，可复制下方链接。</small>
+        <input id="release-address" type="text" aria-label="GitHub 发布页链接" readonly hidden>
+      </div>
     </div>
   </section>`;
   shadow.querySelector('#brand small').textContent = 'v' + manifest.version;
@@ -209,6 +238,114 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   };
   trigger.classList.toggle('highlight', preferences.highlight);
 
+  const updateCheck = window.NiceNCM?._updateCheck;
+  const checkUpdate = shadow.getElementById('check-update');
+  const updateStatus = shadow.getElementById('update-status');
+  const releaseLink = shadow.getElementById('release-link');
+  const releaseOpenError = shadow.getElementById('release-open-error');
+  const releaseAddress = shadow.getElementById('release-address');
+  const updateHint = shadow.getElementById('update-available');
+  const updateNotes = shadow.getElementById('update-notes');
+  const updateGuide = shadow.getElementById('update-guide');
+  const seenKey = 'NiceNCM.seenUpdate';
+  const displayVersion = tag => /^[vV]/.test(tag) ? tag : 'v' + tag;
+  const badge = document.createElement('span');
+  badge.hidden = true;
+  badge.setAttribute('aria-hidden', 'true');
+  badge.style.cssText = 'position:absolute;right:0;top:0;width:7px;height:7px;border-radius:50%;background:#fa4059;pointer-events:none';
+  const triggerTitle = trigger.title || 'NiceNCM';
+  if (!getComputedStyle(trigger).position || getComputedStyle(trigger).position === 'static')
+    trigger.style.position = 'relative';
+  trigger.append(badge);
+
+  let newest, seenTag, releaseUrl;
+  try { seenTag = window.localStorage.getItem(seenKey); } catch (_) {}
+  shadow.getElementById('update-version').textContent = displayVersion(manifest.version);
+  if (!updateCheck) checkUpdate.hidden = true;
+
+  function paintBadge() {
+    badge.hidden = !newest || newest.tag === seenTag;
+    trigger.title = badge.hidden ? triggerTitle : 'NiceNCM：发现新版本 ' + displayVersion(newest.tag);
+    updateHint.hidden = !newest;
+    if (newest) updateHint.textContent = '发现新版本 ' + displayVersion(newest.tag) + ' →';
+  }
+
+  function markSeen() {
+    if (!newest) return;
+    seenTag = newest.tag;
+    try { window.localStorage.setItem(seenKey, seenTag); } catch (_) {}
+    paintBadge();
+  }
+
+  function renderUpdate(result) {
+    updateNotes.hidden = !result.notes;
+    updateNotes.open = false;
+    updateNotes.querySelector('pre').textContent = result.notes || '';
+    updateGuide.hidden = result.status !== 'update' || !!result.notes;
+    switch (result.status) {
+      case 'update': updateStatus.textContent = '发现新版本 ' + displayVersion(result.tag) + '。'; break;
+      case 'current': updateStatus.textContent = '已是最新正式版。'; break;
+      case 'ahead': updateStatus.textContent = '当前版本比最新正式版更新。'; break;
+      case 'not-found': updateStatus.textContent = '没有找到公开的正式版。'; break;
+      case 'limited': updateStatus.textContent = 'GitHub 暂时限制访问，请稍后再试。'; break;
+      case 'busy': updateStatus.textContent = '另一个检查正在进行，请稍后再试。'; break;
+      case 'unexpected': updateStatus.textContent = '暂时无法识别 GitHub 发布版本。'; break;
+      default: updateStatus.textContent = '暂时无法检查更新，请稍后再试。';
+    }
+    releaseUrl = result.releaseUrl;
+    releaseLink.hidden = false;
+    releaseOpenError.hidden = releaseAddress.hidden = true;
+  }
+
+  releaseLink.onclick = async () => {
+    if (!releaseUrl || releaseLink.disabled) return;
+    const requested = releaseUrl;
+    releaseLink.disabled = true;
+    releaseOpenError.hidden = releaseAddress.hidden = true;
+    try { await updateCheck.openRelease(requested); }
+    catch (_) {
+      if (releaseUrl === requested && !releaseLink.hidden) {
+        releaseOpenError.hidden = releaseAddress.hidden = false;
+        releaseAddress.value = requested;
+        releaseAddress.focus();
+        releaseAddress.select();
+      }
+    } finally { releaseLink.disabled = false; }
+  };
+
+  function rememberUpdate(result) {
+    if (result.status === 'update') newest = result;
+    else if (['current', 'ahead', 'not-found'].includes(result.status)) newest = null;
+    paintBadge();
+  }
+
+  checkUpdate.onclick = async () => {
+    if (!updateCheck || checkUpdate.disabled) return;
+    checkUpdate.disabled = true;
+    releaseLink.hidden = updateNotes.hidden = updateGuide.hidden = releaseOpenError.hidden = releaseAddress.hidden = true;
+    updateStatus.textContent = '正在检查…';
+    try {
+      const result = await updateCheck.check(manifest.version);
+      rememberUpdate(result);
+      if (!settingsPage.hidden && popup.isConnected && result.status === 'update') markSeen();
+      renderUpdate(result);
+    } catch (_) {
+      renderUpdate({ status: 'unavailable', releaseUrl: updateCheck.releases });
+    } finally { checkUpdate.disabled = false; }
+  };
+
+  updateHint.onclick = () => openButton.click();
+  updateCheck?.start?.(manifest.version, result => {
+    rememberUpdate(result);
+    if (result.status === 'update' && !checkUpdate.disabled) {
+      renderUpdate(result);
+      if (!settingsPage.hidden && popup.isConnected) markSeen();
+    }
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === seenKey) { seenTag = event.newValue; paintBadge(); }
+  });
+
   function showSettings(show) {
     settingsPage.hidden = !show;
     shadow.getElementById('settings-title').hidden = !show;
@@ -216,6 +353,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     shadow.getElementById('brand').hidden = show;
     panel.setAttribute('aria-label', show ? 'NiceNCM 插件设置' : 'NiceNCM');
     panel.scrollTop = 0;
+    if (show && newest && !checkUpdate.disabled) { renderUpdate(newest); markSeen(); }
   }
   openButton.onclick = () => {
     showSettings(true);

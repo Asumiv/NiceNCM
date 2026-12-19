@@ -17,7 +17,7 @@
   }
 
   // Each frame simulates a fresh client page, with storage isolated from the browser profile.
-  async function mount(data = new Map(), blocked = false) {
+  async function mount(data = new Map(), blocked = false, updateCheck, bridgeFetch, mode = 'original') {
     const frame = document.createElement('iframe');
     await new Promise(resolve => {
       frame.onload = resolve;
@@ -26,7 +26,14 @@
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
     doc.body.innerHTML = '<div style="position:absolute;right:48px;top:-20px"><i class="cmd-icon-setting"></i></div>';
+    if (mode === 'spotify') {
+      const theme = doc.createElement('div');
+      theme.id = 'nicencm-spotify';
+      theme.attachShadow({ mode: 'open' }).innerHTML = '<button id="plugin-entry" type="button">⌁</button>';
+      doc.body.append(theme);
+    }
     win.APP_CONF = { appver: '3.1.44.205670' };
+    win.NiceNCM = { _updateCheck: updateCheck };
     Object.defineProperty(win, 'localStorage', { get() {
       if (blocked) throw new Error('storage blocked');
       return {
@@ -35,14 +42,27 @@
         removeItem: key => data.delete(key)
       };
     } });
+    if (bridgeFetch) {
+      win.__NiceNCMToken = 'local-fixture';
+      win.fetch = bridgeFetch;
+      await new Promise((resolve, reject) => {
+        const sdk = doc.createElement('script');
+        sdk.src = new URL('../src/sdk/update-check.js', location.href);
+        sdk.onload = resolve;
+        sdk.onerror = reject;
+        doc.body.append(sdk);
+      });
+    }
     await new Promise((resolve, reject) => {
-      win.plugin = { onLoad: load => resolve(load({ manifest: { version: '0.2.0' } })) };
+      win.plugin = { onLoad: load => resolve(load({ manifest: { version: '0.2.0' },
+        ui: mode === 'spotify' ? { mode } : undefined })) };
       const script = doc.createElement('script');
       script.src = new URL('../plugins/NiceNCM/main.js', location.href);
       script.onerror = () => reject(new Error('无法加载 main.js'));
       doc.body.append(script);
     });
-    const trigger = doc.querySelector('#nicencm-entry').shadowRoot.querySelector('button');
+    const trigger = mode === 'spotify' ? doc.querySelector('#nicencm-spotify').shadowRoot.getElementById('plugin-entry')
+      : doc.querySelector('#nicencm-entry').shadowRoot.querySelector('button');
     trigger.click();
     const panel = doc.querySelector('#nicencm-panel').shadowRoot;
     const find = selector => panel.querySelector(selector);
@@ -91,6 +111,84 @@
     check(blocked.find('#save-status').textContent.includes('仅本次'), '存储不可用时显示提示');
     blocked.frame.remove();
 
+    let finishUpdate, opened, checks = 0;
+    const releaseUrl = 'https://github.com/Asumiv/NiceNCM/releases/tag/v0.4.2';
+    const updatePage = await mount(new Map(), false, {
+      check(version) {
+        check(version === '0.2.0', '使用实际插件版本，而不是网易云客户端版本');
+        checks++;
+        return new Promise(resolve => { finishUpdate = resolve; });
+      },
+      async openRelease(url) { opened = url; }
+    });
+    updatePage.click('#open');
+    check(checks === 0 && updatePage.find('#update-version').textContent === 'v0.2.0', '设置页不会自动检查');
+    updatePage.click('#check-update');
+    updatePage.click('#check-update');
+    check(checks === 1 && updatePage.find('#check-update').disabled &&
+      updatePage.find('#update-status').textContent === '正在检查…', '检查中阻止重复操作');
+    finishUpdate({ status: 'update', tag: 'v0.4.2', releaseUrl });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(!updatePage.find('#check-update').disabled &&
+      updatePage.find('#update-status').textContent.includes('v0.4.2') &&
+      !updatePage.find('#release-link').hidden, '检查完成后显示新版本和发布页按钮');
+    updatePage.click('#release-link');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(opened === releaseUrl && updatePage.find('#release-address').hidden,
+      '原版界面使用默认浏览器入口打开官方发布页');
+    updatePage.frame.remove();
+
+    let spotifyOpened;
+    const spotify = await mount(new Map(), false, {
+      async check() { return { status: 'update', tag: 'v0.4.2', releaseUrl }; },
+      async openRelease(url) {
+        spotifyOpened = url;
+        throw new Error('browser unavailable');
+      }
+    }, undefined, 'spotify');
+    spotify.click('#open');
+    spotify.click('#check-update');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    spotify.click('#release-link');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const address = spotify.find('#release-address');
+    check(spotifyOpened === releaseUrl && !spotify.find('#release-open-error').hidden &&
+      !address.hidden && address.value === releaseUrl && address.selectionEnd === releaseUrl.length,
+      'Spotify 界面同样打开发布页；失败时提供可复制的官方链接');
+    spotify.frame.remove();
+
+    const updateData = new Map();
+    const fetched = [];
+    const feed = '<feed xmlns="http://www.w3.org/2005/Atom"><entry>' +
+      '<link href="https://github.com/Asumiv/NiceNCM/releases/tag/v0.4.3"/>' +
+      '<content type="html">&lt;p&gt;不能显示这条&lt;/p&gt;</content></entry><entry>' +
+      '<link href="https://github.com/Asumiv/NiceNCM/releases/tag/v0.4.2"/>' +
+      '<content type="html">&lt;p&gt;新增中文更新 🧪&lt;/p&gt;&lt;script&gt;恶意脚本&lt;/script&gt;' +
+      '&lt;ul&gt;&lt;li&gt;修复播放&lt;/li&gt;&lt;/ul&gt;</content></entry></feed>';
+    let notifyAtom;
+    const atomRequested = new Promise(resolve => { notifyAtom = resolve; });
+    const automatic = await mount(updateData, false, undefined, async url => {
+      const path = url.split('/').pop();
+      fetched.push(path);
+      const payload = path === 'check-update'
+        ? { status: 'release', source: 'page', tag: 'v0.4.2', ttlSeconds: 1800 }
+        : { xml: feed };
+      if (path === 'update-notes') notifyAtom();
+      return { ok: true, arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(payload)).buffer };
+    });
+    await atomRequested;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(fetched.join(',') === 'check-update,update-notes' &&
+      automatic.trigger.title.includes('发现新版本'), '启动时自动检查和角标提示');
+    automatic.click('#update-available');
+    const notes = automatic.find('#update-notes pre').textContent;
+    check(!automatic.find('#update-notes').hidden && notes.includes('新增中文更新 🧪') &&
+      notes.includes('修复播放') && !notes.includes('不能显示') && !notes.includes('恶意脚本'),
+      '匹配版本的 Atom 更新日志应为安全纯文本且保留中文');
+    check(!automatic.trigger.title.includes('发现新版本') &&
+      updateData.get('NiceNCM.seenUpdate') === 'v0.4.2', '查看更新后记住该版本');
+    automatic.frame.remove();
+
     const light = await mount();
     const dark = await mount();
     // Resizing closes the popover. Wait for all frames to have their final sizes before previewing.
@@ -99,7 +197,11 @@
       page.frame.contentWindow.dispatchEvent(new Event('resize'));
       check(!page.panel.host.isConnected, '窗口尺寸变化后应收起面板');
     }
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await new Promise(resolve => {
+      // Background/headless browsers may pause animation frames.
+      const timer = setTimeout(resolve, 100);
+      requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
+    });
     for (const page of pages) page.trigger.click();
     light.click('#open');
     dark.click('#open');

@@ -2,6 +2,7 @@
 (function (root) {
   "use strict";
   var lrcTimestamp = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  var lrcHeader = /^\[(?:al|ar|au|by|length|offset|re|ti|ve):[^\]]*\]$/i;
 
   function parseLyricRows(source) {
     return String(source || "").split(/\r?\n/).map(function (row) {
@@ -73,7 +74,8 @@
   }
 
   function parseLyrics(response, options) {
-    if (response.nolyric || response.uncollected) return { lines: [], synced: false };
+    if (response.nolyric || response.uncollected) return response.nolyric === true && !response.uncollected ?
+      { lines: [], synced: false, instrumental: true } : { lines: [], synced: false };
     var keepWords = options && options.wordTimed === true;
     var lrcRows = parseLyricRows(response.lrc && response.lrc.lyric);
     var primaryRows = lrcRows;
@@ -100,7 +102,10 @@
       if (!credits.length) credits = primaryRows.filter(function (row) { return row.time !== null; });
       return { lines: credits.concat(primary).sort(byTime), synced: true };
     }
-    var plain = lrcRows.map(function (row) { return { time: null, text: row.text }; });
+    // Headers, credits and bare timestamps alone are not lyrics.
+    var plain = lrcRows.filter(function (row) { return row.time === null && !lrcHeader.test(row.text); })
+      .map(function (row) { return { time: null, text: row.text.replace(lrcTimestamp, "").trim() }; })
+      .filter(function (row) { return row.text; });
     return { lines: plain, synced: false };
   }
 
@@ -227,7 +232,7 @@
         translatedWords: line.translationWords?.map(timedWord), romanWords: line.romanizationWords?.map(timedWord),
         isBG: false, isDuet: false };
     }) : [];
-    return { lines, timedLines, synced: timedLines.length > 0, source };
+    return { lines, timedLines, synced: timedLines.length > 0, source, ...(result.instrumental ? { instrumental: true } : {}) };
   }
 
   function fromTtml(timedLines) {
@@ -269,6 +274,77 @@
     return words.reduce((sung, word, i) => sung + weights.lengths[i] * fraction(word.time, word.endTime), 0) / weights.total;
   }
 
+  // Cross-catalog lookup uses public track metadata, never host APIs, cookies or local paths.
+  const tidy = value => typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  const fold = value => tidy(value).normalize("NFKC").toLowerCase();
+  function externalSignature(song, playback) {
+    const unsafe = v => /\\|^(?:[a-z][a-z0-9+.-]*:\/|\/|\.{1,2}\/)|[\u0000-\u001f\u007f]/i.test(v) ||
+      /\/[^/]+\.(?:flac|mp3|m4a|wav|ogg|aac|wma|aiff|ape|alac|opus|lrc)$/i.test(v) || v.length > 240;
+    const title = tidy(song?.name);
+    const people = song?.ar || song?.artists || song?.artist;
+    const names = (Array.isArray(people) ? people : [people]).map(p => tidy(p?.name || p));
+    const artist = names.join(", ");
+    const duration = Math.round(Number(song?.dt || song?.duration || Number(playback?.duration) * 1000) / 1000);
+    if (!title || unsafe(title) || !names.length || names.some(n => !n || unsafe(n) ||
+        /^(?:本地音乐|未知(?:歌手|艺术家)?|unknown(?: artist)?)$/i.test(n)) || unsafe(artist) ||
+        !Number.isFinite(duration) || duration < 1 || duration > 3600) return null;
+    let album = tidy(song?.al?.name || song?.album?.name || song?.album);
+    if (unsafe(album) || /^(?:本地文件|未知专辑|unknown album)$/i.test(album)) album = "";
+    return { title, artist, album, duration };
+  }
+
+  // Cache matches and real misses separately from transient failures; retry never bypasses rate limits.
+  const externalCache = new Map();
+  let nextLookup = 0;
+  function remember(key, document) {
+    if (externalCache.size >= 64 && !externalCache.has(key)) externalCache.delete(externalCache.keys().next().value);
+    externalCache.set(key, { document, expires: Date.now() + (document ? 3600000 : 300000) });
+    return document;
+  }
+  function externalDocument(record, track) {
+    if (fold(record?.trackName) !== fold(track.title) || fold(record?.artistName) !== fold(track.artist) ||
+        (track.album && fold(record.albumName) !== fold(track.album)) ||
+        !Number.isFinite(record.duration) || Math.abs(record.duration - track.duration) > 2) return null;
+    if (record.instrumental === true) return { ...empty, source: "LRCLIB", instrumental: true };
+    const synced = typeof record.syncedLyrics === "string" && record.syncedLyrics.length <= 262144 ? record.syncedLyrics : "";
+    if (synced) {
+      const parsed = ns._lyrics.parse({ lrc: { lyric: synced } });
+      if (parsed.synced) return fromSongLyrics(parsed, track.duration * 1000, "LRCLIB");
+    }
+    if (typeof record.plainLyrics !== "string" || record.plainLyrics.length > 262144) return null;
+    const lines = record.plainLyrics.split(/\r?\n/).map(t => t.trim()).filter(Boolean).map(text => ({ time: null, text }));
+    return lines.length ? { ...empty, lines, source: "LRCLIB" } : null;
+  }
+  async function externalLyrics(track, signal, refresh) {
+    const key = JSON.stringify(track), cached = externalCache.get(key);
+    if (!refresh && cached?.expires > Date.now()) return cached.document;
+    if (Date.now() < nextLookup) throw new Error("歌词服务繁忙，请稍后重试");
+    const url = new URL("https://lrclib.net/api/get");
+    url.searchParams.set("track_name", track.title);
+    url.searchParams.set("artist_name", track.artist);
+    url.searchParams.set("duration", String(track.duration));
+    if (track.album) url.searchParams.set("album_name", track.album);
+    const ctrl = new AbortController(), abort = () => ctrl.abort();
+    if (signal.aborted) return null;
+    signal.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, 4000);
+    try {
+      const res = await fetch(url.toString(), { signal: ctrl.signal, credentials: "omit", referrerPolicy: "no-referrer",
+        redirect: "error", headers: { "Lrclib-Client": "NiceNCM-Lyrics/1.0 (https://github.com/Asumiv/NiceNCM)" } });
+      if (ctrl.signal.aborted) throw new Error("歌词请求已取消");
+      if (res.status === 404) return remember(key, null);
+      if (res.status === 429 || res.status === 503) {
+        const retry = res.headers.get("Retry-After"), fallback = res.status === 429 ? 60000 : 10000;
+        const ms = !retry ? fallback : /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+        nextLookup = Math.max(nextLookup, Date.now() + (Number.isFinite(ms) && ms >= 0 ? ms : fallback));
+      }
+      if (!res.ok || !/application\/json/i.test(res.headers.get("Content-Type") || "")) throw new Error("歌词服务暂不可用");
+      const record = await res.json();
+      if (ctrl.signal.aborted) throw new Error("歌词请求已取消");
+      return remember(key, externalDocument(record, track));
+    } finally { clearTimeout(timer); signal.removeEventListener("abort", abort); }
+  }
+
   function createSession(player) {
     const sdk = ns.sdk, listeners = new Set(), cache = new Map();
     let current = player.getState(), key = null, visible = false, disposed = false, request;
@@ -297,7 +373,7 @@
         }).catch(error => ({ error }));
       const ttml = local ? null : await ns._ttml.fetch(song.id, signal).catch(() => null);
       if (signal.aborted) return;
-      let document;
+      let document, externalAttempted = false;
       if (ttml?.length) {
         preferred = true;
         document = fromTtml(ttml);
@@ -306,8 +382,16 @@
         if (signal.aborted) return;
         if (result.error) { publish("error", empty, result.error); return; }
         document = result.document;
+        // Only confirmed misses warrant sharing track metadata with another service.
+        const track = !document.lines.length && !document.instrumental && externalSignature(song, current.playback);
+        if (track) {
+          externalAttempted = true;
+          try { document = (await externalLyrics(track, signal, refresh)) || document; }
+          catch (error) { if (!signal.aborted) publish("error", empty, error); return; }
+          if (signal.aborted) return;
+        }
       }
-      if (!local) {
+      if (!local && !externalAttempted) {
         cache.set(key, document);
         if (cache.size > 64) cache.delete(cache.keys().next().value);
       }
@@ -315,7 +399,7 @@
     }
     function sync(next) {
       current = next;
-      const id = next.song ? String(next.song.localPath || next.song.id) : null;
+      const id = next.song ? JSON.stringify([next.song.localPath || next.song.id, externalSignature(next.song, next.playback)]) : null;
       if (id !== key) { key = id; load(false); }
     }
     const release = player.subscribe(sync);

@@ -16,7 +16,7 @@ const MUSIC_TOKEN = '/*__NICENCM_MUSIC__*/';
 
 function renderMusic(root) {
   const modules = [
-    'startup', 'preferences', 'theme-settings', 'bridge', 'network', 'client-log-crypto',
+    'startup', 'preferences', 'theme-settings', 'bridge', 'network', 'update-check', 'client-log-crypto',
     'play-history', 'play-report', 'lyrics', 'local-music', 'audio-source',
     'now-playing-transport', 'now-playing', 'playback', 'smtc', 'original-media', 'desktop', 'shortcuts', 'cache',
     'playlist-sync', 'player', 'persistence', 'listening', 'presentation', 'cloud', 'library', 'music', 'comments', 'api'

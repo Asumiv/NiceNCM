@@ -87,7 +87,7 @@ public static class Installer
         return "";
     }
 
-    public static string Install(string dir) { return Apply(dir, false, null, null); }
+    public static string Install(string dir) { return Apply(dir, false, null, false); }
 
     // Only act on the selected installation in the current desktop session.
     static bool ClientRunning(string exe, Action<Process> action = null)
@@ -132,20 +132,20 @@ public static class Installer
         return true;
     }
 
-    static void CloseClient(string dir, Action<double> progress, Func<bool> confirmForce)
+    static void CloseClient(string dir, Action<double> progress, bool forceIfStillRunning)
     {
         string exe = Path.GetFullPath(Path.Combine(dir, "cloudmusic.exe"));
         if (!ClientRunning(exe)) return;
         if (progress != null) progress(0.5);
         ClientRunning(exe, client => client.CloseMainWindow());
         if (WaitForExit(exe)) return;
-        if (confirmForce == null || !confirmForce())
+        if (!forceIfStillRunning)
             throw new IOException("网易云音乐仍在运行，未更改文件。请从托盘退出后重试。");
         ClientRunning(exe, client => client.Kill());
         if (!WaitForExit(exe)) throw new IOException("网易云音乐尚未退出，未更改文件。");
     }
 
-    static string Apply(string dir, bool remove, Action<double> progress, Func<bool> confirmForce)
+    static string Apply(string dir, bool remove, Action<double> progress, bool forceIfStillRunning)
     {
         if (!Valid(dir)) throw new IOException("请选择有效的 64 位网易云音乐目录。");
         string target = Path.Combine(dir, Payload);
@@ -167,7 +167,7 @@ public static class Installer
             if (remove && VersionOf(existing) == null) throw new IOException("无法确认文件属于 NiceNCM，已取消卸载。");
             if (!remove && existing.SequenceEqual(bytes)) return "已安装相同版本，无需更新。";
         }
-        CloseClient(dir, progress, confirmForce);
+        CloseClient(dir, progress, forceIfStillRunning);
 
         if (progress != null) progress(0.65);
         if (remove)
@@ -194,17 +194,30 @@ public static class Installer
         {
             string exe = Path.GetFullPath(Path.Combine(dir, "cloudmusic.exe"));
             if (ClientRunning(exe)) return "安装成功，网易云音乐已在运行。";
-            using (var client = Process.Start(new ProcessStartInfo(exe) {
-                WorkingDirectory = dir, UseShellExecute = false
+            // Ask the desktop shell to launch the player in the signed-in user's session.
+            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            using (var shell = Process.Start(new ProcessStartInfo(Path.Combine(windows, "explorer.exe"), "\"" + exe + "\"") {
+                WorkingDirectory = windows, UseShellExecute = false
             }))
             {
-                return "安装成功，已启动网易云音乐。";
+                if (shell != null && WaitForStart(exe)) return "安装成功，已启动网易云音乐。";
+                return "安装成功，若网易云音乐未启动，请手动打开。";
             }
         }
         catch (Exception)
         {
             return "安装成功，自动启动失败，请手动打开网易云音乐。";
         }
+    }
+
+    static bool WaitForStart(string exe)
+    {
+        for (int i = 0; i < 15; ++i)
+        {
+            System.Threading.Thread.Sleep(200);
+            if (ClientRunning(exe)) return true;
+        }
+        return false;
     }
 
     static string VersionOf(byte[] data)
@@ -303,15 +316,12 @@ public static class Installer
             progress(0.1);
             try
             {
-                Func<bool> confirmForce = () => window.Dispatcher.Invoke(() =>
-                    MessageBox.Show(window, "网易云音乐仍在运行，可能已最小化到托盘。是否强制结束并继续？未保存的进度可能丢失。",
-                        window.Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
                 string result = await System.Threading.Tasks.Task.Run(() =>
                     Apply(dir, uninstall, value => window.Dispatcher.Invoke(() => {
                         progress(value);
                         if (value == 0.5) status.Text = "检测到网易云音乐正在运行，正在关闭…";
                         if (value == 0.65) status.Text = uninstall ? "正在卸载…" : "正在安装…";
-                    }), confirmForce));
+                    }), forceIfStillRunning: true));
                 refresh();
                 progress(1);
                 status.Text = result;
@@ -319,7 +329,7 @@ public static class Installer
             catch (Exception ex)
             {
                 refresh();
-                status.Text = ex is UnauthorizedAccessException ? "无法写入，请右键安装器并以管理员身份运行。" : ex.Message;
+                status.Text = ex is UnauthorizedAccessException ? "无法写入，请检查安装目录权限和文件保护设置。" : ex.Message;
                 progress(0);
             }
             finally { busy = false; browse.IsEnabled = true; }
