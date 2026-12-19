@@ -1,5 +1,11 @@
 # 第三方与参考实现说明
 
+## EnhanceNCM SDK 17
+
+标注 “Adapted from EnhanceNCM SDK 17” 的音乐 SDK、前端接管代码和 Spotify 主题使用
+EnhanceNCM SDK 17 作为参考；原发布包没有随附统一的源代码许可证声明。NiceNCM 对这些
+部分做了适配，不包含参考包的原生 `msimg32.dll`。
+
 ## CryptoJS
 
 `src/sdk/client-log-crypto.js` 从参考 SDK 内嵌的 CryptoJS 1.x 构建中提取，仅用于复现
