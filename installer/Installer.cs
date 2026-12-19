@@ -1,0 +1,340 @@
+using System;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Text.RegularExpressions;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
+using Microsoft.Win32;
+
+public static class Installer
+{
+    const string Payload = "msimg32.dll";
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    static void ConfigureFrame(Window window)
+    {
+        // WindowChrome keeps the system frame for the shadow. Older Windows
+        // versions ignore unsupported DWM attributes and keep their default frame.
+        const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        int dark = 1, round = 2;
+        var hwnd = new WindowInteropHelper(window).Handle;
+        DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
+    }
+
+    static bool X64(string path)
+    {
+        using (var reader = new BinaryReader(File.OpenRead(path)))
+        {
+            if (reader.ReadUInt16() != 0x5A4D) return false;
+            reader.BaseStream.Position = 60;
+            reader.BaseStream.Position = reader.ReadUInt32();
+            return reader.ReadUInt32() == 0x4550 && reader.ReadUInt16() == 0x8664;
+        }
+    }
+
+    public static bool Valid(string dir)
+    {
+        try
+        {
+            if (String.IsNullOrWhiteSpace(dir) || !Path.IsPathRooted(dir)) return false;
+            var folder = new DirectoryInfo(dir);
+            if (folder.FullName.StartsWith(@"\\") || folder.Parent == null) return false;
+            for (var p = folder; p != null; p = p.Parent)
+                if (p.FullName.Equals(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                    StringComparison.OrdinalIgnoreCase) || (p.Attributes & FileAttributes.ReparsePoint) != 0)
+                    return false;
+            return X64(Path.Combine(dir, "cloudmusic.exe")) && X64(Path.Combine(dir, "cloudmusic.dll"));
+        }
+        catch (Exception) { return false; }
+    }
+
+    public static string Detect()
+    {
+        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+        foreach (string prefix in new[] { @"Software\", @"Software\WOW6432Node\" })
+        {
+            try
+            {
+                using (var key = hive.OpenSubKey(prefix + @"NetEase\CloudMusic"))
+                {
+                    if (key == null) continue;
+                    foreach (string name in new[] { "install_dir", "InstallPath", "InstallLocation" })
+                    {
+                        string dir = Convert.ToString(key.GetValue(name)).Trim().Trim('"');
+                        if (Valid(dir)) return Path.GetFullPath(dir);
+                    }
+                }
+            }
+            catch (UnauthorizedAccessException) {}
+            catch (System.Security.SecurityException) {}
+        }
+        foreach (var root in new[] { Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData })
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(root), @"NetEase\CloudMusic");
+            if (Valid(dir)) return dir;
+        }
+        return "";
+    }
+
+    public static string Install(string dir) { return Apply(dir, false, null, null); }
+
+    // Only act on the selected installation in the current desktop session.
+    static bool ClientRunning(string exe, Action<Process> action = null)
+    {
+        bool found = false;
+        int session;
+        using (var self = Process.GetCurrentProcess()) session = self.SessionId;
+        var clients = Process.GetProcessesByName("cloudmusic");
+        try
+        {
+            foreach (var client in clients)
+            {
+                try
+                {
+                    if (client.HasExited || client.SessionId != session) continue;
+                    var module = client.MainModule;
+                    if (module == null) throw new IOException("无法确认网易云音乐路径，请先退出客户端。");
+                    if (!String.Equals(module.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                    found = true;
+                    if (action != null) action(client);
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)) throw;
+                    if (!client.HasExited)
+                        throw new IOException("无法操作网易云音乐，请从托盘退出客户端后重试。", ex);
+                }
+            }
+        }
+        finally { foreach (var client in clients) client.Dispose(); }
+        return found;
+    }
+
+    static bool WaitForExit(string exe)
+    {
+        var timer = Stopwatch.StartNew();
+        while (ClientRunning(exe))
+        {
+            if (timer.ElapsedMilliseconds >= 4000) return false;
+            System.Threading.Thread.Sleep(150);
+        }
+        return true;
+    }
+
+    static void CloseClient(string dir, Action<double> progress, Func<bool> confirmForce)
+    {
+        string exe = Path.GetFullPath(Path.Combine(dir, "cloudmusic.exe"));
+        if (!ClientRunning(exe)) return;
+        if (progress != null) progress(0.5);
+        ClientRunning(exe, client => client.CloseMainWindow());
+        if (WaitForExit(exe)) return;
+        if (confirmForce == null || !confirmForce())
+            throw new IOException("网易云音乐仍在运行，未更改文件。请从托盘退出后重试。");
+        ClientRunning(exe, client => client.Kill());
+        if (!WaitForExit(exe)) throw new IOException("网易云音乐尚未退出，未更改文件。");
+    }
+
+    static string Apply(string dir, bool remove, Action<double> progress, Func<bool> confirmForce)
+    {
+        if (!Valid(dir)) throw new IOException("请选择有效的 64 位网易云音乐目录。");
+        string target = Path.Combine(dir, Payload);
+        byte[] bytes;
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Payload))
+        using (var buffer = new MemoryStream())
+        {
+            stream.CopyTo(buffer);
+            bytes = buffer.ToArray();
+        }
+        if (progress != null) progress(0.35);
+        bool update = File.Exists(target);
+        if (remove && !update) throw new IOException("未找到已安装的文件。");
+        if (update)
+        {
+            if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("目标 DLL 是链接，已取消安装。");
+            var existing = File.ReadAllBytes(target);
+            if (remove && VersionOf(existing) == null) throw new IOException("无法确认文件属于 NiceNCM，已取消卸载。");
+            if (!remove && existing.SequenceEqual(bytes)) return "已安装相同版本，无需更新。";
+        }
+        CloseClient(dir, progress, confirmForce);
+
+        if (progress != null) progress(0.65);
+        if (remove)
+        {
+            File.Delete(target);
+            return "卸载成功，已保留设置。";
+        }
+        string temp = Path.Combine(dir, Path.GetRandomFileName());
+        using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write))
+        {
+            try { file.Write(bytes, 0, bytes.Length); }
+            catch { file.Dispose(); File.Delete(temp); throw; }
+        }
+        try
+        {
+            if (!X64(temp) || !File.ReadAllBytes(temp).SequenceEqual(bytes))
+                throw new IOException("安装文件校验失败。");
+            if (update) File.Replace(temp, target, null);
+            else File.Move(temp, target);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+
+        try
+        {
+            string exe = Path.GetFullPath(Path.Combine(dir, "cloudmusic.exe"));
+            if (ClientRunning(exe)) return "安装成功，网易云音乐已在运行。";
+            using (var client = Process.Start(new ProcessStartInfo(exe) {
+                WorkingDirectory = dir, UseShellExecute = false
+            }))
+            {
+                return "安装成功，已启动网易云音乐。";
+            }
+        }
+        catch (Exception)
+        {
+            return "安装成功，自动启动失败，请手动打开网易云音乐。";
+        }
+    }
+
+    static string VersionOf(byte[] data)
+    {
+        var match = Regex.Match(System.Text.Encoding.ASCII.GetString(data),
+            @"""slug"":""NiceNCM"",""version"":""([0-9]+\.[0-9]+\.[0-9]+)""");
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    public static Window CreateWindow()
+    {
+        Window window;
+        var assembly = Assembly.GetExecutingAssembly();
+        using (var stream = assembly.GetManifestResourceStream("Window.xaml"))
+            window = (Window)XamlReader.Load(stream);
+        using (var icon = assembly.GetManifestResourceStream("NiceNCM.ico"))
+            window.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(icon,
+                System.Windows.Media.Imaging.BitmapCreateOptions.None,
+                System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+        window.SourceInitialized += delegate { ConfigureFrame(window); };
+        ((Button)window.FindName("MinimizeButton")).Click += delegate { SystemCommands.MinimizeWindow(window); };
+        ((Button)window.FindName("CloseButton")).Click += delegate { SystemCommands.CloseWindow(window); };
+        byte[] package;
+        using (var stream = assembly.GetManifestResourceStream(Payload))
+        using (var buffer = new MemoryStream())
+        {
+            stream.CopyTo(buffer);
+            package = buffer.ToArray();
+        }
+        string version = VersionOf(package);
+        ((TextBlock)window.FindName("Package")).Text = version ?? "未知";
+        var installed = (TextBlock)window.FindName("Installed");
+        var folder = (TextBlock)window.FindName("Folder");
+        var client = (TextBlock)window.FindName("Client");
+        var status = (TextBlock)window.FindName("Status");
+        var browse = (Button)window.FindName("Browse");
+        var install = (Button)window.FindName("Install");
+        var remove = (Button)window.FindName("Remove");
+        var bar = (Border)window.FindName("Bar");
+        Action<double> progress = value => bar.RenderTransform = new ScaleTransform(value, 1);
+        string dir = Detect();
+        Action refresh = delegate {
+            progress(0);
+            install.IsEnabled = remove.IsEnabled = false;
+            install.Content = "安装";
+            installed.Text = client.Text = "—";
+            folder.ToolTip = folder.Text = dir;
+            if (!Valid(dir))
+            {
+                folder.Text = "请选择 cloudmusic.exe";
+                status.Text = "未找到 64 位网易云音乐，请点击「浏览」。";
+                return;
+            }
+            try
+            {
+                client.Text = FileVersionInfo.GetVersionInfo(Path.Combine(dir,"cloudmusic.exe")).FileVersion ?? "未知";
+                string target = Path.Combine(dir, Payload);
+                bool found = File.Exists(target);
+                if (found && ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0 ||
+                    new FileInfo(target).Length > 64 * 1024 * 1024))
+                    throw new IOException("目标 DLL 异常，已暂停安装。");
+                var current = found ? File.ReadAllBytes(target) : new byte[0];
+                string old = VersionOf(current);
+                installed.Text = old ?? (found ? "未知 DLL" : "未安装");
+                bool same = package.SequenceEqual(current);
+                remove.IsEnabled = old != null;
+                install.IsEnabled = !same;
+                install.Content = same ? "已安装" : old == null ? "安装" : old == version ? "重装" :
+                    new Version(old) > new Version(version) ? "回退版本" : "更新";
+                status.Text = same ? "当前文件与安装包一致。" :
+                    !found ? "安装时将关闭网易云音乐，成功后自动启动。" :
+                    old == null ? "发现其他同名 DLL，安装会直接覆盖，无法撤销。" :
+                    old == version ? "版本号相同，文件内容不同。重装将直接替换原文件。" :
+                    "将自动关闭网易云音乐并替换原文件。";
+                if (same) progress(1);
+            }
+            catch (Exception ex) { status.Text = ex.Message; install.IsEnabled = remove.IsEnabled = false; }
+        };
+        browse.Click += delegate {
+            var picker = new OpenFileDialog { Filter = "网易云音乐|cloudmusic.exe" };
+            if (picker.ShowDialog(window) != true) return;
+            string selected = Path.GetDirectoryName(picker.FileName);
+            if (!Valid(selected)) { MessageBox.Show(window, "请选择 64 位网易云音乐所在目录。"); return; }
+            dir = selected;
+            refresh();
+        };
+        bool busy = false;
+        window.Closing += (sender, e) => e.Cancel = busy;
+        RoutedEventHandler run = async delegate(object sender, RoutedEventArgs args) {
+            bool uninstall = sender == remove;
+            if (uninstall && MessageBox.Show(window, "确定删除 NiceNCM DLL 并卸载？设置将保留。",
+                window.Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            busy = true;
+            browse.IsEnabled = install.IsEnabled = remove.IsEnabled = false;
+            status.Text = uninstall ? "正在卸载…" : "正在安装…";
+            progress(0.1);
+            try
+            {
+                Func<bool> confirmForce = () => window.Dispatcher.Invoke(() =>
+                    MessageBox.Show(window, "网易云音乐仍在运行，可能已最小化到托盘。是否强制结束并继续？未保存的进度可能丢失。",
+                        window.Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes);
+                string result = await System.Threading.Tasks.Task.Run(() =>
+                    Apply(dir, uninstall, value => window.Dispatcher.Invoke(() => {
+                        progress(value);
+                        if (value == 0.5) status.Text = "检测到网易云音乐正在运行，正在关闭…";
+                        if (value == 0.65) status.Text = uninstall ? "正在卸载…" : "正在安装…";
+                    }), confirmForce));
+                refresh();
+                progress(1);
+                status.Text = result;
+            }
+            catch (Exception ex)
+            {
+                refresh();
+                status.Text = ex is UnauthorizedAccessException ? "无法写入，请右键安装器并以管理员身份运行。" : ex.Message;
+                progress(0);
+            }
+            finally { busy = false; browse.IsEnabled = true; }
+        };
+        install.Click += run;
+        remove.Click += run;
+        refresh();
+        return window;
+    }
+
+    [STAThread]
+    static void Main()
+    {
+        new Application().Run(CreateWindow());
+    }
+}
+
+

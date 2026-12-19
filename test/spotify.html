@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>Spotify 歌手与专辑交互测试</title>
+<div id="nicencm-spotify"></div><output>运行中</output>
+<script>
+  const result = document.querySelector("output");
+  function fail(error) { result.textContent = "FAIL " + error.stack; }
+  window.onerror = (message, file, line, column, error) => fail(error || new Error(message));
+  window.onunhandledrejection = event => fail(event.reason);
+  let theme, loadPanel;
+  const plugin = { onLoad(callback) { loadPanel = callback; } };
+  window.NiceNCM = { themes: { register(value) { theme = value; } } };
+</script>
+<script src="../src/sdk/presentation.js"></script>
+<script src="../src/sdk/persistence.js"></script>
+<script src="../src/sdk/listening.js"></script>
+<script src="../src/sdk/cloud.js"></script>
+<script src="../src/sdk/library.js"></script>
+<script src="../plugins/NiceNCM/main.js"></script>
+<script src="../themes/Spotify/comments.js"></script>
+<script src="../themes/Spotify/theme.js"></script>
+<script>
+  const root = document.querySelector("#nicencm-spotify").attachShadow({ mode: "open" });
+  const $ = selector => root.querySelector(selector);
+  const noop = () => {};
+  const artist = { id: 1, name: "歌手甲", briefDesc: "简介 <原文>", musicSize: 55, albumSize: 1 };
+  const other = { id: 2, name: "歌手乙" };
+  const album = { id: 3, name: "专辑甲", artists: [artist], description: "专辑说明", publishTime: 1600000000000 };
+  const tracks = Array.from({ length: 55 }, (_, i) => ({ id: i + 10, name: "合唱 " + i, ar: [artist, other], al: album, dt: 150000 }));
+  const current = { song: tracks[0], queue: tracks.slice(0, 2), playback: { volume: .7, status: "paused" } };
+  let onPlayer;
+  const player = { getState: () => current, subscribe: fn => { onPlayer = fn; return noop; } };
+  let follows = 0, plays = [], onLyrics;
+  NiceNCM._transport = { request: async (path,{offset,limit}) => {
+    check(path==="/api/v1/cloud/get","网盘接口");
+    const titles=["晚风来信","潮汐","深蓝时刻","漫游电台","山海之间","北纬三十度","城市日落","留声机"];
+    const data=Array.from({length:Math.min(108-offset,limit)},(_,j)=>{
+      const i=offset+j, songName=titles[i%8]+(i>7?" · Live "+Math.floor(i/8):"");
+      return { songId:1000+i, songName, fileName:"recording-"+i+"."+(i%3?"flac":"mp3"),
+        artist:["江屿","南岸乐队","许知夏","白昼计划"][i%4],album:["夏末手记","风的方向","独自旅行"][i%3],
+        fileSize:(i%3?32481234:8475123)+i*4321,bitrate:i%3?942:320,addTime:1797408000000-i*86400000,duration:198000+i*1000 };
+    });
+    return {data,count:108,size:3489320000,maxSize:8589934592};
+  }};
+  const sdk = NiceNCM.sdk = {
+    cloud: NiceNCM._cloud,
+    account: { getCurrent: async () => ({ userId: 42 }) },
+    artwork: { getUrl: () => "" }, presentation: NiceNCM._presentation, coverColors: NiceNCM._coverColors,
+    window: { observeState: () => ({ dispose: noop }) },
+    recommendations: { getRecommendedPlaylists: async () => [] },
+    playlists: {
+      search: async () => ({ items: [{ id: 900, name: "歌单 <晴天>", creator: { nickname: "歌单作者" }, trackCount: 55 }] }),
+      listCreated: async () => ({ items: [{id:81, name:"晚风",trackCount:3}] }), listSubscribed: async () => ({}), syncTracks: async (id, publish) => {
+        const data = { meta: { id, name: "测试歌单" }, songs: tracks, total: tracks.length };
+        publish(data); return data;
+      } },
+    lyrics: { activeIndex: () => 0 },
+    songs: { hotSearches: async () => ["热门"], getLikedIds: async () => [], search: async () => ({ items: tracks }) },
+    artists: {
+      get: async id => ({ meta: id === "1" ? artist : other, items: tracks.slice(0, 10) }),
+      getStats: async () => ({ fans: 123, followed: false }),
+      setFollowed: async (id, flag) => { follows += flag ? 1 : -1; },
+      getAlbums: async () => ({ items: [album] }), getSimilar: async () => [other],
+      getSongs: async (id, { offset, limit }) => ({ items: tracks.slice(offset, offset + limit), more: offset + limit < tracks.length }),
+      search: async () => ({ items: [artist] })
+    },
+    albums: { get: async () => ({ meta: album, items: tracks.slice(0, 3) }), search: async () => ({ items: [album] }) }
+  };
+  let failVote=false, votes=0, delayedHot;
+  const mockComment = (id,name,content,likes,replies=0) => ({
+    id:String(id), name, content, likes, replies, liked:false, time:Date.UTC(2025,10,12,11,id%60),
+    location:["上海","广东","浙江","四川"][id%4]
+  });
+  const commentDemo = location.hash.startsWith("#comments");
+  if (commentDemo) { current.song.name="晚风里的信"; artist.name="白昼航线"; current.song.ar=[artist]; }
+  const hotPage = { total:12486, next:{page:2}, items:[
+    mockComment(1,"沿海公路","每次听到前奏，都会想起那年夏天坐在末班公交车的最后一排。窗子开着，风吹了一路。",12856,36),
+    mockComment(2,"南方的岛","昨天在现场听到这首歌，最后一段全场一起唱。旁边素不相识的人也跟着打拍子。",3621,7),
+    mockComment(3,"一杯乌龙茶","特别喜欢第二段进来的那一小段吉他，戴耳机听真的很明显。",2380,12),
+    mockComment(4,"林间","今天开始学这首歌了，等学会了再回来。",987),
+    mockComment(5,"落日收音机","给下班路上的自己放一首歌。",652,5)
+  ] };
+  const actions=[];
+  let nextId=700, rejectComment=false;
+  const ownPost = content => ({...mockComment(++nextId,"我",content,0),userId:"42"});
+  sdk.comments = {
+    send:async (song,text)=>{
+      actions.push(["send",song,text]);
+      if (rejectComment) throw Error("模拟失败");
+      return ownPost(text);
+    },
+    reply:async (song,id,text)=>{ actions.push(["reply",song,id,text]); return ownPost(text); },
+    remove:async (song,id)=>{ actions.push(["remove",song,id]); return true; },
+    getHot:async (id,next)=>{
+      if (delayedHot) return new Promise(resolve=>{delayedHot=resolve;});
+      return next ? {items:[hotPage.items[0],mockComment(6,"月光","好久没听了。",309)]} : hotPage;
+    },
+    getLatest:async id=>({items:[mockComment(12,"微光","最新留言 "+id+" <img>",0)]}),
+    getReplies:async (id,parent,next)=>next ? {items:[mockComment(102,"东风","我也是。",12)]} :
+      {items:[{...mockComment(101,"柠檬汽水","还有从车窗外一盏盏掠过的路灯。",193),target:"沿海公路"}],next:{cursor:"2"}},
+    setLiked:async (song,id,value)=>{ votes++; if(failVote) throw new Error("模拟失败"); return value; }
+  };
+  const library = NiceNCM._createLibrarySession(sdk, player, noop, noop, fail);
+  const music = {
+    library, player, volume: () => .7, initialized: library.initialize(), ready: Promise.resolve(),
+    play: async (song, options) => plays.push({ song, ...options }), onError: () => noop,
+    lyrics: { subscribe(fn) { onLyrics = fn; return noop; }, setVisible(open) {
+      if (open) onLyrics({ song: current.song, status: "loading", lines: [] });
+    } }
+  };
+  // Each preview run has its own history, even when the same browser profile is reused.
+  const createRecent = NiceNCM._recentTracks, fixtureHistory = new Map();
+  NiceNCM._recentTracks = (_, owner) => createRecent({
+    getItem: key => fixtureHistory.get(key),
+    setItem: (key, value) => fixtureHistory.set(key, value),
+    removeItem: key => fixtureHistory.delete(key)
+  }, owner);
+  const reportDemo = location.hash.startsWith("#report");
+  const createListening = NiceNCM._listening.create;
+  NiceNCM._listening.create = (_, owner) => {
+    const data = new Map();
+    const storage = {
+      getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key,value),
+      get length() { return data.size; }, key: i => [...data.keys()][i], removeItem: key => data.delete(key)
+    };
+    if (reportDemo) {
+      const now = new Date();
+      const tracks = ["晚风里的信","漫长的夏天","Blue Hour","雨停之后","玻璃海岸","青柠汽水","星际慢车","岛屿来电","平行线","月落之前","直到天明","Afterglow"];
+      const bands = ["白昼航线","南方来信","The Echo Club","小满","海岸电台","夏日巡游","星空剧场","山谷乐团","河与岸","晚安计划"];
+      for (let offset = 0; offset < 13; offset++) {
+        const last = offset ? new Date(now.getFullYear(),now.getMonth()-offset+1,0).getDate() : now.getDate();
+        for (let day = 1; day <= last; day++) {
+          const date = new Date(now.getFullYear(),now.getMonth()-offset,day);
+          if ((day + offset) % 7 === 3 && offset !== 12) continue;
+          const items = [];
+          const length = 4 + (day*13+offset*17)%31;
+          for (let i=0; i<length; i++) {
+            const j = i < 5 ? (i + day)%5 : i + 4*(day%6);
+            const name = tracks[j%12] + (j >= 12 ? " · Vol. " + Math.floor(j/12) : "");
+            const ms = (2+(j*11+day)%5 + (j<5 ? [12,9,7,5,3][j] : 0))*60000;
+            const hour = [7,8,8,9,12,12,13,14,17,18,19,19,20,20,20,21,21,22,23,0][(day*7+i*11)%20];
+            items.push({ id:String(j), name, artists:[bands[j%10]], ms, hours:{[hour]:ms},
+              first:new Date(date.getFullYear(),date.getMonth(),day,hour,i).getTime(), plays:Math.ceil(ms/240000) });
+          }
+          storage.setItem("nicencm.listening.v1."+owner+"."+NiceNCM._listening.dayKey(date), JSON.stringify(items));
+        }
+      }
+    }
+    return createListening(storage,owner);
+  };
+  if (reportDemo) {
+    current.song.name = "晚风里的信";
+    artist.name = "白昼航线";
+    current.song.ar = [artist];
+    current.playback.duration = 218;
+    current.playback.current = 84;
+  }
+  const preferences = {};
+  let apply;
+  const settings = { get: () => preferences, subscribe(fn) { apply = fn; return noop; },
+    set(key,value) { preferences[key] = value; apply(preferences); } };
+  const dispose = theme.mount({ root, sdk, music, theme: { settings } });
+  const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+  function check(value, message) { if (!value) throw new Error(message); }
+  async function click(selector) {
+    const button = $(selector);
+    check(button && !button.disabled && button.getClientRects().length, "按钮不可用 " + selector);
+    button.click();
+    await settle();
+  }
+  async function run() {
+    await settle();
+    if (location.hash === "#bar-check") {
+      const app = $(".app"), bar = $(".player");
+      const waitHide = () => new Promise(resolve => setTimeout(resolve, 950));
+      const hidden = () => app.classList.contains("player-hidden");
+      const pointer = (distance, type="pointermove", target=app, buttons=0) =>
+        target.dispatchEvent(new PointerEvent(type,{ bubbles:true, clientX:150, clientY:app.getBoundingClientRect().bottom-distance, buttons, pointerId:1 }));
+      // Simulate the browser fullscreen lifecycle without requiring a trusted user gesture.
+      const frames = [];
+      sdk.window.setFullscreenFrame = active => frames.push(active);
+      const style = $("style");
+      style.textContent = style.textContent.replaceAll(".app:fullscreen",".app.mock-fullscreen");
+      document.addEventListener("fullscreenchange", () => app.classList.toggle("mock-fullscreen",!!full),true);
+      let full = null;
+      Object.defineProperty(root,"fullscreenElement",{get:()=>full});
+      app.requestFullscreen = async () => { full=app; document.dispatchEvent(new Event("fullscreenchange")); };
+      document.exitFullscreen = async () => { full=null; document.dispatchEvent(new Event("fullscreenchange")); };
+      await click("#lyrics-toggle");
+      pointer(300); await waitHide();
+      check(!hidden(),"窗口歌词常驻");
+      function checkFullscreenButton() {
+        const button = $("#lyrics-fullscreen"), style = getComputedStyle(button);
+        check(button.getClientRects().length && style.opacity === "1" && style.pointerEvents !== "none",
+          "窗口模式下歌词页全屏键始终可见且可点击");
+      }
+      checkFullscreenButton();
+      await click("#player-fullscreen");
+      pointer(300); await waitHide();
+      check(hidden(),"进入全屏后自动隐藏");
+      const rect = $("#lyrics-view").getBoundingClientRect();
+      // innerWidth rounds fractional CSS pixels at non-integer Windows scaling.
+      const px = value => Math.round(value * devicePixelRatio);
+      check(px(rect.left)===0 && px(rect.top)===0 && px(rect.right)===px(visualViewport.width) &&
+        px(rect.bottom)===px(visualViewport.height) && getComputedStyle($(".workspace")).borderRadius==="0px",
+        "全屏歌词四边贴合视口");
+      check(frames.join()==="true","应用全屏窗口样式");
+      pointer(200); check(hidden(),"歌词区移动不唤醒播放栏");
+      pointer(30); check(!hidden(),"底边唤醒播放栏");
+      pointer(25,"pointerdown",bar,1); pointer(240,"pointermove",bar,1); await waitHide();
+      check(!hidden(),"拖动时保持可见");
+      pointer(240,"pointerup",bar); await waitHide();
+      check(hidden(),"拖动结束后收起");
+      $("#play").focus();
+      check(!hidden(),"键盘焦点唤醒播放栏");
+      await click("#player-fullscreen");
+      pointer(300); await waitHide();
+      check(!hidden() && getComputedStyle(bar).opacity==="1","退出全屏恢复常驻");
+      checkFullscreenButton();
+      check(frames.join()==="true,false" && getComputedStyle($(".workspace")).borderRadius!=="0px","退出全屏恢复窗口样式");
+      result.textContent="PASS"; return;
+    }
+    if (location.hash.startsWith("#cloud")) {
+      for (const selector of ["[data-view=subscribed]", "#search", "#play"]) {
+        const control = $(selector);
+        control.focus();
+        check(root.activeElement === control && getComputedStyle(control).outlineStyle === "none","保留键盘焦点并隐藏外框 "+selector);
+      }
+      await click("[data-view=cloud]");
+      check($("#tracks").dataset.total==="100" && $("#list-detail").textContent.includes("108 首歌曲 · 已用") && $("#list-heading").textContent==="我的音乐网盘" && !$("#reload-cloud").hidden,"网盘首屏");
+      if (location.hash==="#cloud") {
+        $("#toolbar-title").textContent="音乐网盘 · 示例数据";
+        result.textContent="PASS"; return;
+      }
+      const search=$("#search");
+      search.value="recording-107"; search.dispatchEvent(new Event("input")); await settle();
+      check($("#tracks").dataset.total==="1" && $("#tracks [data-play='1107']"),"跨页文件名搜索");
+      await click("#play-all");
+      check(plays[0].queue.length===1 && !plays[0].source,"仅播放筛选结果");
+      search.value=""; search.dispatchEvent(new Event("input"));
+      $("#cloud-sort").value="oldest"; $("#cloud-sort").dispatchEvent(new Event("change"));
+      check($("#tracks [data-play]").dataset.play==="1107","按日期排序");
+      await click("[data-view=liked]");
+      check($("#reload-cloud").hidden && $("#cloud-sort").hidden,"退出网盘");
+      result.textContent="PASS"; return;
+    }
+    if (commentDemo) {
+      await click("[data-view=songs]");
+      await click("#comments-toggle");
+      await click("[data-replies='1']");
+      await click("[data-reply='1']");
+      $("#comment-input").blur();
+      $("#toolbar-title").textContent="歌曲  /  示例评论";
+      result.textContent="PASS";
+      return;
+    }
+    if (!reportDemo) {
+    await click("#comments-toggle");
+    check($("#comment-total").textContent.includes("12") && $("#comment-song").textContent.includes(current.song.name),"播放栏打开热门评论");
+    await click("[data-load='']");
+    check(root.querySelectorAll("#comment-scroll>.comment-entry").length===6,"评论分页去重");
+    await click("[data-replies='1']");
+    await click("[data-load='1']");
+    check(root.querySelectorAll(".comment-children .comment-entry").length===2,"楼中楼翻页");
+    const typeText = value => {
+      $("#comment-input").value=value;
+      $("#comment-input").dispatchEvent(new Event("input",{bubbles:true}));
+    };
+    check(!$("[data-delete='1']"),"他人的评论不能删除");
+    $("#comment-scroll").scrollTop=156;
+    const offset=$("#comment-scroll").scrollTop;
+    await click("#comment-pin");
+    await click("#comment-close");
+    onPlayer({...current,song:tracks[1]});
+    await click("#comments-toggle");
+    check(offset>0 && $("#comment-scroll").scrollTop===offset && $("[data-vote='102']") && $("#comment-song").textContent.includes(current.song.name),"重开恢复固定歌曲、楼层和位置");
+    await click("[data-sort=latest]");
+    await click("[data-sort=hot]");
+    check($("#comment-scroll").scrollTop===offset,"独立保存排序滚动位置");
+    onPlayer(current);
+    await click("#comment-pin");
+    await click("[data-reply='101']");
+    typeText("回复 <测试>");
+    onPlayer({...current,song:tracks[1]});
+    check($("#comment-pin").getAttribute("aria-pressed")==="true","编辑期间不会误切换目标");
+    await click("#comment-send");
+    check(actions[0].join("|")==="reply|10|101|回复 <测试>" && $("[data-delete='701']"),"楼层回复发送到正确歌曲及目标");
+    await click("[data-delete='701']");
+    await click("#cancel-delete");
+    check(actions.length===1 && $("[data-delete='701']"),"取消删除");
+    await click("[data-delete='701']");
+    await click("#confirm-delete");
+    check(actions[1].join("|")==="remove|10|701" && !$("[data-delete='701']"),"确认删除自己的回复");
+    onPlayer(current);
+    await click("#comment-pin");
+    typeText("   ");
+    check($("#comment-send").disabled,"禁止空白提交");
+    typeText("模拟发言");
+    rejectComment=true;
+    await click("#comment-send");
+    check($("#comment-input").value==="模拟发言" && !$("#comment-alert").hidden,"失败保留当前输入");
+    rejectComment=false;
+    $("#comment-send").click();
+    $("#comment-send").click();
+    await settle();
+    check(actions.length===4 && $("[data-delete='702']") && !$("#comment-input").value,"提交去重并显示新评论");
+    await click("[data-delete='702']");
+    await click("#confirm-delete");
+    check(!$("[data-delete='702']"),"删除主评论");
+    await click("[data-sort=hot]");
+    await click("[data-vote='101']");
+    check($("[data-vote='101']").getAttribute("aria-pressed")==="true","回复点赞");
+    await click("[data-vote='101']");
+    check($("[data-vote='101']").getAttribute("aria-pressed")==="false","取消点赞");
+    failVote=true;
+    await click("[data-vote='1']");
+    check(votes===3 && !$("#comment-alert").hidden && $("[data-vote='1']").getAttribute("aria-pressed")==="false","失败回滚");
+    failVote=false;
+    await click("[data-replies='1']");
+    check(!$(".comment-children"),"收起楼中楼");
+    delayedHot=true;
+    await click("#comment-refresh");
+    const releaseHot=delayedHot; delayedHot=null;
+    await click("[data-sort=latest]");
+    onPlayer({...current,song:tracks[1]});
+    await settle();
+    releaseHot(hotPage);
+    await settle();
+    check($("#comment-scroll").textContent.includes("11 <img>") && !$("#comment-scroll img"),"切歌跟随、文本转义和迟到响应隔离");
+    onPlayer(current);
+    await click("#queue-toggle");
+    check($("#comments-panel").hidden,"打开队列关闭评论");
+    $("#queue-tracks [data-queue-id='11']").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true}));
+    await click("[data-song-action=comments]");
+    check($("#queue-panel").hidden && $("#comment-pin").getAttribute("aria-pressed")==="true","队列右键固定评论");
+    onPlayer(current);
+    check($("#comment-song").textContent.includes(tracks[1].name),"固定时不跟随");
+    await click("#comment-pin");
+    check($("#comment-song").textContent.includes(current.song.name),"取消固定立即跟随");
+    await click("#comment-close");
+    await click("#lyrics-toggle");
+    await click("#lyrics-comments");
+    check(!$("#comments-panel").hidden && !$("#lyrics-view").hidden,"歌词页打开评论");
+    $("#comment-close").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+    check($("#comments-panel").hidden && !$("#lyrics-view").hidden,"Esc 只关闭评论");
+    await click("#lyrics-close");
+    }
+    check($(".sidebar [data-view=discover] + [data-view=listening] + [data-view=songs]"), "听歌报告位于现在就听正下方");
+    await click("[data-view=listening]");
+    if (reportDemo) {
+      await click('[data-control=prev]');
+      if (location.hash === "#report-day") {
+        await click('[data-day="15"]');
+        await click('[data-control=artists]');
+      }
+      if (location.hash === "#report-memory") await click('[data-control=memories]');
+      if (location.hash === "#report-song") await click('[data-control=songsDetail]');
+      if (location.hash === "#report-year") await click('[data-control=year]');
+      if (location.hash === "#report-poster") {
+        await click('[data-control=poster]');
+        result.dataset.png = $("#save-poster").href;
+      }
+      if (location.hash === "#report-check") {
+        check($(".hour-bars i") && $(".trend polyline"), "趋势及分时统计");
+        await click('[data-control=week]');
+        check(root.querySelectorAll("[data-day]").length===7,"周报");
+        await click('[data-control=year]');
+        check(root.querySelectorAll("[data-day]").length===12,"年报");
+        await click('[data-day="1"]');
+        check($('[data-control=month][aria-pressed=true]'),"年份转月份");
+        await click('[data-control=songsDetail]');
+        check($(".stat-song strong"),"单曲统计");
+        await click('[data-control=poster]');
+        check($("#save-poster").href.startsWith("data:image/png;base64,") && $("#report-poster").open,"海报");
+        await click("#poster-close");
+        await click('[data-control=memories]');
+        check($(".award") && $(".memory-song"),"成就与回忆");
+        result.textContent="PASS";
+      }
+      if (location.hash === "#report-light") settings.set("appearance", "light");
+      $("#toolbar-title").textContent = "本机统计  /  示例数据";
+      root.getAnimations().forEach(animation => { if (animation.effect.getTiming().iterations !== Infinity) animation.finish(); });
+      return;
+    }
+    check($(".report-grid") && !$(".rank-row"), "空白听歌报告");
+    await click('[data-control=prev]');
+    await click('[data-day="6"]');
+    await click('[data-control=artists]');
+    check($('[data-day="6"][aria-pressed=true]') && $('[data-control=artists][aria-pressed=true]'), "日期与歌手排行");
+    await click('[data-control=today]');
+    await click("[data-view=discover]");
+    settings.set("appearance", "light");
+    settings.set("showRecommended", false);
+    check($(".app.light") && $(".recommendations").hidden, "切换外观并隐藏推荐");
+    settings.set("showRecommended", true);
+    if (location.hash === "#home") {
+      root.getAnimations().forEach(animation => animation.finish());
+      return;
+    }
+    settings.set("appearance", "dark");
+    await click("[data-pin='81']");
+    check($("[data-pin='81']").getAttribute("aria-pressed") === "true", "置顶歌单");
+    await click("[data-pin='81']");
+    $("#search").focus();
+    await settle();
+    check($("#suggestions [data-query='热门']"), "热门搜索");
+    $("#search").value = "合唱";
+    $("#search").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle();
+    $("#search").value = "";
+    $("#search").dispatchEvent(new Event("input"));
+    check($("#suggestions [data-query='合唱']"), "最近搜索");
+    $("#search").value = "合唱";
+    $("#search").blur();
+    check($("#tracks").dataset.total === "55", "搜索歌曲");
+    const link = $("#tracks [data-artist='2']");
+    const rect = link.getBoundingClientRect();
+    check(root.elementFromPoint(rect.x + 3, rect.y + 3) === link, "歌手被播放按钮遮挡");
+    $("#main").scrollTop = 375;
+    await click("#tracks [data-artist='1']");
+    check($("#detail-hero h1").textContent === artist.name && $("#tracks").dataset.total === "5", "歌手主页");
+    await click("#more-artist-songs");
+    $("#search").value = "";
+    $("#search").dispatchEvent(new Event("input"));
+    check($("#suggestions [data-query='合唱']"), "最近搜索");
+    $("#search").value = "合唱";
+    $("#search").blur();
+    check($("#tracks").dataset.total === "10", "展开热门歌曲");
+    check($("#browse-content details").textContent.includes("<原文>"), "简介转义");
+    await click("[data-follow]");
+    check(follows === 1 && $("[data-follow]").textContent === "已关注", "关注");
+    await click("[data-follow]");
+    check(!follows, "取消关注");
+    await click("[data-tab=artistSongs]");
+    await click("#more-artist-songs");
+    $("#search").value = "";
+    $("#search").dispatchEvent(new Event("input"));
+    check($("#suggestions [data-query='合唱']"), "最近搜索");
+    $("#search").value = "合唱";
+    $("#search").blur();
+    check($("#tracks").dataset.total === "55", "歌曲分页");
+    await click("[data-tab=artistAlbums]");
+    await click("#browse-content [data-album]");
+    check($("#detail-hero h1").textContent === album.name && $("#tracks").dataset.total === "3", "专辑页");
+    await click("#detail-hero [data-artist]");
+    await click("#go-back");
+    check($("#detail-hero h1").textContent === album.name, "返回专辑");
+    $("#main").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, bubbles: true }));
+    await settle();
+    check($("#detail-hero h1").textContent === artist.name, "键盘前进");
+    await click("#browse-content [data-artist='2']");
+    check($("#detail-hero h1").textContent === other.name, "相似歌手");
+    for (let i = 0; i < 6; ++i) await click("#go-back");
+    check($("#search").value === "合唱" && $("#main").scrollTop === 375, "搜索历史与滚动位置");
+    await click("[data-tab=artistSearch]");
+    check($("#browse-content [data-artist]"), "歌手搜索");
+    await click("[data-tab=playlistCatalog]");
+    check($("#browse-content [data-playlist='900']").textContent.includes("歌单 <晴天>"), "在线歌单名称");
+    await click("#browse-content [data-playlist='900']");
+    check($("#tracks").dataset.total === "55" && !plays.length, "浏览歌单不切歌");
+    await click("#go-back");
+    check($("#browse-content [data-playlist='900']"), "后退恢复歌单搜索");
+    await click("[data-tab=albumSearch]");
+    await click("#browse-content [data-album]");
+    check(!plays.length, "浏览时不应切歌");
+    await click("#play-all");
+    check(plays.length === 1 && plays[0].source === "album:3" && plays[0].queue.length === 3, "播放专辑");
+    await click("#now-artist [data-artist='2']");
+    await click("#queue-toggle");
+    await click("#queue-tracks [data-artist='1']");
+    check($("#queue-panel").hidden && $("#detail-hero h1").textContent === artist.name, "队列入口");
+    await click("#lyrics-toggle");
+    onLyrics({ song: current.song, status:"ready", synced:true, lines:[
+      { time:0, text:"合唱", words:[{time:0,endTime:1,text:"合"},{time:1,endTime:2,text:"唱"}], translation:"Chorus", romanization:"hé chàng" },
+      { time:3, text:"第二句歌词" }, { time:6, text:"第三句歌词" }
+    ] });
+    check($(".active [data-word]").style.getPropertyValue("--progress"), "逐字进度");
+    await click("[data-aux=romanization]");
+    check($("#lyrics-view").dataset.lyricsDisplay === "both", "同时显示两种辅助歌词");
+    if (location.hash === "#lyrics") return;
+    await click("#lyrics-artist [data-artist='2']");
+    check($("#lyrics-view").hidden && $("#detail-hero h1").textContent === other.name, "歌词入口");
+    $("#tracks [data-play]").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    await click("#song-menu [data-song-action=comments]");
+    check(!$("#comments-panel").hidden && $("#comment-pin").getAttribute("aria-pressed")==="true","歌曲列表右键评论");
+    await click("#comment-close");
+    $("#tracks [data-play]").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    await click("#song-menu [data-album]");
+    check($("#detail-hero h1").textContent === album.name, "右键查看专辑");
+    await click("[data-shortcut]");
+    check($("#shortcuts [data-album='3']"), "本机快捷入口");
+    await click("[data-shortcut]");
+    check(!$("#shortcuts [data-album='3']"), "移除本机快捷入口");
+    if (!location.hash || location.hash === "#recent") {
+      await click("[data-view=recent]");
+      check($("#tracks").dataset.total === "0", "暂停未计入最近播放");
+      onPlayer({ ...current, playback: { ...current.playback, status: "playing", songId: "10", playId: "fixture1" } });
+      check($("#tracks").dataset.total === "1", "最近播放更新");
+      await click("#play-all");
+      check(plays.at(-1).queue.length === 1, "重播最近播放");
+      if (location.hash === "#recent") return;
+      await click("#clear-recent");
+      await click("#cancel-clear");
+      check($("#tracks").dataset.total === "1", "取消清空");
+      await click("#clear-recent");
+      await click("#confirm-clear");
+      check($("#tracks").dataset.total === "0" && current.queue.length === 2, "清空记录保留队列");
+    }
+    let attempts = 0, returned = 0, rejectStop;
+    NiceNCM.ui = { mode: "spotify", setMode(mode) { check(mode === "original", "切换目标"); returned++; } };
+    music.leave = (action, options) => {
+      check(options.switching, "按钮和快捷键应使用切换流程");
+      if (++attempts === 1) return new Promise((_, reject) => { rejectStop = reject; });
+      return action();
+    };
+    const shortcut = () => window.dispatchEvent(new KeyboardEvent("keydown",
+      { code: "KeyO", ctrlKey: true, shiftKey: true, cancelable: true }));
+    await loadPanel({ manifest: { version: "test" }, ui: NiceNCM.ui });
+    await click("#plugin-entry");
+    const panel = document.getElementById("nicencm-panel").shadowRoot;
+    check(!attempts && panel.getElementById("spotify").textContent.includes("切换到原版界面"), "声波入口打开插件面板");
+    panel.getElementById("open").click();
+    check(!panel.getElementById("settings").hidden, "打开插件设置");
+    panel.getElementById("back").click();
+    panel.getElementById("spotify").click();
+    check(!document.getElementById("nicencm-panel"), "切换时关闭面板");
+    check($("#plugin-entry").disabled && $("#shell-status").textContent.includes("正在返回"), "切换中反馈");
+    shortcut();
+    check(attempts === 1, "防止重复切换");
+    rejectStop({ code: "TIMEOUT" });
+    await settle();
+    check(!$("#plugin-entry").disabled && !$("#retry").hidden && !returned, "失败后恢复按钮");
+    await click("#retry");
+    check(returned === 1 && $("#notice").hidden, "重试返回原版");
+    shortcut();
+    await settle();
+    check(returned === 2 && !$("#plugin-entry").disabled, "快捷键返回原版");
+    if (location.hash === "#artist") await click("#detail-hero [data-artist]");
+    if (!result.textContent.startsWith("FAIL")) result.textContent = "PASS";
+    if (!location.hash) { dispose(); library.dispose(); }
+  }
+  run().catch(fail);
+</script>
+</html>

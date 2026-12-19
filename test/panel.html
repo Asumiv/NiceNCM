@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>NiceNCM 面板交互测试</title>
+<style>
+  body { margin:0; background:#f4f5f8; font:14px "Microsoft YaHei UI", sans-serif }
+  main { display:flex; justify-content:center; flex-wrap:wrap }
+  iframe { width:344px; height:388px; border:none }
+  output { display:block; text-align:center }
+</style>
+<main></main>
+<output>正在测试…</output>
+<script type="module">
+  const result = document.querySelector('output');
+  function check(value, description) {
+    if (!value) throw new Error(description);
+  }
+
+  // Each frame simulates a fresh client page, with storage isolated from the browser profile.
+  async function mount(data = new Map(), blocked = false) {
+    const frame = document.createElement('iframe');
+    await new Promise(resolve => {
+      frame.onload = resolve;
+      document.querySelector('main').append(frame);
+    });
+    const win = frame.contentWindow;
+    const doc = frame.contentDocument;
+    doc.body.innerHTML = '<div style="position:absolute;right:48px;top:-20px"><i class="cmd-icon-setting"></i></div>';
+    win.APP_CONF = { appver: '3.1.44.205670' };
+    Object.defineProperty(win, 'localStorage', { get() {
+      if (blocked) throw new Error('storage blocked');
+      return {
+        getItem: key => data.get(key) ?? null,
+        setItem: (key, value) => data.set(key, value),
+        removeItem: key => data.delete(key)
+      };
+    } });
+    await new Promise((resolve, reject) => {
+      win.plugin = { onLoad: load => resolve(load({ manifest: { version: '0.2.0' } })) };
+      const script = doc.createElement('script');
+      script.src = new URL('../plugins/NiceNCM/main.js', location.href);
+      script.onerror = () => reject(new Error('无法加载 main.js'));
+      doc.body.append(script);
+    });
+    const trigger = doc.querySelector('#nicencm-entry').shadowRoot.querySelector('button');
+    trigger.click();
+    const panel = doc.querySelector('#nicencm-panel').shadowRoot;
+    const find = selector => panel.querySelector(selector);
+    const click = selector => find(selector).click();
+    const escape = () => doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    const outside = () => doc.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    return { frame, trigger, panel, find, click, escape, outside };
+  }
+
+  try {
+    const key = 'NiceNCM.panel.settings';
+    const data = new Map([[key, JSON.stringify({ showVersion: false, closeOutside: false })]]);
+    const a = await mount(data);
+    check(!a.find('#overview').hidden && a.find('#settings').hidden, '默认打开状态面板');
+    check(!a.find('#client').hidden && a.find('#version').textContent === '3.1.44.205670', '旧设置不影响版本显示');
+    a.outside();
+    check(!a.panel.host.isConnected, '旧设置不影响点击外部收起');
+    a.trigger.click();
+    a.click('#open');
+    check(a.panel.querySelectorAll('[role=switch]').length === 1 && a.find('#highlight'), '只保留图标高亮开关');
+    check(a.panel.activeElement === a.find('#back'), '进入设置后聚焦返回按钮');
+    a.click('[value=dark]');
+    check(a.find('section.dark'), '深色立即生效');
+    a.click('#highlight');
+    check(Object.keys(JSON.parse(data.get(key))).sort().join(',') === 'highlight,theme', '不再写入旧开关');
+    a.escape();
+    check(!a.find('#client').hidden && a.panel.activeElement === a.find('#open'), 'Esc 返回状态页');
+    a.escape();
+    check(!a.panel.host.isConnected && a.trigger.matches('.highlight'), 'Esc 收起面板且保留高亮');
+    a.frame.remove();
+
+    const b = await mount(data);
+    check(b.find('section.dark') && !b.find('#client').hidden && b.trigger.matches('.highlight'),
+      '重新加载后恢复设置');
+    b.click('#open');
+    b.click('#reset');
+    check(!data.size && b.find('[value=auto]').checked && !b.trigger.matches('.highlight'), '恢复默认设置');
+    b.click('#back');
+    check(!b.find('#client').hidden, '恢复默认后版本仍可见');
+    b.outside();
+    check(!b.panel.host.isConnected, '点击外部收起');
+
+    const blocked = await mount(data, true);
+    blocked.click('#open');
+    blocked.click('[value=light]');
+    check(blocked.find('#save-status').textContent.includes('仅本次'), '存储不可用时显示提示');
+    blocked.frame.remove();
+
+    const light = await mount();
+    const dark = await mount();
+    // Resizing closes the popover. Wait for all frames to have their final sizes before previewing.
+    const pages = [b, light, dark];
+    for (const page of pages) {
+      page.frame.contentWindow.dispatchEvent(new Event('resize'));
+      check(!page.panel.host.isConnected, '窗口尺寸变化后应收起面板');
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    for (const page of pages) page.trigger.click();
+    light.click('#open');
+    dark.click('#open');
+    dark.click('[value=dark]');
+    for (const page of pages) {
+      page.panel.activeElement?.blur();
+      const section = page.find('section');
+      check(section.clientHeight > 100 && section.scrollWidth === section.clientWidth &&
+        section.scrollHeight === section.clientHeight,
+        '面板内容应完整可见');
+    }
+    result.textContent = '测试通过';
+  } catch (error) {
+    result.textContent = '测试失败 · ' + error.message;
+    throw error;
+  }
+</script>
+</html>

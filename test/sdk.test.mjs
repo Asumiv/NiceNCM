@@ -1,0 +1,981 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { createSdkEnvironment, waitFor } from '../test-utils/sdk-environment.mjs';
+
+const TEST_USER = { userId: 42, nickname: 'Tester', vipType: 0 };
+
+async function smtcFixture(spotify = false) {
+  const sent = [];
+  let deliver;
+  const env = await boot({
+    smtcToken: spotify ? undefined : 'fixture',
+    fetchNowPlaying: async (url, options) => {
+      if (url.endsWith('/smtc/poll')) {
+        const cmd = await new Promise(resolve => { deliver = resolve; });
+        return { ok: true, json: async () => cmd };
+      }
+      if (url.endsWith('/smtc')) {
+        assert.equal(options.headers['X-NiceNCM-Token'], 'fixture');
+        sent.push(JSON.parse(options.body));
+      }
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+  });
+  env.window.__NiceNCMToken = 'fixture';
+  return { ...env, sent, async send(cmd) {
+    await waitFor(() => deliver);
+    const fn = deliver;
+    deliver = null;
+    fn({ track: sent.at(-1).track, ...cmd });
+    await env.settle();
+  } };
+}
+
+test('原版保留回调和播放控制，忽略过期事件并将系统跳转发给原生播放器', async () => {
+  const env = await smtcFixture();
+  const channel = env.window.channel;
+  const actions = [];
+  let received = 0;
+  channel.registerCall('player.onaction', action => actions.push(action));
+  for (const event of ['onLoad', 'onPlayProgress', 'onPlayState', 'onSeek', 'onEnd']) {
+    channel.registerCall('audioplayer.' + event, () => { received++; });
+  }
+  channel.call('player.setInfo', () => {}, [{ playId: '101', songName: 'Song' }]);
+  env.emit('audioplayer.onLoad', 'handle', { duration: 179.987, code: 0 });
+  env.emit('audioplayer.onPlayState', 'handle', 'play', 1);
+  env.emit('audioplayer.onPlayProgress', 'handle', 25.432);
+  env.emit('audioplayer.onPlayProgress', 'old', 59);
+  await env.settle();
+  assert.equal(received, 4);
+  assert.equal(env.sent.at(-1).positionMs, 25432);
+  assert.equal(env.sent.at(-1).durationMs, 179987);
+  assert.equal(env.sent.at(-1).playing, true);
+  await env.send({ action: 'seek', positionMs: 87654 });
+  assert.equal(env.audio.seeks.at(-1)[0], 'handle');
+  assert.equal(env.audio.seeks.at(-1)[2], 87.654);
+  await env.send({ action: 'next', track: 0 });
+  await env.send({ action: 'prev' });
+  assert.deepEqual(actions, ['prev']);
+  env.window.dispatchEvent({ type: 'pagehide' });
+  assert.equal(env.sent.at(-1).track, 0);
+});
+
+test('Spotify 连续进度和同一秒内的跳转更新 SMTC，缓冲时冻结系统时间线', async () => {
+  const env = await smtcFixture(true);
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  await session.view.initialized;
+  await session.view.play(songCopy(101));
+  const playId = session.view.player.getState().playback.playId;
+  env.emit('audioplayer.onPlayProgress', playId, 16.01);
+  await waitFor(() => env.sent.at(-1)?.positionMs === 16010);
+  await env.send({ action: 'seek', positionMs: 16234 });
+  await waitFor(() => env.sent.at(-1)?.positionMs === 16234);
+  env.emit('audioplayer.onBuffering', playId, true);
+  await waitFor(() => !env.sent.at(-1).playing);
+  env.emit('audioplayer.onBuffering', playId, false);
+  await waitFor(() => env.sent.at(-1).playing);
+  await session.dispose();
+  assert.equal(env.sent.at(-1).track, 0);
+});
+
+test('原版首次启动从播放器时间条读取时长，加载音频后使用原生精度', async () => {
+  const env = await smtcFixture();
+  env.document.querySelectorAll = () => [{
+    querySelector: key => key === '.track' ? { getBoundingClientRect: () => ({ width: 100 }) }
+      : { textContent: '00:18 / 03:00' },
+    getBoundingClientRect: () => ({ width: 1000 })
+  }];
+  env.window.channel.call('player.setInfo', () => {}, [{ playId: '101', songName: 'Song' }]);
+  await waitFor(() => env.sent.at(-1)?.positionMs === 18000);
+  assert.equal(env.sent.at(-1).durationMs, 180000);
+  env.window.channel.registerCall('audioplayer.onLoad', () => {});
+  env.emit('audioplayer.onLoad', 'h', { duration: 180.543, code: 0 });
+  await waitFor(() => env.sent.at(-1)?.durationMs === 180543);
+  env.window.dispatchEvent({ type: 'pagehide' });
+});
+
+test('原版冷启动读取同一首歌的暂停进度，无需启动音频', async () => {
+  const env = await smtcFixture();
+  env.storageMap.setItem('NiceNCM.original.timeline', JSON.stringify({ id: '101', current: 24.8, duration: 180 }));
+  env.window.channel.call('player.setInfo', () => {}, [{ playId: '101', songName: 'Song' }]);
+  await waitFor(() => env.sent.at(-1)?.positionMs === 24800);
+  assert.equal(env.sent.at(-1).playing, false);
+  assert.equal(env.audio.plays.length, 0);
+  env.window.dispatchEvent({ type: 'pagehide' });
+});
+const SONG_101 = {
+  id: 101, name: '第一首', dt: 180000, fee: 0,
+  ar: [{ id: 1, name: '歌手甲' }], al: { id: 1, name: '专辑甲', picUrl: 'https://p1.music.126.net/a.jpg' }
+};
+const SONG_102 = {
+  id: 102, name: '第二首', dt: 200000, fee: 0,
+  ar: [{ id: 2, name: '歌手乙' }], al: { id: 2, name: '专辑乙', picUrl: 'https://p2.music.126.net/b.jpg' }
+};
+const SONG_103 = {
+  id: 103, name: '第三首', dt: 210000, fee: 0,
+  ar: [{ id: 3, name: '歌手丙' }], al: { id: 3, name: '专辑丙', picUrl: 'https://p3.music.126.net/c.jpg' }
+};
+const SONGS = new Map([SONG_101, SONG_102, SONG_103].map(song => [String(song.id), song]));
+
+function songCopy(id) {
+  return JSON.parse(JSON.stringify(SONGS.get(String(id))));
+}
+
+function createApi() {
+  const tracks = { 9000: [101, 102], 9001: [101, 102, 103] };
+  const playlist = (id, name, extra = {}) => ({
+    id: Number(id), name, trackCount: (tracks[id] || []).length,
+    trackIds: (tracks[id] || []).map(songId => ({ id: songId, v: 1 })),
+    creator: { userId: TEST_USER.userId }, subscribed: false, specialType: 0, ...extra
+  });
+  const userPlaylists = [
+    playlist(9000, '我喜欢的音乐', { specialType: 5 }),
+    playlist(9001, '我的测试歌单')
+  ];
+  return async function api(path, params) {
+    switch (path) {
+      case '/api/w/nuser/account/get':
+        return { code: 200, profile: TEST_USER, account: { id: TEST_USER.userId } };
+      case '/api/v3/song/detail': {
+        const requested = JSON.parse(params.c || '[]').map(item => String(item.id));
+        return { code: 200, songs: requested.map(songCopy) };
+      }
+      case '/api/search/song/list/page':
+        return { code: 200, data: { resources: [{ resourceId: 101, baseInfo: { simpleSongData: songCopy(101) },
+          extInfo: { lyrics: null }, alg: 'test' }], totalCount: 1, hasMore: false } };
+      case '/api/song/enhance/player/url/v1': {
+        const id = JSON.parse(params.ids)[0];
+        return { code: 200, data: [{ id, url: `https://cdn.example.test/${id}.mp3`, br: 320000,
+          size: 1024000, md5: `md5-${id}`, expi: 3600, time: SONGS.get(String(id)).dt,
+          level: 'standard', format: 'mp3', type: 'mp3', code: 200, fee: 0 }] };
+      }
+      case '/api/song/lyric/v1':
+        return { code: 200, lrc: { lyric: '[00:01.00]第一行\n[00:05.50]第二行' },
+          tlyric: { lyric: '[00:01.00]First line\n[00:05.50]Second line' } };
+      case '/api/v6/playlist/detail': {
+        const id = String(params.id);
+        if (!tracks[id]) return { code: 404 };
+        return { code: 200, playlist: playlist(id, id === '9000' ? '我喜欢的音乐' : '测试歌单',
+          { specialType: id === '9000' ? 5 : 0 }) };
+      }
+      case '/api/user/playlist':
+        return { code: 200, playlist: userPlaylists.map(item => ({ ...item })), more: false };
+      case '/api/v1/playlist/manipulate/tracks':
+        return { code: 200, count: 1 };
+      case '/api/song/like':
+        return { code: 200 };
+      case '/api/v3/discovery/recommend/songs':
+        return { code: 200, data: { dailySongs: [songCopy(103)] } };
+      case '/api/v1/radio/get':
+        return { code: 200, data: [songCopy(101), songCopy(102)] };
+      default:
+        return { code: 200, data: {} };
+    }
+  };
+}
+
+async function boot(options = {}) {
+  const env = createSdkEnvironment({ api: createApi(), ...options });
+  await env.window.NiceNCM.start();
+  return env;
+}
+
+test('歌手与专辑按 ID 载入，分类搜索保留分页参数，缺失专辑信息时补全曲目', async () => {
+  const artist = { id: 7, name: '甲', albumSize: 2 };
+  const album = { id: 8, name: '唱片', artists: [artist], picUrl: 'https://p1.music.126.net/a.jpg' };
+  const fallback = createApi();
+  const env = await boot({ api: (path, params) => {
+    switch (path) {
+      case '/api/v1/artist/7': return { code: 200, artist, hotSongs: [songCopy(101)] };
+      case '/api/artist/albums/7': return { code: 200, artist, hotAlbums: [album], more: true };
+      case '/api/discovery/simiArtist': return { code: 200, artists: [artist] };
+      case '/api/v1/album/8': return { code: 200, album, songs: [{ id: 101, name: '曲目', ar: [artist] }] };
+      case '/api/cloudsearch/pc': return params.type === '10'
+        ? { code: 200, result: { albums: [album], albumCount: 2 } }
+        : { code: 200, result: { artists: [artist], artistCount: 1 } };
+      default: return fallback(path, params);
+    }
+  } });
+  const { artists, albums } = env.window.NiceNCM.sdk;
+  assert.equal((await artists.get('7')).items[0].id, 101);
+  assert.equal((await artists.getAlbums(7, { limit: 1 })).more, true);
+  assert.equal((await artists.getSimilar(7))[0].id, 7);
+  assert.equal(env.apiRequests.at(-1).params.artistid, '7');
+  const record = await albums.get(8);
+  assert.equal(record.meta.name, album.name);
+  assert.equal(record.items[0].al.id, 8);
+  assert.equal(record.items[0].al.picUrl, album.picUrl);
+  assert.equal((await artists.search('  甲 ')).items[0].id, 7);
+  assert.equal((await albums.search('甲', { offset: 1, limit: 1 })).more, false);
+  assert.deepEqual(env.apiRequests.filter(x => x.path === '/api/cloudsearch/pc')
+    .map(({ params: p }) => [p.s, p.type, p.offset, p.limit]), [['甲', '100', '0', '30'], ['甲', '10', '1', '1']]);
+  const count = env.apiRequests.length;
+  await assert.rejects(artists.get('7/../1'), /positive integer/);
+  await assert.rejects(albums.get(0), /positive integer/);
+  await assert.rejects(artists.setFollowed(7, 'yes'), /boolean/);
+  await assert.rejects(albums.search(' '), /keyword/);
+  await assert.rejects(artists.getSongs(7, { offset: -1 }), /offset/);
+  assert.equal(env.apiRequests.length, count);
+});
+
+test('歌手切换忽略迟到响应，历史恢复不污染队列，关注成功后才更新状态', async () => {
+  let release, rejectFollow = true;
+  const fallback = createApi();
+  const env = await boot({ api: async (path, params) => {
+    if (path === '/api/v1/artist/1') await new Promise(resolve => { release = resolve; });
+    if (path.startsWith('/api/v1/artist/')) return { code: 200, artist: { id: Number(path.at(-1)) }, hotSongs: [songCopy(102)] };
+    if (path === '/api/artist/follow/count/get') return { code: 200, data: { fansCnt: 8, isFollow: false } };
+    if (path === '/api/artist/sub' || path === '/api/artist/unsub') return { code: rejectFollow ? 500 : 200 };
+    if (path === '/api/artist/albums/2') return { code: 200, hotAlbums: [{ id: params.offset === '0' ? 201 : 202 }], more: params.offset === '0' };
+    if (path === '/api/discovery/simiArtist') return { code: 301 };
+    return fallback(path, params);
+  } });
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  const { library, player } = session.view;
+  await session.view.initialized;
+  const first = library.open('artist', '1');
+  await waitFor(() => release);
+  await library.open('artist', '2');
+  release();
+  await first;
+  assert.equal(library.getState().artist.meta.id, 2);
+  await library.open('artistAlbums', 2);
+  await library.load('artistAlbums', 2, true);
+  assert.equal(library.getState().artistAlbums.items.length, 2);
+  assert.equal(library.findSong(201), undefined);
+  assert.equal(library.findSong(102).id, 102);
+  await library.open('similar', 2);
+  assert.equal(library.getState().similar.error.code, 301);
+  assert.equal(library.getState().artist.items.length, 1);
+  await library.open('artistStats', 2);
+  await assert.rejects(library.setFollowed(2, true));
+  assert.equal(library.getState().artistStats.meta.followed, false);
+  rejectFollow = false;
+  await library.setFollowed(2, true);
+  assert.equal(env.apiRequests.at(-1).params.artistIds, '[2]');
+  assert.equal(library.getState().artistStats.meta.fans, 9);
+  await library.open('artistStats', 3);
+  await library.open('artistStats', 2);
+  assert.equal(library.getState().artistStats.meta.followed, true);
+  await library.setFollowed(2, false);
+  assert.equal(env.apiRequests.at(-1).path, '/api/artist/unsub');
+  assert.equal(library.getState().artistStats.meta.fans, 8);
+  assert.equal(player.getState().queue.length, 0);
+  await session.dispose();
+});
+
+test('歌手全部歌曲只在播放到末尾时续页，切换歌手不改变原队列，最后一页正常结束', async () => {
+  const fallback = createApi();
+  const env = await boot({ api: (path, params) => {
+    if (path !== '/api/v1/artist/songs') return fallback(path, params);
+    const first = params.id === '7' && params.offset === '0';
+    return { code: 200, songs: [songCopy(params.id === '8' ? 103 : first ? 101 : 102)], more: first, total: 2 };
+  } });
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  const { library, player, play } = session.view;
+  await session.view.initialized;
+  await library.open('artistSongs', '7');
+  const { items, source } = library.getState().artistSongs;
+  await play(items[0], { queue: items, source });
+  await library.open('artistSongs', '8');
+  assert.equal(player.getState().queue.length, 1);
+  await player.next();
+  assert.equal(String(player.getState().song.id), '102');
+  assert.equal(player.getState().dynamic, false);
+  assert.equal(player.getState().queue.length, 2);
+  assert.deepEqual(env.apiRequests.filter(x => x.path === '/api/v1/artist/songs').map(x =>
+    [x.params.id, x.params.offset]), [['7', '0'], ['8', '0'], ['7', '1']]);
+  await player.next({ ended: true });
+  assert.equal(String(player.getState().song.id), '102');
+  await session.dispose();
+});
+
+test('音乐 SDK 完整暴露账号、曲库、歌词、播放与 NowPlaying 接口', async () => {
+  const env = await boot();
+  const sdk = env.window.NiceNCM.sdk;
+  assert.equal(env.window.NiceNCM.sdkVersion, 17);
+  for (const name of ['account', 'songs', 'localMusic', 'lyrics', 'music', 'themeSettings', 'playback',
+    'audioCache', 'player', 'persistence', 'shortcuts', 'settings', 'librarySnapshots', 'coverColors',
+    'presentation', 'window', 'artwork', 'systemMedia', 'cache', 'playlists', 'recommendations', 'nowPlaying']) {
+    assert.ok(sdk[name], `sdk.${name} 应存在`);
+  }
+  assert.equal(typeof sdk.account.getCurrent, 'function');
+  assert.equal(typeof sdk.songs.getUrl, 'function');
+  assert.equal(typeof sdk.playlists.syncTracks, 'function');
+  assert.equal(typeof sdk.recommendations.getHeartMode, 'function');
+  assert.equal(typeof sdk.nowPlaying.getState, 'function');
+  assert.equal(typeof sdk.settings.getNowPlaying, 'function');
+  assert.deepEqual(JSON.parse(JSON.stringify(sdk.settings.getNowPlaying())), { webApi: false, fileOutput: false });
+  assert.equal(sdk.playback.getState().status, 'idle');
+  assert.equal(env.window.__sdkFixtureLoaded, true);
+});
+
+test('账号、歌曲、歌单与推荐 API 通过桌面加密通道工作', async () => {
+  const env = await boot();
+  const sdk = env.window.NiceNCM.sdk;
+  const account = await sdk.account.getCurrent();
+  assert.equal(account.userId, '42');
+
+  const many = await sdk.songs.getMany([101, '102']);
+  assert.deepEqual(Array.from(many, item => item.name), ['第一首', '第二首']);
+  assert.equal((await sdk.songs.get(103)).name, '第三首');
+  assert.equal((await sdk.songs.search('测试')).items[0].alg, 'test');
+  const url = await sdk.songs.getUrl(101, 'lossless');
+  assert.equal(url.level, 'standard');
+  assert.match(url.url, /cdn\.example\.test/);
+
+  const page = await sdk.playlists.get(9001);
+  assert.equal(page.name, '测试歌单');
+  const tracks = await sdk.playlists.getTracks(9001, { limit: 2 });
+  assert.deepEqual(Array.from(tracks, item => item.id), [101, 102]);
+  assert.equal((await sdk.playlists.listCreated()).items.length, 2);
+  assert.equal((await sdk.playlists.listSubscribed()).items.length, 0);
+  assert.equal((await sdk.playlists.getLiked()).id, 9000);
+  assert.deepEqual(Array.from(await sdk.songs.getLikedIds()), ['101', '102']);
+  await sdk.playlists.addTrack(9001, 103);
+  await sdk.playlists.removeTrack(9001, 103);
+  await sdk.songs.like(103);
+  await sdk.songs.unlike(103);
+
+  assert.equal((await sdk.recommendations.getDailySongs()).length, 1);
+  assert.equal((await sdk.recommendations.getPrivateRoaming()).length, 2);
+  assert.match(env.apiRequests.find(item => item.path === '/api/v3/song/detail').params.c, /"id":101/);
+  assert.ok(env.apiRequests.find(item => item.path === '/api/song/enhance/player/url/v1' && item.params.level === 'lossless'));
+  assert.ok(env.apiRequests.find(item => item.path === '/api/v1/playlist/manipulate/tracks' && item.params.op === 'add'));
+  await assert.rejects(() => sdk.songs.getUrl(0), /positive integer/);
+});
+
+test('歌词解析支持多时间戳、翻译、音译与逐字歌词', async () => {
+  const env = await boot();
+  const lyrics = env.window.NiceNCM._lyrics;
+  const parsed = lyrics.parse({
+    lrc: { lyric: '[00:01.00][00:03.00]你好\n[00:05.50]世界' },
+    tlyric: { lyric: '[00:01.00]Hello\n[00:05.50]World' },
+    romalrc: { lyric: '[00:01.00]ni hao\n[00:05.50]shi jie' }
+  });
+  assert.equal(parsed.synced, true);
+  assert.equal(parsed.lines.length, 3);
+  assert.equal(parsed.lines[0].text, '你好');
+  assert.equal(parsed.lines[0].translation, 'Hello');
+  assert.equal(parsed.lines[0].romanization, 'ni hao');
+  assert.equal(parsed.lines[1].time, 3);
+  const parsedYrc = lyrics.parse({
+    lrc: { lyric: '[00:01.00]你好' },
+    yrc: { lyric: '[1000,2000](1000,400,0)你(1400,500,0)好' }
+  }, { wordTimed: true });
+  assert.equal(parsedYrc.lines[0].words.length, 2);
+  assert.equal(parsedYrc.lines[0].words[0].time, 1);
+  assert.equal(parsedYrc.lines[0].words[1].endTime, 1.9);
+  assert.equal(env.window.NiceNCM._lyricSession.activeIndex(parsed.lines, 3.5), 1);
+  assert.ok(env.window.NiceNCM._lyricSession.progress(parsed.lines[0], 2, 3) > 0);
+});
+
+test('音乐会话驱动原生播放、暂停、进度、收藏与自动切歌', async () => {
+  const env = await boot();
+  const sdk = env.window.NiceNCM.sdk;
+  const session = sdk.music.createSession({ whenReady: () => {}, persist: false });
+  await session.initialized;
+  const music = session.view;
+  const first = songCopy(101), second = songCopy(102);
+  await music.play(first, { queue: [first, second], source: 'playlist:9001' });
+  assert.equal(String(music.player.getState().song.id), '101');
+  assert.equal(music.player.getState().playback.status, 'playing');
+  assert.equal(sdk.nowPlaying.getState().track.title, '第一首');
+  assert.equal(sdk.nowPlaying.getState().track.author, '歌手甲');
+  assert.equal(sdk.nowPlaying.getState().player.hasSong, true);
+  assert.equal(sdk.nowPlaying.getState().player.isPaused, false);
+  assert.ok(env.audio.plays.length >= 1);
+
+  await music.player.pause();
+  assert.equal(music.player.getState().playback.status, 'paused');
+  assert.equal(sdk.nowPlaying.getState().player.isPaused, true);
+  await music.player.resume();
+  assert.equal(music.player.getState().playback.status, 'playing');
+
+  await music.player.seek(12);
+  await waitFor(() => music.player.getState().playback.current === 12, { message: 'seek progress' });
+  await music.setVolume(0.35);
+  await waitFor(() => music.player.getState().playback.volume === 0.35, { message: 'volume' });
+  await music.library.setLiked(first, true);
+  assert.equal(music.library.getState().likes.ids.has('101'), true);
+  await music.library.setLiked(first, false);
+  assert.equal(music.library.getState().likes.ids.has('101'), false);
+
+  const playId = music.player.getState().playback.playId;
+  env.emit('audioplayer.onEnd', playId, { code: -2 });
+  await waitFor(() => String(music.player.getState().song?.id) === '102' &&
+    music.player.getState().playback.status === 'playing', { message: 'auto advance' });
+  assert.equal(music.player.getState().song.name, '第二首');
+  assert.equal(sdk.nowPlaying.getState().track.title, '第二首');
+  assert.ok(env.audio.stops.includes(playId));
+  await session.dispose();
+  assert.equal(sdk.nowPlaying.getState().track.title, '');
+});
+
+test('已启用 NowPlaying 时向本机服务推送播放器、歌曲、进度与歌词', async () => {
+  const requests = [];
+  const fetchNowPlaying = async (url, options) => {
+    requests.push({ url, payload: JSON.parse(options.body) });
+    return { ok: true, status: 200, json: async () => ({ ok: true, version: 1 }) };
+  };
+  const env = await boot({ fetchNowPlaying });
+  const sdk = env.window.NiceNCM.sdk;
+  assert.deepEqual(JSON.parse(JSON.stringify(sdk.settings.setNowPlaying({ webApi: true }))),
+    { webApi: true, fileOutput: false });
+  await waitFor(() => requests.some(item => item.url.endsWith('/nicencm/configure')), { message: 'configure request' });
+  await waitFor(() => sdk.nowPlaying.getState().transport.available === true, { message: 'transport available' });
+  const session = sdk.music.createSession({ whenReady: () => {}, persist: false });
+  await session.initialized;
+  try {
+    await session.view.play(songCopy(101));
+    await waitFor(() => requests.some(item => item.url.endsWith('/nicencm/publish')), { message: 'publish request' });
+    const publish = requests.filter(item => item.url.endsWith('/nicencm/publish')).at(-1).payload;
+    const combined = JSON.parse(publish.combined);
+    assert.equal(combined.track.title, '第一首');
+    assert.equal(combined.player.hasSong, true);
+    assert.equal(typeof JSON.parse(publish.progress).progress, 'number');
+    assert.equal(JSON.parse(publish.lyric).title, '第一首');
+    assert.ok(env.storageMap.values.get('nicencm.settings.v1').includes('"webApi":true'));
+  } finally {
+    await session.dispose();
+  }
+  const count = requests.length;
+  sdk.settings.setNowPlaying({ webApi: false });
+  await waitFor(() => requests.slice(count).some(item =>
+    item.url.endsWith('/nicencm/configure') && item.payload.webApi === false &&
+    item.payload.fileOutput === false), { message: 'disable request' });
+  assert.equal(sdk.nowPlaying.getState().transport.enabled, false);
+});
+
+test('在线非试听歌曲会按参考实现上报开始播放事件', async () => {
+  const env = await boot({
+    settings: { playback: { reportPlayback: true } },
+    cookies: { MUSIC_U: 'test-session-token', appver: '3.1.44.205670', __csrf: 'csrf-token' }
+  });
+  const sdk = env.window.NiceNCM.sdk;
+  const session = sdk.music.createSession({ whenReady: () => {}, persist: false });
+  await session.initialized;
+  try {
+    await session.view.play(songCopy(101));
+    await waitFor(() => env.calls.some(call => call.name === 'network.fetch' &&
+      call.args[0].url === 'https://clientlog.music.163.com/eapi/feedback/weblog'), { message: 'play history report' });
+    const report = env.calls.find(call => call.name === 'network.fetch' &&
+      call.args[0].url === 'https://clientlog.music.163.com/eapi/feedback/weblog').args[0];
+    assert.match(report.body, /^params=[0-9A-F]+$/);
+    assert.match(report.headers.Cookie, /MUSIC_U=test-session-token/);
+    const cookiesCall = env.calls.find(call => call.name === 'browser.getCookies');
+    assert.equal(JSON.stringify(cookiesCall.args), JSON.stringify(['https://music.163.com']));
+  } finally {
+    await session.dispose();
+  }
+});
+
+test('返回原版时慢存储和系统媒体不阻塞重载，迟到回调不会再次切换', async () => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  app._entry = { active: true, storage: { downloadDir: 'D:/Music', cacheDir: 'D:/Cache', capacity: 1024 } };
+  const channel = env.window.channel, call = channel.call;
+  let saved, media, switched = 0;
+  const stages = [];
+  app._postDiagnostic = name => stages.push(name);
+  channel.call = function (name, callback, args) {
+    if (name === 'storage.execsql') {
+      const [id, sql] = args;
+      const done = () => env.emit('storage.onexecsqldone', id, 0, []);
+      if (sql.startsWith('INSERT OR REPLACE INTO nicencm_player_session_v1')) saved = { sql, done };
+      else queueMicrotask(done);
+      return;
+    }
+    if (name === 'player.setInfo' && !media) { media = callback; return; }
+    return call(name, callback, args);
+  };
+  const session = app.sdk.music.createSession();
+  await session.view.initialized;
+  await session.view.play(songCopy(101));
+  const playId = session.view.player.getState().playback.playId;
+  env.emit('audioplayer.onPlayProgress', playId, 45.21);
+  const timeout = env.window.setTimeout;
+  env.window.setTimeout = (fn, ms) => timeout(fn, [1200, 350].includes(ms) ? 15 : ms);
+  const leave = () => session.view.leave(() => { switched++; }, { switching: true });
+  const job = leave();
+  assert.equal(job, leave());
+  await waitFor(() => switched);
+  await job;
+  assert.match(saved.sql, /"position":45.21/);
+  assert.deepEqual(env.audio.stops, [playId]);
+  assert.ok(stages.includes('frontend.leave.save'));
+  assert.ok(stages.includes('frontend.leave.media'));
+  saved.done();
+  media({});
+  await env.settle();
+  assert.equal(switched, 1);
+  await session.dispose();
+});
+
+test('返回原版可通过同一播放句柄的结束通知确认停止，历史上报卡住不阻塞切换', async () => {
+  const env = await boot({ settings: { playback: { reportPlayback: true } }, cookies: { MUSIC_U: 'test' } });
+  const channel = env.window.channel, call = channel.call;
+  let stopped, history, switched = false;
+  channel.call = function (name, callback, args) {
+    if (name === 'audioplayer.stop') { stopped = args[0]; return; }
+    if (name === 'audioplayer.getPlayedTime') { history = callback; return; }
+    return call(name, callback, args);
+  };
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  await session.view.initialized;
+  await session.view.play(songCopy(101), { queue: [songCopy(101), songCopy(102)] });
+  const job = session.view.leave(() => { switched = true; }, { switching: true });
+  await waitFor(() => stopped);
+  env.emit('audioplayer.onEnd', 'stale', { code: -1 });
+  await env.settle();
+  assert.equal(switched, false);
+  assert.equal(history, undefined);
+  await session.view.player.next();
+  assert.equal(env.audio.plays.length, 1);
+  env.emit('audioplayer.onEnd', stopped, { code: -1 });
+  await waitFor(() => switched, { timeout: 900 });
+  await job;
+  history({ result: true, playedTime: 0 });
+  await session.dispose();
+});
+
+test('返回原版未确认停止时允许重试，旧的停止回调不会触发重载', async () => {
+  const env = await boot();
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  await session.view.initialized;
+  await session.view.play(songCopy(101));
+  const channel = env.window.channel, call = channel.call;
+  const playId = session.view.player.getState().playback.playId;
+  let late, switched = 0, failure;
+  channel.call = function (name, callback, args) {
+    if (name === 'audioplayer.stop' && !late) { late = callback; return; }
+    return call(name, callback, args);
+  };
+  const leave = () => session.view.leave(() => { switched++; }, { switching: true });
+  const job = leave().catch(error => { failure = error; });
+  await waitFor(() => failure, { timeout: 2500 });
+  await job;
+  assert.equal(failure.code, 'TIMEOUT');
+  assert.equal(switched, 0);
+  assert.equal(session.view.player.getState().playback.playId, playId);
+  await leave();
+  late({});
+  await env.settle();
+  assert.deepEqual(env.audio.stops, [playId]);
+  assert.equal(switched, 1);
+  await session.dispose();
+});
+
+test('原版重载未离开文档时只补一次导航，正常 pagehide 取消兜底', async () => {
+  for (const mode of ['normal', 'fallback', 'ignored']) {
+    const env = await boot();
+    const app = env.window.NiceNCM;
+    app._entry = { active: true };
+    const timeout = env.window.setTimeout;
+    env.window.setTimeout = (fn, ms) => timeout(fn, ms === 2500 ? 10 : ms);
+    let replaceCount = 0, done = false, failure;
+    env.window.location.replace = url => {
+      assert.match(url, /^orpheus:\/\/orpheus\/pub\/app\.html\?nicencm-reload=\d+$/);
+      ++replaceCount;
+      if (mode === 'fallback') env.window.dispatchEvent({ type: 'pagehide' });
+    };
+    const job = app.ui.setMode('original').catch(error => { failure = error; }).finally(() => { done = true; });
+    if (mode === 'normal') env.window.dispatchEvent({ type: 'pagehide' });
+    await waitFor(() => done);
+    await job;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(env.metrics.reloads, 1);
+    assert.equal(env.storageMap.getItem('NiceNCM.frontend'), 'original');
+    assert.equal(replaceCount, mode === 'normal' ? 0 : 1);
+    if (mode === 'ignored') assert.match(failure.message, /未响应/);
+    else assert.equal(failure, undefined);
+  }
+});
+
+test('界面切换先确认已捕获原生启动配置，缺配置时不会卡在接管模式', async () => {
+  const env = await boot();
+  const ui = env.window.NiceNCM.ui;
+  assert.equal(ui.mode, 'original');
+  assert.throws(() => ui.setMode('spotify'), /启动配置/);
+  assert.equal(env.metrics.reloads, 0);
+  assert.equal(env.storageMap.getItem('NiceNCM.frontend'), null);
+
+  env.storageMap.setItem('nicencm.nativeStartup.v1', JSON.stringify({
+    version: 1, storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  }));
+  ui.setMode('spotify');
+  assert.equal(env.storageMap.getItem('NiceNCM.frontend'), 'spotify');
+  assert.equal(env.metrics.reloads, 1);
+
+  const missing = createSdkEnvironment({
+    api: createApi(),
+    storage: { 'NiceNCM.frontend': 'spotify' }
+  });
+  await missing.window.NiceNCM.start();
+  assert.equal(missing.window.NiceNCM.ui.mode, 'original');
+  assert.match(missing.window.NiceNCM.ui.lastError, /启动配置/);
+  assert.equal(missing.storageMap.getItem('NiceNCM.frontend'), 'original');
+  assert.equal(missing.storageMap.getItem('NiceNCM.mountPending'), null);
+});
+
+test('主题设置会解析清单字段、合并默认值并校验写入', async () => {
+  const env = await boot();
+  const settings = env.window.NiceNCM.sdk.themeSettings.create('spotify-test', {
+    source: { type: 'select', label: '歌词', default: 'translation',
+      options: { translation: '翻译', original: '原文' } },
+    size: { type: 'range', label: '字号', default: 100, min: 70, max: 160, step: 5 },
+    auto: { type: 'boolean', label: '自动滚动', default: true },
+    ignored: { type: 'unknown', label: '忽略' }
+  });
+  assert.deepEqual(Object.keys(settings.fields), ['source', 'size', 'auto']);
+  assert.deepEqual(JSON.parse(JSON.stringify(settings.get())), { source: 'translation', size: 100, auto: true });
+  const seen = [];
+  const release = settings.subscribe(values => seen.push(values.size));
+  settings.set('size', 125);
+  assert.equal(settings.get().size, 125);
+  assert.deepEqual(seen, [125]);
+  assert.throws(() => settings.set('size', 222), /无效的主题设置/);
+  assert.throws(() => settings.set('missing', true), /无效的主题设置/);
+  release();
+});
+
+test('队列拖动保留正在播放的歌曲，随机模式下只调整临时顺序', async () => {
+  const env = await boot({ api: createApi() });
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  const { player, play, initialized } = session.view;
+  await initialized;
+  const queue = [101,102,103].map(id => songCopy(id));
+  await play(queue[0], { queue });
+  const ids = () => Array.from(player.getState().queue, song => Number(song.id));
+  const song = player.getState().song;
+  player.moveQueue(2,1);
+  assert.deepEqual(ids(), [101,103,102]);
+  assert.equal(player.getState().song, song);
+  assert.throws(() => player.moveQueue(0,3), /Invalid queue index/);
+  player.setShuffle(true);
+  player.moveQueue(1,2);
+  player.setShuffle(false);
+  assert.deepEqual(ids(), [101,103,102]);
+  await player.next();
+  assert.equal(Number(player.getState().song.id), 103);
+  await session.dispose();
+});
+
+test('在线歌单搜索分页独立于歌单内筛选，不把歌单加入播放队列', async () => {
+  const fallback = createApi();
+  const env = await boot({ api: (path, params) => {
+    if (path !== '/api/cloudsearch/pc') return fallback(path, params);
+    assert.equal(params.type, '1000');
+    assert.equal(params.s, '晴天');
+    const id = Number(params.offset) + 81;
+    return { code: 200, result: { playlistCount: 2, playlists: [{ id, name: '歌单' + id }] } };
+  } });
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  const { library, player } = session.view;
+  await session.view.initialized;
+  await library.open('playlistCatalog', '晴天');
+  assert.equal(library.getState().playlistCatalog.more, true);
+  await library.load('playlistCatalog', '晴天', true);
+  const page = library.getState().playlistCatalog;
+  assert.deepEqual(Array.from(page.items, item => item.id), [81, 82]);
+  assert.equal(page.more, false);
+  assert.equal(library.getState().playlistSearch.items.length, 0);
+  assert.equal(player.getState().queue.length, 0);
+  await session.dispose();
+});
+
+test('最近播放只保存确认播放的曲目，去重、限量、隔离账号并支持清空', async () => {
+  const { window, storageMap } = await boot();
+  const recent = owner => window.NiceNCM._recentTracks(storageMap, owner);
+  const tracks = recent(42);
+  function record(id, playId, status = 'playing') {
+    return tracks.record({ song: { id, name: '歌曲' + id, url: 'private' }, playback: { status, playId, songId: String(id) } });
+  }
+  assert.equal(record(1,'a','paused'), false);
+  assert.equal(record(1,'a','error'), false);
+  for (let i = 1; i <= 101; ++i) record(i, 'id' + i);
+  record(4, 'again');
+  assert.equal(record(4, 'again'), false);
+  const saved = recent(42).list();
+  assert.equal(saved.length, 100);
+  assert.equal(saved[0].id, '4');
+  assert.equal(saved[0].url, undefined);
+  assert.equal(saved[1].id, '101');
+  assert.equal(saved.some(song => song.id === '1'), false);
+  assert.equal(recent('guest').list().length, 0);
+  tracks.clear();
+  assert.equal(record(4, 'again'), false);
+  assert.equal(recent(42).list().length, 0);
+});
+
+test('自然结束后返回原版无需再次等待已结束的播放句柄', async () => {
+  const env = await boot();
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  await session.view.initialized;
+  await session.view.play(songCopy(101));
+  const id = session.view.player.getState().playback.playId;
+  env.emit('audioplayer.onEnd', id, { code: 0 });
+  assert.equal(session.view.player.getState().playback.status, 'ended');
+  let switched = 0;
+  await session.view.leave(() => switched++, { switching: true });
+  assert.equal(switched, 1);
+  assert.equal(env.audio.stops.length, 0);
+  await session.dispose();
+});
+
+test('原版重载直接抛错时立即使用备用导航，并发切换只导航一次', async () => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  app._entry = { active: true };
+  let replaces = 0;
+  env.window.location.reload = () => { throw new Error('reload failed'); };
+  env.window.location.replace = () => { ++replaces; };
+  const first = app.ui.setMode('original');
+  assert.equal(first, app.ui.setMode('original'));
+  assert.equal(replaces, 1);
+  env.window.dispatchEvent({ type: 'pagehide' });
+  await first;
+});
+
+test('听歌报告按本地午夜拆分，暂停、缓冲和跳转不虚增时长，按账号保存', async () => {
+  const {window} = await boot();
+  const records = new Map();
+  const store = {
+    getItem: k => records.get(k) ?? null, setItem: (k,v) => records.set(k,v),
+    key: i => Array.from(records.keys())[i], get length() { return records.size; }, removeItem: k => records.delete(k)
+  };
+  let now = new Date(2026,10,30,23,59,55).getTime();
+  const open = owner => window.NiceNCM._listening.create(store,owner,() => now);
+  const history = open("42");
+  const song = { id:101, name:"晚风", ar:[{ name:"歌手甲" }, { name:"歌手乙" }] };
+  const send = patch => history.update({ song, playback: { playId:"a", songId:"101", status:"playing", ...patch } });
+  send();
+  now += 10000; send({ current:180, seekVersion:1 });
+  now += 2000; send({ buffering:true });
+  now += 5000; send({ status:"paused" });
+  now += 9000; send();
+  now += 3000; history.update(null);
+  assert.equal(open("42").month(2026,10).days[29],5000);
+  const dec = open("42").month(2026,11,1);
+  assert.equal(dec.ms,10000);
+  assert.equal(dec.tracks.length,1);
+  assert.equal(dec.artists.length,2);
+  assert.equal(open("42").month(2026,11,2).ms,0);
+  assert.equal(open("7").month(2026,11).ms,0);
+  store.setItem("nicencm.listening.v1.7.2026-12-01","[]");
+  history.clear();
+  assert.equal(history.month(2026,11).ms,0);
+  assert.equal(records.size,1);
+});
+
+test('听歌报告合并重复播放，不保存本地路径，长时间休眠不计入时长', async () => {
+  const {window} = await boot();
+  let now = new Date(2026,10,1,11).getTime(), saved;
+  const history = window.NiceNCM._listening.create({getItem: () => null,setItem: (_,v) => { saved = v; }}, "guest", () => now);
+  const play = id => history.update({song:{ id:"local:private", localPath:"private", name:"歌曲" },
+    playback:{playId:id,status:"playing",songId:"local:private"}});
+  play("a"); now += 3000; play("b"); now += 8000; play("b");
+  now += 3600000; history.update(null);
+  assert.equal(history.month(2026,10).ms,11000);
+  assert.equal(history.month(2026,10).tracks.length,1);
+  assert.ok(!saved.includes("private"));
+});
+
+test('听歌报告 2.0 按自然周、跨年午夜和小时分配时长，暂停恢复不重复计次', async () => {
+  const { window } = await boot();
+  const start = +new Date(2026,11,31,23,59,57);
+  let now = start;
+  const saved = new Map();
+  const storage = {
+    getItem:key => saved.get(key) ?? null, setItem:(key,value)=>saved.set(key,value),
+    key:i=>Array.from(saved.keys())[i], get length(){return saved.size;}
+  };
+  const open = () => window.NiceNCM._listening.create(storage,42,()=>now);
+  const stats = open();
+  const play = playId => stats.update({song:{id:1,name:'歌',ar:[{name:'歌手'}]},
+    playback:{playId,status:'playing',songId:'1'}});
+  play('one');
+  now += 8000; stats.update(null);
+  now += 6000; play('one');
+  now += 4000; play('two');
+  now += 5000; stats.update(null);
+  const week = open().period('week',new Date(now));
+  assert.equal(week.dates[0],'2026-12-28');
+  assert.equal(week.dates[6],'2027-01-03');
+  assert.equal(week.hours[23],3000);
+  assert.equal(week.hours[0],14000);
+  assert.equal(week.tracks[0].plays,2);
+  assert.equal(week.tracks[0].ms,17000);
+  assert.equal(open().period('year',new Date(now)).months[0],14000);
+  assert.equal(open().period('year',new Date(start)).months[11],3000);
+  assert.equal(open().period('week',new Date(now),5).tracks[0].plays,1);
+  const history = open().history();
+  assert.equal(history.longest,2);
+  assert.equal(history.first.first,start);
+  assert.equal(history.ms,17000);
+  assert.equal(history.tracks.get('1').plays,2);
+});
+
+test('旧版时长不虚构分时与次数，去年的今天、连续天数和闰年正确', async () => {
+  const { window } = await boot();
+  const keys = ['2023-02-28','2024-02-26','2024-02-28'].map(d=>'nicencm.listening.v1.42.'+d);
+  const old = JSON.stringify([{ id:'1', name:'旧歌', artists:[], ms:120000 }]);
+  const storage = { length:keys.length, key:i=>keys[i], getItem:key=>keys.includes(key)?old:null };
+  let today = new Date(2024,1,28);
+  const stats = window.NiceNCM._listening.create(storage,42,()=>+today);
+  const data = stats.period('year',today);
+  assert.equal(data.days.length,366);
+  assert.equal(data.untimed,240000);
+  assert.equal(data.tracks[0].legacy,true);
+  assert.equal(data.hours.reduce((x,y)=>x+y),0);
+  assert.equal(stats.history().longest,1);
+  assert.equal(stats.history().memories[0].name,'旧歌');
+  assert.equal(stats.history().first.first,null);
+  today = new Date(2024,1,29);
+  assert.equal(stats.history().memories.length,0);
+});
+
+test('歌曲评论按热度、时间游标和楼层独立分页，点赞与取消点赞指定当前评论', async () => {
+  const calls = [];
+  const fallback = createApi();
+  const env = await boot({api:(path,params) => {
+    if (!path.includes('comment')) return fallback(path,params);
+    calls.push({path,params});
+    const comment = {commentId:102,content:"正文",user:{nickname:"甲",avatarUrl:"http://p1.music.126.net/test"},
+      likedCount:5,liked:true,time:456,ipLocation:{location:"浙江"},showFloorComment:{replyCount:3}};
+    if (path==='/api/v2/resource/comments') return {code:200,data:{comments:[comment],totalCount:44,hasMore:true,cursor:"12345"}};
+    if (path==='/api/resource/comment/floor/get') return {code:200,data:{comments:[{...comment,commentId:103,beReplied:[{user:{nickname:"乙"}}]}],time:678,hasMore:true}};
+    if (path==='/api/v1/comment/like' || path==='/api/v1/comment/unlike') return {code:200};
+    throw Error(path);
+  }});
+  const comments = env.window.NiceNCM.sdk.comments;
+  const hot = await comments.getHot(101);
+  assert.equal(hot.total,44);
+  assert.equal(hot.items[0].location,"浙江");
+  assert.equal(hot.items[0].avatar,"https://p1.music.126.net/test");
+  assert.equal(hot.items[0].replies,3);
+  assert.equal(hot.items[0].liked,true);
+  await comments.getHot(101,hot.next);
+  const latest = await comments.getLatest(101);
+  await comments.getLatest(101,latest.next);
+  const replies = await comments.getReplies(101,102);
+  assert.equal(replies.items[0].target,"乙");
+  await comments.getReplies(101,102,replies.next);
+  await comments.setLiked(101,103,true);
+  await comments.setLiked(101,103,false);
+  assert.ok(calls.every(c=>c.params.threadId==='R_SO_4_101'));
+  assert.deepEqual(calls.slice(0,4).map(c=>[c.params.sortType,c.params.pageNo,c.params.cursor]),
+    [['2','1','normalHot#0'],['2','2','normalHot#20'],['3','1','0'],['3','2','12345']]);
+  assert.deepEqual(calls.slice(4,6).map(c=>[c.params.parentCommentId,c.params.time]),[['102','-1'],['102','678']]);
+  assert.deepEqual(calls.slice(6).map(c=>[c.path,c.params.commentId]),[['/api/v1/comment/like','103'],['/api/v1/comment/unlike','103']]);
+  await assert.rejects(comments.getHot('local:123'),/无效/);
+  await assert.rejects(comments.setLiked(101,'bad',true),/无效/);
+  await assert.rejects(comments.getLatest(101,{limit:999}),/无效/);
+  assert.equal(calls.length,8);
+});
+
+test('歌曲评论无下一页时结束加载，登录错误传递给界面', async () => {
+  const fallback=createApi();
+  const env=await boot({api:(path,params)=>{
+    if(path==='/api/v2/resource/comments') return {code:200,data:{comments:[],hasMore:true}};
+    if(path==='/api/v1/comment/like') return {code:301};
+    return fallback(path,params);
+  }});
+  const api=env.window.NiceNCM.sdk.comments;
+  assert.equal((await api.getLatest(101)).next,null);
+  await assert.rejects(api.setLiked(101,102,true),err=>err.code===301);
+});
+
+test('发表、回复与删除使用相应歌曲及评论 ID，关闭隐式重试，保留作者身份', async () => {
+  const writes=[], fallback=createApi();
+  const env=await boot({api:(path,params)=>{
+    if (!path.startsWith('/api/resource/comments/')) return fallback(path,params);
+    writes.push([path,params.threadId,params.commentId,params.content]);
+    return path.endsWith('/add') ? {code:200,comment:{commentId:55,user:{userId:42,nickname:'甲'},content:params.content}} : {code:200};
+  }});
+  const api=env.window.NiceNCM.sdk.comments;
+  const posted=await api.send(101,'  文本 & 换行\n第二行  ');
+  assert.equal(posted.id,'55');
+  assert.equal(posted.userId,'42');
+  assert.equal(await api.reply(101,55,'回复'),null);
+  assert.equal(await api.remove(101,'55'),true);
+  assert.deepEqual(writes,[
+    ['/api/resource/comments/add','R_SO_4_101',undefined,'文本 & 换行\n第二行'],
+    ['/api/resource/comments/reply','R_SO_4_101','55','回复'],
+    ['/api/resource/comments/delete','R_SO_4_101','55',undefined]
+  ]);
+  const requests=env.calls.filter(call=>call.name==='network.fetch' && call.args[0].url.includes('/resource/comments/'));
+  assert.equal(requests.length,3);
+  assert.ok(requests.every(call=>call.args[0].retryCount===0));
+  await assert.rejects(api.send(101,'   '),/不能为空/);
+  await assert.rejects(api.reply(101,'bad','回复'),/无效/);
+  await assert.rejects(api.remove('local:1',55),/无效/);
+  assert.equal(writes.length,3);
+});
+
+test('音乐网盘按原始条数翻页，文件搜索与排序独立于播放队列', async () => {
+  const fallback = createApi();
+  const env = await boot({ api: (path, params) => {
+    if (path !== '/api/v1/cloud/get') return fallback(path, params);
+    assert.equal(params.limit,'100');
+    if (params.offset === '0') return {code:200, count:3, size:'1024', maxSize:2048, data:[
+      {songId:101, simpleSong:songCopy(101), fileName:'first.mp3', bitrate:320000, fileSize:20}, {id:1}
+    ]};
+    assert.equal(params.offset,'2');
+    return {code:200,count:3,data:[{songId:102, artist:'歌手乙', album:'夏天',fileName:'Last.flac',fileSize:30}]};
+  } });
+  const sdk=env.window.NiceNCM.sdk;
+  const session=sdk.music.createSession({persist:false});
+  const {library,play,player}=session.view;
+  await session.view.initialized;
+  await library.load('cloud');
+  const first=library.getState().cloud;
+  assert.equal(first.items.length,1);
+  assert.equal(first.items[0].cloud.bitrate,320);
+  await play(first.items[0],{queue:first.items,source:first.source});
+  await library.load('cloud','cloud',true);
+  const page=library.getState().cloud;
+  assert.equal(page.meta.used,1024);
+  assert.equal(page.more,false);
+  assert.equal(sdk.cloud.select(page.items,'乙 夏天 LAST.flac')[0].name,'Last');
+  assert.equal(sdk.cloud.select(page.items,'','size')[0].id,'102');
+  assert.equal(page.items[0].id,'101');
+  assert.equal(player.getState().queue.length,1);
+  await player.next();
+  assert.equal(String(player.getState().song.id),'102');
+  assert.equal(player.getState().dynamic,false);
+  await session.dispose();
+});
+
+test('音乐网盘未登录时不请求，登录后翻页失败保留列表并可重试', async () => {
+  const fallback=createApi();
+  let loggedIn=false, calls=0;
+  const env=await boot({api:(path,params)=>{
+    if (path==='/api/w/nuser/account/get' && !loggedIn) return {code:200,profile:null,account:null};
+    if (path!=='/api/v1/cloud/get') return fallback(path,params);
+    calls++;
+    if (calls===2) return {code:200,data:[],hasMore:true};
+    return {code:200,data:[{songId:100+calls}],count:2};
+  }});
+  const session=env.window.NiceNCM.sdk.music.createSession({persist:false});
+  const {library}=session.view;
+  await session.view.initialized;
+  await library.load('cloud');
+  assert.ok(library.getState().cloud.error);
+  assert.equal(calls,0);
+  loggedIn=true;
+  await library.refresh();
+  await library.load('cloud');
+  await library.load('cloud','cloud',true);
+  const failed=library.getState().cloud;
+  assert.ok(failed.error);
+  assert.equal(failed.offset,1);
+  assert.equal(failed.items.length,1);
+  await library.load('cloud','cloud',true);
+  assert.equal(library.getState().cloud.items.length,2);
+  loggedIn=false;
+  await library.refresh();
+  assert.equal(library.getState().cloud.items.length,0);
+  await session.dispose();
+});

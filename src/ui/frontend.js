@@ -1,0 +1,438 @@
+(function (app, root) {
+  'use strict';
+  const key = 'NiceNCM.frontend';
+  const pending = 'NiceNCM.mountPending';
+  const errorKey = 'NiceNCM.startError';
+  const settings = app.sdk.themeSettings.create('spotify', spotifySettings);
+  let renderer, lastError, dialog, session, cleanup, starting, failed = false;
+  const mode = () => app._entry?.active ? 'spotify' : 'original';
+
+  app.themes = Object.freeze({
+    register(theme) {
+      if (renderer || theme.apiVersion !== app.sdkVersion || typeof theme.mount !== 'function')
+        throw new Error('不兼容的主题');
+      renderer = theme;
+    }
+  });
+
+  let returning;
+  function setMode(next) {
+    if (next === 'original' && returning) return returning;
+    if (!['original', 'spotify'].includes(next)) throw new RangeError('未知的界面模式');
+    if (next === 'spotify' && !app._native.ready()) throw new Error('网易云接口尚未就绪，请稍后再试');
+    if (next === 'spotify' && !app._startup.read())
+      throw new Error('尚未取得客户端启动配置，请稍等片刻再试');
+    const store = root.localStorage;
+    store.removeItem(pending);
+    store.removeItem(errorKey);
+    store.setItem(key, next);
+    if (next === 'original' && mode() === 'spotify') {
+      returning = reloadOriginal().finally(() => { returning = null; });
+      return returning;
+    }
+    root.location.reload();
+  }
+
+  // CEF may ignore a reload of the document we replaced. Wait for actual navigation,
+  // then try a distinct URL once, without leaving a timer running in the next page.
+  function reloadOriginal() {
+    return new Promise((resolve, reject) => {
+      let timer, settled = false, attempted = false;
+      function finish(error) {
+        if (settled) return;
+        settled = true;
+        root.clearTimeout(timer);
+        root.removeEventListener('pagehide', hidden);
+        if (error) reject(error); else resolve();
+      }
+      function hidden() { finish(); }
+      root.addEventListener('pagehide', hidden, { once: true });
+      function fallback() {
+        if (settled || attempted) return;
+        attempted = true;
+        root.clearTimeout(timer);
+        timer = root.setTimeout(() => finish(new Error('客户端未响应界面切换')), 2500);
+        try {
+          root.location.replace('orpheus://orpheus/pub/app.html?nicencm-reload=' + Date.now());
+        } catch (error) { finish(error); }
+      }
+      timer = root.setTimeout(fallback, 2500);
+      try { root.location.reload(); } catch (_) { fallback(); }
+    });
+  }
+
+  function openSettings() {
+    if (mode() !== 'spotify') return;
+    if (dialog) {
+      if (!dialog.open) dialog.showModal();
+      return;
+    }
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+    const groups = [
+      ['visual','外观','M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7c-1.3-1-.8-3.3 1-3.3h3a3 3 0 0 0 3-3 9 9 0 0 0-9-8ZM7 11h.4M10 7.5h.4M15 8h.4'],
+      ['library','音乐库与主页','M4 4v16M9 4v16M14 5l6 14'],
+      ['lyrics','播放页与歌词','M3 12v1m4-6v10m5-14v18m5-14v10m4-6v2'],
+      ['service','NowPlaying','M3 16V5h18v11H3Zm5 4h8m-4-4v4']
+    ];
+    const colors = { green:'#1ed760', blue:'#74caff', violet:'#c5a6ff', peach:'#ffa487' };
+    shadow.innerHTML = `<style>
+      * { box-sizing:border-box }
+      [hidden] { display:none!important }
+      dialog { --accent:#1ed760; width:min(756px,calc(100vw - 40px)); height:min(494px,calc(100vh - 44px));
+        max-width:none; max-height:none; padding:0; overflow:hidden; border:1px solid #ffffff1a;
+        background:#1b1b1b; color:#f6f6f6; color-scheme:dark; font:14px/1.5 "Microsoft YaHei UI",sans-serif;
+        border-radius:18px; box-shadow:0 24px 100px #000a }
+      dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto }
+      dialog::backdrop { background:#000a; backdrop-filter:blur(4px) }
+      header { display:flex; align-items:center; justify-content:space-between; padding:18px 24px; border-bottom:1px solid #ffffff10 }
+      h2,h3,p { margin:0 }
+      h2 { font-size:20px; letter-spacing:.02em }
+      button,select,input { font:inherit; color:inherit; cursor:pointer; margin:0; border:none }
+      button { background:transparent; padding:0 }
+      :focus { outline:none; }
+      #done { padding:7px 23px; font-weight:700; border-radius:30px; color:#08150d; background:var(--accent) }
+      #done:hover { filter:brightness(1.1) }
+      .layout { display:grid; grid-template-columns:190px minmax(0,1fr); min-height:0 }
+      nav { padding:20px 12px; background:#141414; overflow:auto }
+      nav button { display:flex; align-items:center; gap:11px; width:100%; padding:12px 14px; margin-bottom:5px;
+        border-radius:9px; font-weight:500; color:#bebebe; white-space:nowrap }
+      nav svg { width:19px; height:19px; flex:none }
+      nav button:hover { color:white; background:#ffffff09 }
+      nav button[aria-selected=true] { color:var(--accent); background:#ffffff0e; font-weight:700 }
+      section { padding:21px 28px; min-width:0; overflow:auto }
+      ::-webkit-scrollbar { width:5px; height:5px }
+      ::-webkit-scrollbar-thumb { background:#ffffff35; border-radius:6px }
+      h3 { color:#aaa; font-size:12px; font-weight:600; margin:0 0 6px; letter-spacing:.05em }
+      .row+h3 { margin-top:20px }
+      .row { min-height:47px; display:flex; align-items:center; gap:12px; padding:6px 0 }
+      #library .row { min-height:42px }
+      .row+.row { border-top:1px solid #ffffff0f }
+      .row>span:first-child { flex:1; min-width:0 }
+      label.row { cursor:pointer }
+      select { font-size:13px; padding:7px 10px; border:1px solid #ffffff10; border-radius:8px; background:#303030; width:152px }
+      .choices { display:flex; gap:4px; padding:3px; background:#111; border-radius:9px }
+      .choices button { padding:5px 13px; color:#aaa; font-size:13px; border-radius:7px }
+      .choices button[aria-pressed=true] { color:white; background:#393939; box-shadow:0 1px 4px #0004 }
+      .swatches { display:flex; align-items:center; gap:14px; padding-right:4px; font-size:12px; color:#bdbdbd }
+      .swatches button { width:22px; height:22px; background:var(--color); border-radius:50% }
+      .swatches button[aria-pressed=true] { box-shadow:0 0 0 3px #1b1b1b,0 0 0 5px var(--color) }
+      .swatches button:hover { transform:scale(1.1) }
+      input { appearance:none; -webkit-appearance:none; flex:none }
+      input[type=checkbox] { position:relative; width:38px; height:22px; border-radius:12px; background:#505050 }
+      input[type=checkbox]::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#eee }
+      input:checked { background:var(--accent) }
+      input:checked::after { transform:translateX(16px); background:#101010 }
+      input[type=range] { width:min(162px,30vw); height:24px; background:transparent }
+      input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:3px; background:linear-gradient(to right,var(--accent) var(--fill),#494949 var(--fill)) }
+      input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; background:#fff; width:13px; height:13px; border-radius:50%; margin-top:-4.5px }
+      output { min-width:52px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; color:#d5d5d5 }
+      .hint,small,#np-status { display:block; font-size:12px; line-height:1.7; color:#a7a7a7; overflow-wrap:anywhere }
+      .hint { margin-bottom:16px }
+      #np-status { margin-top:16px; background:#ffffff07; padding:12px; border-radius:8px }
+      [role=alert]:not(:empty) { padding:10px 20px; color:#ffadb3; overflow-wrap:anywhere }
+      @media(max-width:700px) {
+        .layout { grid-template-columns:100%; grid-template-rows:auto minmax(0,1fr) }
+        nav { display:flex; padding:8px; gap:4px }
+        nav button { justify-content:center; font-size:12px; margin:0; padding:9px 6px }
+        nav svg { display:none }
+        section { padding:14px 18px }
+        header { padding:12px 18px }
+        .choices button { padding:5px 8px }
+        .row,#library .row { min-height:38px; gap:6px; padding:3px 0 }
+        .row+h3 { margin-top:10px }
+      }
+      @media(max-height:540px) {
+        header { padding:10px 18px }
+        section { padding-top:10px; padding-bottom:10px }
+        .row,#library .row { min-height:38px; padding:3px 0 }
+        .row+h3 { margin-top:10px }
+      }
+    </style><dialog aria-label="NiceNCM 界面设置">
+      <header><h2>界面设置</h2><button id="done" type="button">完成</button></header>
+      <div class="layout">
+        <nav role="tablist" aria-label="设置分类">${groups.map(([id,name,path]) =>
+          '<button id="tab-'+id+'" role="tab" aria-controls="'+id+'"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>'+name+'</button>').join("")}</nav>
+        ${groups.slice(0,3).map(([id]) => '<section role="tabpanel" id="'+id+'" aria-labelledby="tab-'+id+'" hidden></section>').join("")}
+        <section role="tabpanel" id="service" aria-labelledby="tab-service" hidden>
+          <h3>NowPlaying 服务</h3>
+          <p class="hint">让本机工具读取当前歌曲、进度与歌词。仅监听本机，默认关闭。</p>
+          <label class="row"><span>网页 API<small>http://127.0.0.1:9863/api/query</small></span><input id="np-web" type="checkbox"></label>
+          <label class="row"><span>直播软件文件输出<small>NiceNCM/Outputs 下的文本与封面</small></span><input id="np-file" type="checkbox"></label>
+          <p id="np-status" role="status"></p>
+        </section>
+      </div><span role="alert"></span></dialog>`;
+    dialog = shadow.querySelector('dialog');
+    shadow.getElementById('done').onclick = () => dialog.close();
+    const tabs = [...dialog.querySelectorAll('[role=tab]')];
+    function activate(index) {
+      tabs.forEach((tab, i) => {
+        tab.tabIndex = index === i ? 0 : -1;
+        tab.setAttribute('aria-selected', String(index === i));
+        shadow.getElementById(tab.getAttribute('aria-controls')).hidden = index !== i;
+      });
+    }
+    tabs.forEach((tab, i) => {
+      tab.onclick = () => activate(i);
+      tab.onkeydown = event => {
+        const step = { ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const next = (i + step + tabs.length) % tabs.length;
+        activate(next);
+        tabs[next].focus();
+      };
+    });
+    activate(0);
+    const paintFields = [];
+    const alertNode = shadow.querySelector('[role=alert]');
+    function paint(values) {
+      dialog.style.setProperty('--accent', colors[values.accent] || colors.green);
+      for (const fn of paintFields) fn(values);
+    }
+    function update(id, value) {
+      try {
+        settings.set(id, value);
+        alertNode.textContent = '';
+      } catch (error) {
+        paint(settings.get());
+        alertNode.textContent = error.message;
+      }
+    }
+    const headings = {
+      appearance:['visual','显示'], sidebarWidth:['visual','布局'],
+      playlistOrder:['library','音乐库'], libraryFirst:['library','主页内容'],
+      motion:['lyrics','播放背景'], wordGlow:['lyrics','歌词']
+    };
+    let panel = shadow.getElementById('visual');
+    for (const [id, field] of Object.entries(settings.fields)) {
+      if (headings[id]) {
+        const [group, title] = headings[id];
+        panel = shadow.getElementById(group);
+        const heading = document.createElement('h3');
+        heading.textContent = title;
+        panel.appendChild(heading);
+      }
+      const choices = id === 'appearance' || id === 'accent';
+      const row = document.createElement(choices ? 'div' : 'label');
+      row.className = 'row';
+      row.dataset.field = id;
+      const name = document.createElement('span');
+      name.textContent = id === 'appearance' ? '主题模式' : field.label;
+      row.appendChild(name);
+      panel.appendChild(row);
+      if (choices) {
+        const group = document.createElement('div');
+        group.className = id === 'accent' ? 'swatches' : 'choices';
+        group.setAttribute('role', 'group');
+        group.setAttribute('aria-label', name.textContent);
+        row.appendChild(group);
+        if (id === 'accent') {
+          const text = document.createElement('span');
+          group.appendChild(text);
+          paintFields.push(values => { text.textContent = field.options[values[id]]; });
+        }
+        for (const [value, title] of Object.entries(field.options)) {
+          const button = document.createElement('button');
+          button.title = title;
+          button.setAttribute('aria-label', title);
+          if (id === 'accent') button.style.setProperty('--color', colors[value]);
+          else button.textContent = title;
+          button.onclick = () => update(id, value);
+          group.appendChild(button);
+          paintFields.push(values => button.setAttribute('aria-pressed', String(values[id] === value)));
+        }
+        continue;
+      }
+      const control = document.createElement(field.type === 'select' ? 'select' : 'input');
+      const output = document.createElement('output');
+      if (field.type === 'select') {
+        for (const [value,title] of Object.entries(field.options)) control.add(new Option(title,value));
+      } else if (field.type === 'range') {
+        Object.assign(control, { type:'range', min:field.min, max:field.max, step:field.step });
+        row.appendChild(output);
+      } else control.type = 'checkbox';
+      control.oninput = () => update(id, field.type === 'boolean' ? control.checked :
+        field.type === 'range' ? control.valueAsNumber : control.value);
+      row.appendChild(control);
+      paintFields.push(values => {
+        if (field.type === 'boolean') control.checked = values[id];
+        else control.value = values[id];
+        if (field.type === 'range') {
+          output.textContent = values[id] + (field.unit || '');
+          control.style.setProperty('--fill', ((values[id]-field.min)*100/(field.max-field.min)) + '%');
+        }
+      });
+    }
+    paint(settings.get());
+    settings.subscribe(paint);
+    const webApiInput = shadow.getElementById('np-web');
+    const fileOutputInput = shadow.getElementById('np-file');
+    const nowPlayingStatus = shadow.getElementById('np-status');
+    function paintNowPlaying() {
+      const selection = app.sdk.settings.getNowPlaying();
+      webApiInput.checked = selection.webApi;
+      fileOutputInput.checked = selection.fileOutput;
+      const transport = app.sdk.nowPlaying.getState().transport;
+      let message;
+      if (!selection.webApi && !selection.fileOutput) {
+        message = '已关闭；不会监听端口或写入输出文件。';
+      } else if (transport && transport.available) {
+        message = '本机服务运行中。';
+        if (selection.fileOutput && transport.outputDirectory)
+          message += ' 输出目录：' + transport.outputDirectory;
+      } else if (transport && transport.lastError) {
+        message = '本机服务不可用，请确认 NiceNCM DLL 为最新构建并重启客户端。';
+      } else {
+        message = '正在启动本机服务…';
+      }
+      nowPlayingStatus.textContent = message;
+    }
+    function updateNowPlaying(change) {
+      try {
+        app.sdk.settings.setNowPlaying(change);
+        alertNode.textContent = '';
+      } catch (error) { alertNode.textContent = error.message; }
+      paintNowPlaying();
+    }
+    webApiInput.onchange = () => updateNowPlaying({ webApi: webApiInput.checked });
+    fileOutputInput.onchange = () => updateNowPlaying({ fileOutput: fileOutputInput.checked });
+    paintNowPlaying();
+    if (app._nowPlayingTransport && typeof app._nowPlayingTransport.subscribe === 'function')
+      app._nowPlayingTransport.subscribe(paintNowPlaying);
+    dialog.showModal();
+  }
+
+  function replaceDocument() {
+    // CEF is still inside the navigation callback when this script starts. Let
+    // that callback return before replacing its provisional document, otherwise
+    // the engine can commit an empty body after we have already mounted into it.
+    return new Promise((resolve, reject) => {
+      root.setTimeout(() => {
+        try {
+          root.stop();
+          document.open();
+          document.write('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>NiceNCM</title></head><body style="margin:0;background:#121212;color:white"></body></html>');
+          document.close();
+          const deadline = Date.now() + 3000;
+          (function waitForBody() {
+            if (document.body && document.documentElement) return resolve();
+            if (Date.now() >= deadline) return reject(new Error('无法创建接管页面'));
+            root.setTimeout(waitForBody, 0);
+          })();
+        } catch (error) { reject(error); }
+      }, 0);
+    });
+  }
+
+  function documentReady() {
+    if (!document || document.readyState !== 'loading') return Promise.resolve();
+    return new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
+  }
+
+  function recover(error) {
+    if (failed) return;
+    failed = true;
+    clearTimeout(starting);
+    console.error('[NiceNCM] 界面启动失败', error);
+    if (typeof app._postDiagnostic === 'function') app._postDiagnostic('frontend.recover', error);
+    try {
+      root.localStorage.setItem(key, 'original');
+      root.localStorage.removeItem(pending);
+      root.localStorage.setItem(errorKey, 'Spotify 启动失败，已恢复原版。' + error.message);
+      root.location.reload();
+    } catch (_) {
+      const back = document.createElement('button');
+      back.textContent = '启动失败，返回网易云原版';
+      back.onclick = () => root.location.replace('orpheus://orpheus/pub/app.html?nicencm-original');
+      document.body.replaceChildren(back);
+    }
+  }
+
+  async function mount(storage) {
+    app._entry = Object.freeze({ active: true, storage });
+    starting = setTimeout(() => recover(new Error('启动超时')), 15000);
+    // The runtime is injected from CEF's on_load_start callback, while the
+    // document is only a provisional empty shell. Wait until CEF commits the
+    // real document, then replace that document before mounting our UI.
+    await documentReady();
+    await replaceDocument();
+    root.addEventListener('keydown', event => {
+      // Until the theme mounts there is no player to stop. Afterwards its shortcut
+      // uses exactly the same progress and retry handling as its return button.
+      if (!session && event.ctrlKey && event.shiftKey && event.code === 'KeyO') {
+        event.preventDefault();
+        Promise.resolve(setMode('original')).catch(recover);
+      }
+    }, true);
+    await app.whenReady();
+    const files = app._localFiles.attach();
+    await app.sdk.window.initialize();
+    if (failed) return;
+    const host = document.createElement('div');
+    host.id = 'nicencm-spotify';
+    document.body.appendChild(host);
+    session = app.sdk.music.createSession({ whenReady: app.whenReady, persist: true });
+    root.addEventListener('pagehide', () => {
+      clearTimeout(starting);
+      try { cleanup?.(); } finally { session.dispose().catch(console.error); }
+    }, { once: true });
+    cleanup = await renderer.mount({
+      root: host.attachShadow({ mode: 'open' }), sdk: app.sdk, music: session.view,
+      theme: { id: 'spotify', name: renderer.name, settings }
+    });
+    if (failed) return;
+    try { root.document.title = renderer.name + ' · NiceNCM'; } catch (_) {}
+    app._globalHotkeys.start(app.sdk.player.getActiveSession());
+    files.activate().catch(console.error);
+    root.localStorage.removeItem(pending);
+    clearTimeout(starting);
+    return app.start();
+  }
+
+  async function start() {
+    const params = new URL(root.location.href).searchParams;
+    const trayToken = params.get('nicencm-tray');
+    if (trayToken) {
+      app._trayMenuToken = trayToken;
+      replaceDocument();
+      app._startTrayMenu();
+      return;
+    }
+    let enabled = false;
+    try {
+      const store = root.localStorage;
+      lastError = store.getItem(errorKey);
+      store.removeItem(errorKey);
+      if (store.getItem(pending) === '1' || params.has('nicencm-original')) {
+        store.setItem(key, 'original');
+        store.removeItem(pending);
+        lastError = '上次启动中断，已恢复原版';
+      }
+      enabled = store.getItem(key) === 'spotify';
+      if (enabled) {
+        const storage = app._startup.read();
+        if (!storage) {
+          enabled = false;
+          store.setItem(key, 'original');
+          store.removeItem(pending);
+          lastError = '尚未取得客户端启动配置，已恢复原版；请稍后再次切换到 Spotify 界面。';
+        } else {
+          store.setItem(pending, '1');
+          return mount(storage).catch(recover);
+        }
+      }
+    } catch (_) { enabled = false; }
+    if (app._smtc.available()) app._observeOriginalMedia();
+    if (root.setInterval && root.localStorage) app._startup.observeOriginal();
+    return app.start();
+  }
+
+  app.ui = Object.freeze({
+    start, setMode, openSettings,
+    get lastError() { return lastError; },
+    get mode() { return mode(); },
+    get music() { return session?.view; }
+  });
+})(framework, window);

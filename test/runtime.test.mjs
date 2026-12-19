@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+import { buildRuntime, loadPlugins } from '../tools/build-js.mjs';
+import { createPage, TARGET_PAGE } from '../test-utils/page.mjs';
+
+const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+
+test('真实清单能加载 NiceNCM 插件，构建出的脚本语法有效', () => {
+  const plugins = loadPlugins(projectRoot);
+  assert.equal(plugins.length, 1);
+  assert.equal(plugins[0].manifest.slug, 'NiceNCM');
+  assert.equal(plugins[0].scripts[0].file, 'main.js');
+  assert.match(plugins[0].scripts[0].source, /plugin\.onLoad\(/);
+
+  const { code } = buildRuntime({
+    root: projectRoot,
+    plugins
+  });
+  assert.doesNotThrow(() => new vm.Script(code, { filename: 'runtime.js' }));
+  assert.match(code, /NiceNCM plugin: NiceNCM/);
+  assert.ok(code.includes(plugins[0].scripts[0].source));
+  assert.ok(code.includes('Symbol.for(\'NiceNCM.framework\')'));
+});
+
+test('加载清单时拒绝重复 slug、目录穿越和缺失脚本', () => {
+  const root = mkdtempSync(join(tmpdir(), 'nicencm-plugins-'));
+  try {
+    mkdirSync(join(root, 'plugins'), { recursive: true });
+    function writePlugin(folder, manifest, files = {}) {
+      const directory = join(root, 'plugins', folder);
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(join(directory, 'manifest.json'), JSON.stringify(manifest));
+      for (const [name, source] of Object.entries(files)) {
+        mkdirSync(dirname(join(directory, name)), { recursive: true });
+        writeFileSync(join(directory, name), source);
+      }
+    }
+    const base = name => ({
+      manifest_version: 1, name, slug: name, version: '1.0.0',
+      injects: { Main: [{ file: 'main.js' }] }
+    });
+    writePlugin('One', base('One'), { 'main.js': 'plugin.onLoad(() => {});' });
+    writePlugin('Two', base('Two'));
+    assert.throws(() => loadPlugins(root), /not found: main\.js/);
+
+    rmSync(join(root, 'plugins', 'Two'), { recursive: true });
+    writePlugin('Bad', {
+      ...base('Bad'), injects: { Main: [{ file: '../One/main.js' }] }
+    });
+    assert.throws(() => loadPlugins(root), /escapes its directory/);
+
+    rmSync(join(root, 'plugins', 'Bad'), { recursive: true });
+    writePlugin('Duplicate', base('One'), { 'main.js': '' });
+    assert.throws(() => loadPlugins(root), /Duplicate plugin slug/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function fixturePlugin(source) {
+  return {
+    folder: 'Fixture',
+    manifest: {
+      manifest_version: 1,
+      name: 'Fixture',
+      slug: 'Fixture',
+      version: '1.0.0',
+      injects: { Main: [{ file: 'main.js' }] }
+    },
+    scripts: [{ file: 'main.js', source }]
+  };
+}
+
+test('注入脚本只在目标主页面执行一次，并等待 DOM 就绪后加载插件', async () => {
+  const { code } = buildRuntime({
+    root: projectRoot,
+    plugins: [fixturePlugin(`
+      window.__loads = window.__loads || [];
+      plugin.onLoad(({ manifest }) => new Promise(resolve => {
+        window.__loads.push({ slug: manifest.slug, ready: document.readyState });
+        setTimeout(resolve, 0);
+      }));
+    `)]
+  });
+  const page = createPage({ readyState: 'loading' });
+  vm.runInContext(code, page.context, { filename: 'runtime.js' });
+  assert.ok(page.window.NiceNCM);
+  assert.equal(page.window.NiceNCM.getStatus('Fixture').status, 'pending');
+  assert.deepEqual(page.window.__loads, undefined);
+
+  page.fireDomReady();
+  const statuses = await page.window.NiceNCM.start();
+  assert.deepEqual(Array.from(statuses, item => item.status), ['loaded']);
+  assert.equal(page.window.__loads.length, 1);
+  assert.equal(page.window.__loads[0].slug, 'Fixture');
+  assert.equal(page.window.__loads[0].ready, 'interactive');
+
+  vm.runInContext(code, page.context, { filename: 'runtime.js' });
+  await Promise.resolve();
+  assert.equal(page.window.__loads.length, 1);
+  assert.equal(page.window[Symbol.for('NiceNCM.framework')], page.window.NiceNCM);
+});
+
+test('注入脚本跳过子框架和非 orpheus 页面', () => {
+  const { code } = buildRuntime({
+    root: projectRoot,
+    plugins: [fixturePlugin('plugin.onLoad(() => { window.__ran = true; });')]
+  });
+
+  const child = createPage({ topLevel: false });
+  vm.runInContext(code, child.context, { filename: 'runtime.js' });
+  assert.equal(child.window.NiceNCM, undefined);
+
+  const otherPage = createPage({ url: 'https://example.test/pub/app.html' });
+  vm.runInContext(code, otherPage.context, { filename: 'runtime.js' });
+  assert.equal(otherPage.window.NiceNCM, undefined);
+});
+
+test('提交的 build/runtime.js 如存在应与当前源码构建结果一致', (t) => {
+  let generated;
+  try {
+    generated = readFileSync(new URL('../build/runtime.js', import.meta.url), 'utf8');
+  } catch {
+    t.skip('build/runtime.js 尚未生成');
+    return;
+  }
+  const { code } = buildRuntime({ root: projectRoot });
+  assert.equal(generated, code);
+});
+

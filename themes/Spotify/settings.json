@@ -1,0 +1,26 @@
+{
+  "appearance": {"type":"select","label":"外观","default":"dark","options":{"dark":"深色","light":"浅色","system":"跟随系统"}},
+  "accent": {"type":"select","label":"强调色","default":"green","options":{"green":"薄荷绿","blue":"天空蓝","violet":"紫藤","peach":"蜜桃"}},
+  "typeface": {"type":"select","label":"界面字体","default":"default","options":{"default":"默认","system":"系统","serif":"宋体"}},
+  "sidebarWidth": {"type":"range","label":"侧栏宽度","default":260,"min":200,"max":340,"step":10,"unit":"px"},
+  "radius": {"type":"range","label":"面板圆角","default":8,"min":0,"max":24,"step":2,"unit":"px"},
+  "tint": {"type":"range","label":"主页色彩浓度","default":12,"min":0,"max":40,"step":2,"unit":"%"},
+  "playlistOrder": {"type":"select","label":"侧栏歌单排序","default":"original","options":{"original":"默认","name":"按名称","count":"按歌曲数"}},
+  "recordTime": {"type":"boolean","label":"在本机记录听歌时长","default":true},
+  "libraryFirst": {"type":"boolean","label":"主页优先展示我的歌单","default":false},
+  "showQuick": {"type":"boolean","label":"显示快捷播放","default":true},
+  "showRecommended": {"type":"boolean","label":"显示推荐歌单","default":true},
+  "showCreated": {"type":"boolean","label":"显示创建的歌单","default":true},
+  "showSubscribed": {"type":"boolean","label":"显示收藏的歌单","default":true},
+  "motion": {"type":"boolean","label":"流动封面背景","default":true},
+  "haze": {"type":"range","label":"封面背景不透明度","default":24,"min":0,"max":48,"step":4,"unit":"%"},
+  "wordGlow": {"type":"boolean","label":"逐字高亮","default":true},
+  "lyricsDisplay": {
+    "type": "select", "label": "辅助歌词", "default": "translation",
+    "options": { "translation": "翻译", "romanization": "音译", "both": "翻译和音译", "original": "仅显示原文" }
+  },
+  "lyricsSize": {
+    "type": "range", "label": "歌词字号", "default": 100, "min": 70, "max": 160, "step": 5, "unit": "%"
+  },
+  "autoScroll": { "type": "boolean", "label": "自动滚动到当前歌词", "default": true }
+}

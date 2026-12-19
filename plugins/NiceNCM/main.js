@@ -1,0 +1,301 @@
+// 由 NiceNCM 的 JavaScript 插件框架在 orpheus://orpheus/pub/app.html 中执行。
+plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
+  const inSpotify = ui?.mode === 'spotify';
+  const settingsSelector = '.cmd-icon-setting, a[href="#/m/setting/"]';
+  const storageKey = 'NiceNCM.panel.settings';
+  const defaults = { theme: 'auto', highlight: false };
+  const preferences = { ...defaults };
+  let saveMessage = '更改自动保存';
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(storageKey));
+    if (['auto', 'light', 'dark'].includes(saved?.theme)) preferences.theme = saved.theme;
+    if (typeof saved?.highlight === 'boolean') preferences.highlight = saved.highlight;
+  } catch (error) {
+    saveMessage = error instanceof SyntaxError ? '已使用默认设置' : '设置仅本次有效';
+  }
+
+  const wave = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-linecap="round" stroke-width="2.4" aria-hidden="true">
+    <path d="M3.5 10v4 M7.75 6v12 M12 3v18 M16.25 8v8 M20.5 10v4"/>
+  </svg>`;
+
+  function createEntry() {
+    if (inSpotify) {
+      const button = document.getElementById('nicencm-spotify').shadowRoot.getElementById('plugin-entry');
+      button.innerHTML = wave;
+      return button;
+    }
+    const host = document.createElement('span');
+    host.id = 'nicencm-entry';
+    host.style.cssText = 'display:inline-flex;flex:none;width:20px;height:20px;-webkit-app-region:no-drag';
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = `<style>
+      button { all:unset; cursor:pointer; display:grid; place-items:center; color:inherit; }
+      button:hover, button[aria-expanded=true], button.highlight { color:#fa4059 }
+      :focus { outline:none; }
+    </style>
+    <button type="button" title="NiceNCM" aria-label="NiceNCM" aria-expanded="false" aria-haspopup="dialog">${wave}</button>`;
+    return host;
+  }
+  const host = createEntry();
+  const trigger = inSpotify ? host : host.shadowRoot.querySelector('button');
+
+  // Keep the popover outside the title bar's drag region and clipping containers.
+  const popup = document.createElement('div');
+  popup.id = 'nicencm-panel';
+  popup.style.cssText = 'position:fixed;z-index:2147483646;-webkit-app-region:no-drag';
+  const shadow = popup.attachShadow({ mode: 'open' });
+  shadow.innerHTML = `<style>
+    [hidden] { display:none !important }
+    section { width:min(288px, calc(100vw - 24px)); box-sizing:border-box; padding:18px 20px 12px;
+      max-height:calc(100vh - 24px); overflow:auto;
+      border-radius:16px; background:#fff; color:#252936; --dim:#707584; --line:#eceef2;
+      --track:#f3f4f7; --active:#fff; --accent:#e8304f; --off:#c7cbd4;
+      border:1px solid var(--line); box-shadow:0 10px 36px #17203822,0 2px 6px #17203808;
+      font:13px/1.5 "Microsoft YaHei UI",sans-serif; }
+    section.dark { background:#25262b; color:#f4f5f7; --dim:#b4b6bf; --line:#ffffff1c;
+      --track:#191a1f; --active:#393b43; --accent:#ff7689; --off:#575b66 }
+    header, .row, .status, .title, footer { display:flex; align-items:center }
+    header { gap:9px; padding-bottom:15px; margin-bottom:13px; border-bottom:1px solid var(--line) }
+    .title { gap:9px; min-height:32px }
+    .logo { width:32px; height:32px; display:grid; place-items:center; border-radius:10px;
+      background:linear-gradient(145deg,#ff6971,#ed2248); color:white }
+    strong { font:600 17px "Segoe UI",sans-serif; letter-spacing:-.4px }
+    small { color:var(--dim); font-size:12px }
+    button { all:unset; display:flex; align-items:center; cursor:pointer; border-radius:7px }
+    .icon { justify-content:center; color:var(--dim); width:26px; height:26px; border-radius:50% }
+    #close { margin-left:auto }
+    #back { margin-left:-5px }
+    .icon:hover, #open:hover { background:#9198a51f; color:var(--accent) }
+    :focus { outline:none; }
+    .row { justify-content:space-between; color:var(--dim) }
+    .row + .row { margin-top:10px }
+    .status { gap:7px }
+    .status:before { content:""; width:7px; height:7px; border-radius:50%; background:#21ba81 }
+    #spotify { box-sizing:border-box; width:100%; margin-top:15px; padding:10px 12px;
+      background:#1ed760; color:#071e10; font-weight:600; justify-content:space-between; border-radius:9px }
+    #spotify:hover { background:#36e775 }
+    #spotify.original { background:#f5f5f7; color:#25262b; box-shadow:inset 0 0 0 1px #00000012 }
+    #spotify.original:hover { background:#e9eaee }
+    #music-error { display:block; margin-top:8px; color:var(--accent) }
+    footer { justify-content:space-between; border-top:1px solid var(--line); margin-top:14px; padding-top:8px }
+    #open { flex:1; gap:8px; margin:0 -8px; padding:8px; font-weight:500 }
+    #open svg:last-child { margin-left:auto; color:var(--dim) }
+    .themes { display:flex; padding:3px; margin:9px 0 12px; border-radius:10px; background:var(--track) }
+    label { flex:1; position:relative; cursor:pointer }
+    input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
+    label span { display:flex; justify-content:center; align-items:center; gap:5px;
+      height:31px; border-radius:7px; color:var(--dim); font-size:12px }
+    label:hover span { color:inherit }
+    input:checked + span { color:var(--accent); background:var(--active); box-shadow:0 1px 4px #161d301a }
+    [role=switch] { width:100%; min-height:38px; justify-content:space-between }
+    [role=switch]:hover, #reset:hover { color:var(--accent) }
+    [role=switch]::after { content:""; width:32px; height:18px; border-radius:10px;
+      background:radial-gradient(circle at 9px 50%, white 6.5px, transparent 7.5px) var(--off) }
+    [aria-checked=true]::after {
+      background:radial-gradient(circle at 23px 50%, white 6.5px, transparent 7.5px) #fa4059 }
+    #settings footer { margin-top:8px }
+    #reset { gap:5px; padding:5px 0; font-size:12px; color:var(--dim) }
+  </style>
+  <section role="dialog" aria-label="NiceNCM">
+    <header>
+      <div class="title" id="brand"><div class="logo">${wave}</div><strong>NiceNCM</strong><small></small></div>
+      <div class="title" id="settings-title" hidden>
+        <button class="icon" id="back" aria-label="返回状态面板"><svg width="18" height="18" viewBox="0 0 20 20"
+          fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 4l-6 6 6 6M3 10h14"/></svg></button>
+        <strong>插件设置</strong>
+      </div>
+      <button class="icon" id="close" type="button" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16"
+        stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l10 10M3 13L13 3"/></svg></button>
+    </header>
+    <div id="overview">
+      <div class="row">插件状态<span class="status">已加载</span></div>
+      <div class="row" id="client">网易云音乐<span id="version"></span></div>
+      <button id="spotify" class="${inSpotify ? 'original' : ''}" type="button">${inSpotify ? '切换到原版界面' : '切换到 Spotify 界面'}<span aria-hidden="true">→</span></button>
+      <small id="music-error" role="alert" hidden></small>
+      <footer>
+        <button id="open"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 2h4l.6 2.5 2.1.9L19 4l2.8 4-2 1.7v4.6l2 1.7-2.8 4-2.3-1.4-2.1.9L14 22h-4l-.6-2.5-2.1-.9L5 20l-2.8-4 2-1.7V9.7L2.2 8 5 4l2.3 1.4 2.1-.9Z"/>
+          <circle cx="12" cy="12" r="3.4"/></svg>插件设置
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+            stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>
+        </button>
+      </footer>
+    </div>
+    <div id="settings" hidden>
+      <div id="theme-label">面板主题</div>
+      <div class="themes" role="radiogroup" aria-labelledby="theme-label">
+        <label><input type="radio" name="theme" value="auto"><span title="跟随网易云音乐">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14v3M6 17h8"/></svg>跟随</span></label>
+        <label><input type="radio" name="theme" value="light"><span>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="10" cy="10" r="4"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3M4 4l2 2m8 8 2 2M4 16l2-2m8-8 2-2"/></svg>浅色</span></label>
+        <label><input type="radio" name="theme" value="dark"><span>
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
+            stroke-linejoin="round"><path d="M17.5 12A7.8 7.8 0 018 2.5 7.8 7.8 0 1017.5 12Z"/></svg>深色</span></label>
+      </div>
+      <button role="switch" id="highlight">高亮顶栏声波图标</button>
+      <footer>
+        <small role="status" id="save-status"></small>
+        <button id="reset"><svg width="14" height="14" viewBox="0 0 20 20" stroke="currentColor" fill="none"
+          stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v5h5M3 9a7 7 0 112 6"/></svg>恢复默认</button>
+      </footer>
+    </div>
+  </section>`;
+  shadow.querySelector('#brand small').textContent = 'v' + manifest.version;
+  const panel = shadow.querySelector('section');
+  const spotify = shadow.getElementById('spotify');
+  const musicError = shadow.getElementById('music-error');
+  spotify.hidden = !ui;
+  function showError(message) {
+    musicError.hidden = !message;
+    musicError.textContent = message || '';
+  }
+  showError(ui?.lastError);
+  spotify.onclick = async () => {
+    if (inSpotify) {
+      close();
+      trigger.dispatchEvent(new Event('nicencm-return-original'));
+      return;
+    }
+    spotify.disabled = true;
+    try { await ui.setMode('spotify'); }
+    catch (error) { showError(error.message); spotify.disabled = false; }
+  };
+  const settingsPage = shadow.getElementById('settings');
+  const openButton = shadow.getElementById('open');
+  const backButton = shadow.getElementById('back');
+  const closeButton = shadow.getElementById('close');
+  const themes = shadow.querySelectorAll('input[name=theme]');
+  const highlight = shadow.getElementById('highlight');
+
+  function applyPreferences() {
+    const rgb = getComputedStyle(host).color.match(/\d+/g);
+    panel.classList.toggle('dark', preferences.theme === 'dark' ||
+      (preferences.theme === 'auto' && Number(rgb?.[1]) > 160));
+    trigger.classList.toggle('highlight', preferences.highlight);
+    for (const input of themes) input.checked = input.value === preferences.theme;
+    highlight.setAttribute('aria-checked', preferences.highlight);
+    shadow.getElementById('save-status').textContent = saveMessage;
+  }
+
+  function savePreferences(reset = false) {
+    try {
+      if (reset) window.localStorage.removeItem(storageKey);
+      else window.localStorage.setItem(storageKey, JSON.stringify(preferences));
+      saveMessage = reset ? '已恢复默认设置' : '已保存';
+    } catch {
+      saveMessage = '设置仅本次有效';
+    }
+    applyPreferences();
+  }
+
+  for (const input of themes) {
+    input.onchange = () => {
+      preferences.theme = input.value;
+      savePreferences();
+    };
+  }
+  highlight.onclick = () => {
+    preferences.highlight = !preferences.highlight;
+    savePreferences();
+  };
+  shadow.getElementById('reset').onclick = () => {
+    Object.assign(preferences, defaults);
+    savePreferences(true);
+  };
+  trigger.classList.toggle('highlight', preferences.highlight);
+
+  function showSettings(show) {
+    settingsPage.hidden = !show;
+    shadow.getElementById('settings-title').hidden = !show;
+    shadow.getElementById('overview').hidden = show;
+    shadow.getElementById('brand').hidden = show;
+    panel.setAttribute('aria-label', show ? 'NiceNCM 插件设置' : 'NiceNCM');
+    panel.scrollTop = 0;
+  }
+  openButton.onclick = () => {
+    showSettings(true);
+    backButton.focus();
+  };
+  backButton.onclick = () => {
+    showSettings(false);
+    openButton.focus();
+  };
+
+  function close() {
+    popup.remove();
+    trigger.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outside, true);
+    document.removeEventListener('keydown', escape, true);
+    window.removeEventListener('resize', close);
+    window.removeEventListener('hashchange', close);
+  }
+
+  function outside(event) {
+    const path = event.composedPath();
+    if (!path.includes(host) && !path.includes(popup)) close();
+  }
+
+  function escape(event) {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    if (settingsPage.hidden) closeButton.click();
+    else backButton.click();
+  }
+
+  closeButton.onclick = () => {
+    close();
+    trigger.focus();
+  };
+  trigger.onclick = event => {
+    event.stopPropagation();
+    if (popup.isConnected) return close();
+    const rect = host.getBoundingClientRect();
+    showSettings(false);
+    applyPreferences();
+    shadow.querySelector('#version').textContent = window.APP_CONF?.appver || '桌面版';
+    document.body.append(popup);
+    const top = Math.max(12, Math.min(rect.bottom + 14, innerHeight - 100));
+    popup.style.top = top + 'px';
+    panel.style.maxHeight = Math.max(0, innerHeight - top - 12) + 'px';
+    popup.style.left = Math.max(12, Math.min(innerWidth - popup.offsetWidth - 12,
+      rect.right + 20 - popup.offsetWidth)) + 'px';
+    trigger.setAttribute('aria-expanded', 'true');
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('hashchange', close);
+    if (!event.detail) openButton.focus();
+  };
+
+  function mount() {
+    if (host.isConnected && anchor?.isConnected) return;
+    close();
+    const settings = document.querySelector(settingsSelector);
+    if (!settings) return;
+    // 3.1 wraps the icon in a badge. Insert beside that wrapper, not inside it.
+    anchor = settings.closest('.cmd-badge') || settings;
+    const bar = anchor.parentElement;
+    if (bar.matches('[class*="MiniModeIconBar_"]')) {
+      bar.style.minWidth = '142px';
+      bar.parentElement.style.minWidth = '262px';
+    }
+    anchor.before(host);
+    clearTimeout(timeout);
+    resolve();
+  }
+
+  if (inSpotify) return resolve();
+  let anchor;
+  const observer = new MutationObserver(mount);
+  const timeout = setTimeout(() => {
+    observer.disconnect();
+    reject(new Error('未找到网易云设置按钮，请检查客户端版本。'));
+  }, 15000);
+  observer.observe(document, { childList: true, subtree: true });
+  mount();
+}));

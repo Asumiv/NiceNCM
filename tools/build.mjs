@@ -1,0 +1,226 @@
+import { spawnSync } from 'node:child_process';
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { writeBuild } from './build-js.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const buildDirectory = join(root, 'build');
+const objDirectory = join(buildDirectory, 'obj');
+const logDirectory = join(buildDirectory, 'logs');
+const env = { ...process.env };
+
+function safeLabel(label) {
+  return label.replace(/[^A-Za-z0-9_.-]/g, '_');
+}
+
+function runTool(executable, args, label) {
+  const stdoutPath = join(logDirectory, safeLabel(label) + '.out.log');
+  const stderrPath = join(logDirectory, safeLabel(label) + '.err.log');
+  const stdoutFd = openSync(stdoutPath, 'w');
+  const stderrFd = openSync(stderrPath, 'w');
+  let result;
+  try {
+    result = spawnSync(executable, args, {
+      cwd: root,
+      env,
+      stdio: ['ignore', stdoutFd, stderrFd],
+      windowsHide: true
+    });
+  } finally {
+    closeSync(stdoutFd);
+    closeSync(stderrFd);
+  }
+  const stdout = readFileSync(stdoutPath, 'utf8');
+  const stderr = readFileSync(stderrPath, 'utf8');
+  return { status: result.status, stdout, stderr, error: result.error };
+}
+
+function ensureSuccess(result, label) {
+  if (result.status === 0) return;
+  const details = [result.stdout.trim(), result.stderr.trim()]
+    .filter(Boolean)
+    .join('\n');
+  const reason = result.error ? result.error.message :
+    (result.signal ? `signal ${result.signal}` : `exit ${result.status}`);
+  throw new Error(`${label} failed (${reason}).\n${details}`.trim());
+}
+
+function findVisualStudio() {
+  const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const vswhere = join(programFilesX86, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+  if (!existsSync(vswhere)) throw new Error('vswhere.exe was not found. Install Visual Studio with MSVC x64 build tools.');
+
+  const query = runTool(vswhere, [
+    '-latest', '-products', '*',
+    '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+    '-property', 'installationPath'
+  ], 'vswhere');
+  ensureSuccess(query, 'vswhere');
+  const installation = query.stdout.split(/\r?\n/).map(line => line.trim()).find(Boolean);
+  if (!installation) throw new Error('MSVC x64 build tools were not found.');
+  return installation;
+}
+
+function findMsvcToolset(vsInstall) {
+  const toolsRoot = join(vsInstall, 'VC', 'Tools', 'MSVC');
+  if (!existsSync(toolsRoot)) throw new Error(`MSVC tools directory not found: ${toolsRoot}`);
+  const versionFile = join(vsInstall, 'VC', 'Auxiliary', 'Build', 'Microsoft.VCToolsVersion.default.txt');
+  let version = existsSync(versionFile) ? readFileSync(versionFile, 'utf8').trim() : '';
+  if (!version || !existsSync(join(toolsRoot, version))) {
+    version = readdirSync(toolsRoot).filter(name =>
+      statSync(join(toolsRoot, name)).isDirectory()
+    ).sort().reverse()[0];
+  }
+  if (!version) throw new Error('The MSVC toolset directory was not found.');
+  return { version, directory: join(toolsRoot, version) };
+}
+
+function findWindowsSdk() {
+  let sdkRoot = (env.WindowsSdkDir || '').replace(/[\\/]+$/, '');
+  if (!sdkRoot) {
+    const reg = join(env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
+    if (existsSync(reg)) {
+      const query = runTool(reg, [
+        'query', 'HKLM\\SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots',
+        '/v', 'KitsRoot10'
+      ], 'reg-sdk');
+      if (query.status === 0) {
+        const match = query.stdout.match(/KitsRoot10\s+REG_\w+\s+(.+)/i);
+        if (match) sdkRoot = match[1].trim().replace(/[\\/]+$/, '');
+      }
+    }
+  }
+  if (!sdkRoot) {
+    const programFilesX86 = env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+    sdkRoot = join(programFilesX86, 'Windows Kits', '10');
+  }
+
+  const includeRoot = join(sdkRoot, 'Include');
+  if (!existsSync(includeRoot)) throw new Error(`Windows SDK was not found under ${sdkRoot}.`);
+
+  let version = (env.WindowsSDKVersion || '').replace(/[\\/]+$/, '');
+  if (!version) {
+    version = readdirSync(includeRoot).filter(name =>
+      existsSync(join(includeRoot, name, 'um', 'Windows.h'))
+    ).sort().reverse()[0];
+  }
+  if (!version) throw new Error('A usable Windows SDK version was not found.');
+  return { version, directory: join(sdkRoot, 'Include', version), root: sdkRoot };
+}
+
+function main() {
+  mkdirSync(objDirectory, { recursive: true });
+  mkdirSync(logDirectory, { recursive: true });
+
+  console.log('[NiceNCM] Generating JavaScript runtime...');
+  const jsBuild = writeBuild({ root });
+  console.log(`[NiceNCM] JavaScript runtime: ${jsBuild.plugins.length} plugin(s), ` +
+    `${Buffer.byteLength(jsBuild.code, 'utf8')} bytes`);
+
+  const vsInstall = findVisualStudio();
+  const toolset = findMsvcToolset(vsInstall);
+  const sdk = findWindowsSdk();
+  const vcBin = join(toolset.directory, 'bin', 'Hostx64', 'x64');
+  const cl = join(vcBin, 'cl.exe');
+  const link = join(vcBin, 'link.exe');
+  if (!existsSync(cl) || !existsSync(link)) {
+    throw new Error(`MSVC x64 compiler or linker was not found under ${vcBin}.`);
+  }
+
+  env.INCLUDE = [
+    join(toolset.directory, 'include'),
+    join(sdk.directory, 'ucrt'),
+    join(sdk.directory, 'shared'),
+    join(sdk.directory, 'um'),
+    join(sdk.directory, 'winrt'),
+    join(sdk.directory, 'cppwinrt')
+  ].join(';');
+  env.LIB = [
+    join(toolset.directory, 'lib', 'x64'),
+    join(sdk.root, 'Lib', sdk.version, 'ucrt', 'x64'),
+    join(sdk.root, 'Lib', sdk.version, 'um', 'x64')
+  ].join(';');
+
+  const minhookRoot = join(root, 'third_party', 'minhook');
+  const minhookFlags = [
+    '/nologo', '/c', '/O2', '/MT', '/W3', '/D_CRT_SECURE_NO_WARNINGS',
+    `/I${join(minhookRoot, 'include')}`,
+    `/I${join(minhookRoot, 'src')}`
+  ];
+  const minhookObjects = [];
+  const minhookSources = ['buffer.c', 'hook.c', 'trampoline.c', 'hde\\hde32.c', 'hde\\hde64.c'];
+  for (const source of minhookSources) {
+    const sourcePath = join(minhookRoot, 'src', source);
+    const objectPath = join(objDirectory,
+      'minhook_' + source.replace(/[\\/]/g, '_').replace(/\.c$/, '.obj'));
+    console.log(`[NiceNCM] Compiling MinHook ${source}...`);
+    ensureSuccess(runTool(cl, [...minhookFlags, `/Fo${objectPath}`, sourcePath],
+      `minhook-${source}`), `cl ${source}`);
+    minhookObjects.push(objectPath);
+  }
+
+  const nativeFlags = [
+    '/nologo', '/c', '/O2', '/MT', '/std:c++20', '/EHsc', '/W4', '/WX',
+    '/DWIN32_LEAN_AND_MEAN', '/DNOMINMAX', '/DUNICODE', '/D_UNICODE',
+    `/I${join(root, 'native')}`,
+    `/I${join(root, 'third_party', 'cef')}`,
+    `/I${join(minhookRoot, 'include')}`,
+    `/I${buildDirectory}`
+  ];
+  const nativeObjects = [];
+  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'now_playing.cpp', 'smtc.cpp', 'dllmain.cpp'];
+  for (const source of nativeSources) {
+    const sourcePath = join(root, 'native', source);
+    const objectPath = join(objDirectory, source.replace(/\.cpp$/, '.obj'));
+    console.log(`[NiceNCM] Compiling native/${source}...`);
+    ensureSuccess(runTool(cl, [...nativeFlags, `/Fo${objectPath}`, sourcePath],
+      `native-${source}`), `cl ${source}`);
+    nativeObjects.push(objectPath);
+  }
+
+  const outputDll = join(buildDirectory, 'msimg32.dll');
+  rmSync(outputDll, { force: true });
+  console.log('[NiceNCM] Linking build/msimg32.dll...');
+  ensureSuccess(runTool(link, [
+    '/nologo', '/DLL', '/MACHINE:X64', '/OPT:REF', '/OPT:ICF',
+    `/DEF:${join(root, 'native', 'msimg32.def')}`,
+    `/OUT:${outputDll}`,
+    `/IMPLIB:${join(buildDirectory, 'msimg32.lib')}`,
+    `/PDB:${join(buildDirectory, 'msimg32.pdb')}`,
+    'user32.lib', 'dwmapi.lib', 'ws2_32.lib', 'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib',
+    ...nativeObjects,
+    ...minhookObjects
+  ], 'link-msimg32'), 'link msimg32.dll');
+
+  if (!existsSync(outputDll)) throw new Error('build/msimg32.dll was not produced.');
+  console.log(`[NiceNCM] Built ${outputDll} (${statSync(outputDll).size} bytes)`);
+  if (process.argv.includes('--check-smtc')) {
+    const check = join(buildDirectory, 'smtc-check.exe');
+    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + join(objDirectory, 'check.obj'),
+      join(root, 'test', 'smtc.cpp')], 'smtc-check'), 'compile SMTC test');
+    ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check,
+      ...['check', 'log', 'smtc'].map(name => join(objDirectory, name + '.obj')),
+      'windowsapp.lib'], 'smtc-check-link'), 'link SMTC test');
+    const result = runTool(check, [], 'smtc-check-run');
+    ensureSuccess(result, 'SMTC integration test');
+    console.log(result.stdout);
+  }
+}
+
+try {
+  main();
+} catch (error) {
+  console.error('[NiceNCM] Build failed:', error.message || error);
+  process.exitCode = 1;
+}
