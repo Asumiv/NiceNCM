@@ -424,6 +424,8 @@
         }
       }
     } catch (_) { enabled = false; }
+    app._observeOriginalLyrics();
+    app._observeCloudLyrics();
     if (app._smtc.available()) app._observeOriginalMedia();
     if (root.setInterval && root.localStorage) app._startup.observeOriginal();
     return app.start();

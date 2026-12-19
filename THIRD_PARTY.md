@@ -1,24 +1,5 @@
 # 第三方与参考实现说明
 
-NiceNCM 的音乐 SDK、前端接管流程和 Spotify 界面不是从零发明的。主要参考是用户提供的
-`D:\Download\EnhanceNCM-sdk17-x64`（EnhanceNCM SDK 17）。原发布包没有附带统一的源代码
-许可证文件；本项目只保留为互操作、兼容和继续开发所必需的适配代码，不包含原包的
-`msimg32.dll` 二进制。各来源如下：
-
-## EnhanceNCM SDK 17
-
-- `src/sdk/*.js`：对参考包 `EnhanceNCM/EnhanceNCM-sdk.js` 中 SDK 17 模块的移植与精简。
-  名称、持久化键和内部共享接口从 `EnhanceNCM` 改为 `NiceNCM`，错误类型改为
-  `NiceNCMError`，并删除了对参考 DLL 私有 V8 扩展的硬依赖。
-- `src/ui/local-files.js`、`src/ui/tray.js`、`src/ui/frontend.js`：参考
-  `EnhanceNCM-page.js` 的本地文件、托盘菜单和直接入口流程重新实现。NiceNCM 的入口
-  通过 CEF `on_load_start` 注入，因此接管发生在原始文档提交后的下一帧，而非参考实现的
-  context-created 阶段。
-- `themes/Spotify/theme.js`、`themes/Spotify/settings.json`：来自参考包
-  `EnhanceNCM/Themes/Spotify/` 的 Spotify 主题，已改为注册到 NiceNCM 的
-  `sdk.themeSettings` / `themes.register` 接口，并将品牌、事件名、存储键与原生桥名称
-  改为 NiceNCM。界面样式与原有交互逻辑保留。
-
 ## CryptoJS
 
 `src/sdk/client-log-crypto.js` 从参考 SDK 内嵌的 CryptoJS 1.x 构建中提取，仅用于复现

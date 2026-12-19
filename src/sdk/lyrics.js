@@ -412,5 +412,96 @@
       dispose() { disposed = true; cancel(); release(); listeners.clear(); cache.clear(); },
     };
   }
+  // Preserve the native lyric component's input format and its own playback clock.
+  function originalLrc(doc) {
+    const stamp = time => {
+      const ms = Math.round(time * 1000);
+      return "[" + String(Math.floor(ms / 60000)).padStart(2, "0") + ":" +
+        String(Math.floor(ms / 1000) % 60).padStart(2, "0") + "." + String(ms % 1000).padStart(3, "0") + "]";
+    };
+    const rows = doc.lines.map(line => (doc.synced ? stamp(line.time) : "") +
+      line.text.replace(/[<>\[\]{}]/g, c => String.fromCharCode(c.charCodeAt(0) + 65248)).replace(/[\r\n]/g, " "));
+    rows.push((doc.synced ? stamp(doc.lines[doc.lines.length - 1].time + 3) : "") + "歌词来源：LRCLIB");
+    return rows.join("\n");
+  }
+
+  ns._observeOriginalLyrics = function () {
+    const ids = new Map(), pending = new Set();
+    let stopped = false, tries = 0, restore;
+    async function supplement(id, result, body, signal) {
+      const song = await ns.sdk.songs.get(id);
+      if (signal.aborted || String(song?.id) !== id) return result;
+      const track = externalSignature(song);
+      if (!track) return result;
+      const doc = await externalLyrics(track, signal, false);
+      if (signal.aborted || !doc?.lines.length) return result;
+      return { ...result, blob: JSON.stringify({ ...body, uncollected: false, nolyric: false,
+        lrc: { ...body.lrc, version: body.lrc?.version || 1, lyric: originalLrc(doc) } }) };
+    }
+    function wrap(name, callback, request) {
+      if (typeof callback !== "function" || !request) return callback;
+      // The desktop fetch URL omits the song ID. Associate the client's own
+      // opaque request token with its lyric form, never with the current player.
+      if (name === "network.aegisEncrypt" && typeof request.body === "string" && request.body.length < 8192) {
+        const form = new URLSearchParams(atob(JSON.parse(request.body).body));
+        const id = form.get("id");
+        if (!/^[1-9]\d{0,17}$/.test(id) || !["lv","tv","yv","rv"].some(k => form.has(k))) return callback;
+        return function (result) {
+          if (!stopped && result?.encryptedBody) {
+            if (ids.size >= 32) ids.delete(ids.keys().next().value);
+            ids.set(result.encryptedBody, id);
+          }
+          return Reflect.apply(callback, this, arguments);
+        };
+      }
+      if (name !== "network.fetch" || !/^https:\/\/(?:[\w-]+\.)*music\.163\.com\/(?:xeapi|eapi|api)\/song\/lyric(?:\/v1)?(?:\?|$)/i.test(request.url)) return callback;
+      const id = ids.get(request.body) || new URL(request.url).searchParams.get("id");
+      ids.delete(request.body);
+      if (!/^[1-9]\d{0,17}$/.test(id)) return callback;
+      return function (result, ...rest) {
+        let body;
+        try { body = JSON.parse(result?.blob); } catch {}
+        if (stopped || result?.code !== 0 || result.status !== 200 || body?.code !== 200 ||
+            body.nolyric || body.uncollected !== true || (body.songId != null && String(body.songId) !== id) ||
+            ["lrc","yrc","klyric","tlyric","romalrc"].some(key => String(body[key]?.lyric || "").trim()))
+          return Reflect.apply(callback, this, arguments);
+        const ctrl = new AbortController();
+        pending.add(ctrl);
+        const fallback = new Promise(resolve => ctrl.signal.addEventListener("abort", () => resolve(result), { once: true }));
+        const timer = setTimeout(() => ctrl.abort(), 5000);
+        Promise.race([fallback, supplement(id, result, body, ctrl.signal)]).catch(() => result).then(value => {
+          clearTimeout(timer);
+          pending.delete(ctrl);
+          callback.call(this, value, ...rest);
+        });
+      };
+    }
+    function attach() {
+      if (stopped) return;
+      const channel = root.channel;
+      if (!channel?.call) {
+        if (++tries < 200) root.setTimeout(attach, 20);
+        return;
+      }
+      const call = channel.call;
+      function observe(name, callback, args, ...rest) {
+        if (name !== "network.fetch" && name !== "network.aegisEncrypt") return Reflect.apply(call, this, arguments);
+        try { callback = wrap(name, callback, args?.[0]); } catch {}
+        return call.call(this, name, callback, args, ...rest);
+      }
+      channel.call = observe;
+      restore = () => { if (channel.call === observe) channel.call = call; };
+    }
+    attach();
+    root.addEventListener("pagehide", () => {
+      stopped = true;
+      restore?.();
+      ids.clear();
+      for (const ctrl of pending) ctrl.abort();
+    }, { once: true });
+  };
+  ns._originalLrc = originalLrc;
+  ns._cloudTrack = externalSignature;
+  ns._cloudLyrics = externalLyrics;
   ns._lyricSession = Object.freeze({ createSession, activeIndex, progress, fromSongLyrics });
 })(window);

@@ -111,3 +111,106 @@ test('late response from previous track cannot overwrite the current lyric docum
   assert.equal((await f.ready()).lines[0].text, 'Second fixture'); assert.equal(f.calls[0][1].signal.aborted, true);
   finish(response(text)); await new Promise(r => setImmediate(r)); assert.equal(f.s.getState().lines[0].text, 'Second fixture'); f.s.dispose();
 });
+
+test('original component receives matched LRC or plain lyrics and preserves native responses', async () => {
+  for (const mode of ['synced', 'plain', 'offline']) {
+    const seen = [], callbacks = new Map();
+    const ns = { sdk: { songs: { get(id) { seen.push(id); return { ...track, id }; } } } };
+    const channel = { call(name, callback, [req]) {
+      if (name === 'network.aegisEncrypt') callback({ encryptedBody: req.token });
+      else callbacks.set(req.body, callback);
+    } };
+    const root = { NiceNCM: ns, channel, addEventListener() {} };
+    vm.runInNewContext(source, { window: root, URL, URLSearchParams, atob, AbortController, setTimeout, clearTimeout,
+      fetch: async () => {
+        if (mode === 'offline') throw Error('offline');
+        return response(mode === 'plain' ? { ...text, syncedLyrics: null } : text);
+      } });
+    ns._observeOriginalLyrics();
+    function request(id) {
+      const token = 'request-' + id;
+      channel.call('network.aegisEncrypt', () => {}, [{ token, body: JSON.stringify({ body: btoa('id=' + id + '&lv=-1') }) }]);
+      return new Promise(resolve => channel.call('network.fetch', resolve, [{
+        body: token, url: 'https://interfacepc.music.163.com/xeapi/song/lyric/v1'
+      }]));
+    }
+    const missing = request(1001), existing = request(1002), instrumental = request(1003);
+    const result = body => ({ status: 200, code: 0, blob: JSON.stringify({ code: 200, ...body }) });
+    const original = result({ lrc: { lyric: 'Native' }, uncollected: true });
+    const pure = result({ nolyric: true });
+    const empty = result({ uncollected: true });
+    callbacks.get('request-1002')(original);
+    callbacks.get('request-1001')(empty);
+    callbacks.get('request-1003')(pure);
+    assert.equal(await existing, original);
+    assert.equal(await instrumental, pure);
+    const value = await missing;
+    assert.deepEqual(seen, ['1001']);
+    if (mode === 'offline') { assert.equal(value, empty); continue; }
+    const body = JSON.parse(value.blob);
+    assert.equal(body.uncollected, false);
+    assert.match(body.lrc.lyric, /LRCLIB$/);
+    assert.ok(body.lrc.lyric.startsWith(mode === 'plain' ? 'Fixture plain' : '[00:01.500]Fixture one'));
+  }
+});
+
+test('cloud fallback uses native parser and Redux effects only for confirmed empty cloud lyrics', async () => {
+  const { ns, calls } = fixture();
+  const state = {
+    playing: { onlineResourceId: '1001', resourceIsCloudSong: true, curPlaying: { track } },
+    'page:vinylPage': { pageState: 'opened' },
+    'async:lyric': { resourceTrackId: '1001', isCloudLyric: true, displayType: 'pure', lyricLines: [] }
+  };
+  const empty = state['async:lyric'];
+  const actions = [];
+  let sync;
+  const store = { getState: () => state, subscribe(fn) { sync = fn; }, dispatch(action) {
+    actions.push(action);
+    if (action.type === 'async:lyric/updateLyric') {
+      state['async:lyric'] = { ...empty, ...action.payload.lyric };
+      sync();
+    }
+  } };
+  const root = { __reactContainerTest: { stateNode: { current: { memoizedProps: { store } } } } };
+  const webpackJsonp = [];
+  webpackJsonp.push = ([, modules, [[key]]]) => modules[key]({}, {}, {
+    m: { 19: 'currentUsedLyric tailArtistInfos' },
+    c: { 19: { exports: { a(raw) {
+      const parsed = ns._lyrics.parse(raw);
+      return { displayType: 'default', scrollable: parsed.synced,
+        lyricLines: parsed.lines.map(line => ({ time: line.time, lyric: line.text })) };
+    } } } }
+  });
+  const window = { NiceNCM: ns, document: { getElementById: () => root }, webpackJsonp,
+    setTimeout, addEventListener() {} };
+  vm.runInNewContext(readFileSync(new URL('../src/sdk/cloud-lyrics.js', import.meta.url), 'utf8'),
+    { window, AbortController });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  state['async:lyric'] = { ...empty, lyricLines: [{ lyric: 'original' }] };
+  ns._observeCloudLyrics();
+  await settle();
+  for (const fields of [{ isLoading: true }, { isLyricFetchFailed: true }, { resourceTrackId: 'old' }, { isCloudLyric: false }]) {
+    state['async:lyric'] = { ...empty, ...fields };
+    sync();
+    await settle();
+  }
+  assert.equal(calls.length, 0);
+  state['async:lyric'] = empty;
+  sync();
+  await settle();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(actions.map(a => a.type), ['async:lyric/updateLyric', 'async:lyric/setNativeLyric']);
+  assert.equal(actions[0].payload.lyric.lyricLines[0].lyric, 'Fixture one');
+  assert.equal(actions[1].payload.formattedLyric, actions[0].payload.lyric);
+  assert.match(actions[1].payload.lyric.lrc.lyric, /LRCLIB$/);
+  let finish;
+  ns._cloudLyrics = () => new Promise(resolve => { finish = resolve; });
+  state['async:lyric'] = empty;
+  sync();
+  await settle();
+  state.playing.onlineResourceId = '1002';
+  sync();
+  finish({ lines: [{ text: 'stale' }] });
+  await settle();
+  assert.equal(actions.length, 2);
+});
