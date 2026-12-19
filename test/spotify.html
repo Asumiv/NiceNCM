@@ -160,6 +160,9 @@
   let apply;
   const settings = { get: () => preferences, subscribe(fn) { apply = fn; return noop; },
     set(key,value) { preferences[key] = value; apply(preferences); } };
+  const schemeListeners = new Set();
+  const legacyScheme = { matches:true, addListener:fn=>schemeListeners.add(fn), removeListener:fn=>schemeListeners.delete(fn) };
+  if (location.hash === "#legacy-theme") window.matchMedia = () => legacyScheme;
   const dispose = theme.mount({ root, sdk, music, theme: { settings } });
   const settle = () => new Promise(resolve => setTimeout(resolve, 10));
   function check(value, message) { if (!value) throw new Error(message); }
@@ -171,6 +174,120 @@
   }
   async function run() {
     await settle();
+    if (location.hash === "#legacy-theme") {
+      settings.set("appearance","system");
+      check($(".app.light") && schemeListeners.size===1,"旧版系统配色接口");
+      legacyScheme.matches=false;
+      schemeListeners.forEach(fn=>fn());
+      check(!$(".app.light"),"跟随系统配色");
+      dispose();
+      check(!schemeListeners.size,"卸载后取消订阅");
+      result.textContent="PASS"; return;
+    }
+    if (location.hash === "#performance") {
+      const queue = Array.from({length:5000},(_,i)=>({...tracks[0],id:i+10,name:"曲目 "+(i+1)}));
+      const tick = (index, seconds=1) => onPlayer({song:queue[index],queue,shuffle:false,repeatOne:false,dynamic:false,
+        playback:{volume:.7,status:"playing",songId:String(queue[index].id),playId:"test"+index,duration:150,current:seconds}});
+      tick(0);
+      const list = $("#queue-tracks");
+      const hiddenRows = list.childElementCount;
+      await click("#queue-toggle");
+      const first = list.querySelector("[data-index='0']");
+      const observer = new MutationObserver(noop);
+      for (const id of ["#volume","#mute","#shuffle","#repeat","#play","#duration","#next","#previous"]) {
+        observer.observe($(id),{subtree:true,attributes:true,childList:true});
+      }
+      for(let i=1;i<=120;i++) tick(0,1+i/10);
+      const writes=observer.takeRecords().length;
+      observer.disconnect();
+      check($("#elapsed").textContent==="0:13","进度更新");
+      tick(1);
+      const highlighted = list.querySelector(".current")?.dataset.index;
+      const sameNode = first === list.querySelector("[data-index='0']");
+      const frame = window.requestAnimationFrame;
+      let paint;
+      window.requestAnimationFrame = callback => { paint = callback; return 1; };
+      const scroll = $("#queue-scroll");
+      scroll.scrollTop=scroll.scrollHeight;
+      scroll.dispatchEvent(new Event("scroll"));
+      window.requestAnimationFrame = frame;
+      paint?.();
+      const tail=!!list.querySelector("[data-index='4999']");
+      const summary=JSON.stringify({writes,hiddenRows,highlighted,sameNode,tail,rows:list.childElementCount});
+      check(writes===0 && !hiddenRows && highlighted==="1" && sameNode && tail && list.childElementCount<100,summary);
+      const last=list.querySelector("[data-index='4999']");
+      check(last.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom+1,"末行完整可见");
+      await click("[data-index='4999'] [data-queue-play]");
+      check(plays.at(-1)?.song === queue[4999],"播放第 5000 首");
+      let moved;
+      player.moveQueue = (from,to) => { moved=[from,to]; };
+      const dataTransfer = new DataTransfer();
+      last.dispatchEvent(new DragEvent("dragstart",{bubbles:true,dataTransfer}));
+      list.querySelector("[data-index='4998']").dispatchEvent(new DragEvent("drop",{bubbles:true,dataTransfer}));
+      check(String(moved)==="4999,4998","虚拟行拖动使用原队列索引");
+      await click("#close-queue");
+      tick(3200);
+      await click("#queue-toggle");
+      check(list.querySelector(".current")?.dataset.index==="3200","打开长队列定位当前歌");
+      await click("#close-queue");
+      check(!list.childElementCount,"关闭时释放队列节点");
+      const seek = $("#seek");
+      let calls = 0;
+      player.seek = () => { calls++; };
+      seek.value=67; seek.dispatchEvent(new Event("input"));
+      tick(3201,3);
+      seek.dispatchEvent(new Event("change"));
+      check(!calls && $("#elapsed").textContent==="0:03","切歌后忽略旧的拖动结束事件");
+      seek.value=24; seek.dispatchEvent(new Event("input"));
+      seek.dispatchEvent(new Event("pointercancel"));
+      tick(3201,4);
+      check($("#elapsed").textContent==="0:04","取消拖动恢复进度");
+      await click("#lyrics-toggle");
+      sdk.lyrics.activeIndex = (_,seconds) => Math.floor(seconds);
+      onLyrics({song:queue[3201], status:"ready",synced:true,lines:Array.from({length:400},(_,time)=>({time,text:"行"+time}))});
+      tick(3201,118);
+      check(root.querySelectorAll(".lyric-line.passed").length===118,"向前跳转歌词");
+      tick(3201,10);
+      check(root.querySelectorAll(".lyric-line.passed").length===10 && $(".lyric-line.active")?.textContent==="行10","回退歌词高亮");
+      dispose();
+      result.textContent="PASS "+summary; return;
+    }
+    if (location.hash === "#home-check" || location.hash === "#home-preview") {
+      const OriginalDate = window.Date;
+      for (const [hour,label] of [[4,"晚上好"],[5,"早上好"],[11,"早上好"],[12,"下午好"],[17,"下午好"],[18,"晚上好"]]) {
+        window.Date = class extends OriginalDate {
+          constructor(...args) { super(...(args.length ? args : [2026,11,19,hour,0])); }
+        };
+        window.dispatchEvent(new Event("focus"));
+        check($("#home-greeting").textContent === label, "问候语 "+hour);
+      }
+      window.Date = OriginalDate;
+      window.dispatchEvent(new Event("focus"));
+      const card = $("#resume-track");
+      check(card.hidden, "无进度不显示续播");
+      current.song.name = "晚风里的信";
+      Object.assign(current.playback,{current:84,duration:218,restored:true});
+      onPlayer(current);
+      check(!card.hidden && card.textContent.includes("1:24") && card.textContent.includes("晚风里的信"), "恢复进度卡片");
+      check(card.matches("#discover > .quick-grid + #resume-track") && card.nextElementSibling.matches(".recommendations"),"续播独立于快捷播放");
+      check($("#resume-duration").textContent==="3:38" && $("#resume-artist").textContent.includes("歌手甲"),"显示总时长与歌手");
+      if (location.hash === "#home-preview") { result.textContent="PASS"; return; }
+      settings.set("showQuick",false);
+      check($(".quick-grid").hidden && card.getClientRects().length,"关闭快捷播放仍可续播");
+      settings.set("showQuick",true);
+      let resumes=0;
+      player.resume = async () => { resumes++; current.playback.status="playing"; onPlayer(current); };
+      await click("#resume-track");
+      check(resumes===1 && !plays.length && card.hidden,"复用播放器续播");
+      Object.assign(current.playback,{status:"paused",restored:false,current:90});
+      onPlayer(current);
+      check(!card.hidden && card.textContent.includes("1:30"),"本次暂停也可续播");
+      for (const t of [0,217.75,218]) {
+        current.playback.current=t; onPlayer(current);
+        check(card.hidden,"首尾排除 "+t);
+      }
+      result.textContent="PASS"; return;
+    }
     if (location.hash === "#external-lyrics") {
       await click("#lyrics-toggle");
       const push = extra => onLyrics({ song: current.song, status: "ready", lines: [], source: "LRCLIB", ...extra });
@@ -240,7 +357,10 @@
         control.focus();
         check(root.activeElement === control && getComputedStyle(control).outlineStyle === "none","保留键盘焦点并隐藏外框 "+selector);
       }
-      await click("[data-view=cloud]");
+      const shortcut = ".quick-grid > .quick-card:nth-child(6)[data-view=cloud]";
+      check($(shortcut)?.textContent === "音乐网盘", "音乐网盘位于第六格");
+      await click(shortcut);
+      check($(".sidebar [data-view=cloud]").getAttribute("aria-current")==="page" && !plays.length,"打开网盘并同步侧栏，不打断播放");
       check($("#tracks").dataset.total==="100" && $("#list-detail").textContent.includes("108 首歌曲 · 已用") && $("#list-heading").textContent==="我的音乐网盘" && !$("#reload-cloud").hidden,"网盘首屏");
       if (location.hash==="#cloud") {
         $("#toolbar-title").textContent="音乐网盘 · 示例数据";

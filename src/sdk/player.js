@@ -285,7 +285,7 @@
       var volumeChanged = state.volume !== nativeState.volume;
       nativeState = state;
       if (song && String(state.songId) === String(song.id) && /^(playing|paused|ended)$/.test(state.status) && Number.isFinite(state.current))
-        resumeAt = state.current;
+        resumeAt = state.status === "ended" ? 0 : state.current;
       // Initial synchronization must retain the persisted pre-mute volume.
       if (volumeChanged && state.volume > 0) previousVolume = state.volume;
       if (state.songId && (!song || String(state.songId) !== String(song.id))) {

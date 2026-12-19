@@ -980,6 +980,22 @@ test('音乐网盘未登录时不请求，登录后翻页失败保留列表并�
   await session.dispose();
 });
 
+test('首页续播使用上次的暂停位置和队列，播放结束后不再保留断点', async () => {
+  const env = await boot();
+  const player = env.window.NiceNCM.sdk.player.createSession();
+  try {
+    player.restoreState({version:1, queue:[songCopy(101),songCopy(102)], songId:'102', position:37, source:'playlist:9001'});
+    assert.equal(player.getState().playback.current,37);
+    assert.equal(env.audio.plays.length,0);
+    await player.resume();
+    assert.equal(env.audio.seeks.at(-1)[2],37);
+    assert.equal(player.getState().queue.length,2);
+    assert.equal(String(player.getState().song.id),'102');
+    env.emit('audioplayer.onEnd',player.getState().playback.playId,{code:0});
+    assert.equal(player.exportState().position,0);
+  } finally { player.dispose(); }
+});
+
 test('Spotify 点歌、切歌与续播优先 Hi-Res，缺失时取无损并复用实际音源', async () => {
   const fallback = createApi(), requests = [];
   const env = await boot({ async api(path, params) {

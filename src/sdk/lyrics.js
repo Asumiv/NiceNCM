@@ -398,7 +398,11 @@
       if (state.lines !== document.lines || state.status !== "ready") publish("ready", document);
     }
     function sync(next) {
+      // Player snapshots retain the same frozen track for ordinary progress events.
+      const previous = current;
       current = next;
+      if (key !== null && previous.song === next.song &&
+          previous.playback?.duration === next.playback?.duration && Object.isFrozen(next.song)) return;
       const id = next.song ? JSON.stringify([next.song.localPath || next.song.id, externalSignature(next.song, next.playback)]) : null;
       if (id !== key) { key = id; load(false); }
     }

@@ -241,7 +241,13 @@
     .queue-panel { position:absolute; right:14px; top:74px; bottom:14px; width:320px; max-width:calc(100% - 28px); padding:20px 15px; background:rgba(255,255,255,.97); backdrop-filter:blur(24px); border:1px solid var(--line); border-radius:12px; box-shadow:0 12px 40px #24243620; z-index:4; overflow:auto; }
     .queue-panel .section-heading { margin-bottom:0; }
     .queue-panel h2 { font-size:1.125rem; }
-    #queue-tracks { margin-top:15px; }
+    #queue-panel { display:flex; flex-direction:column; overflow:hidden; }
+    #queue-scroll { flex:1; min-height:0; margin-top:15px; overflow:auto; overflow-anchor:none; scrollbar-width:thin; }
+    #queue-scroll::-webkit-scrollbar { width:5px; }
+    #queue-scroll::-webkit-scrollbar-thumb { background:#8887; border-radius:4px; }
+    #queue-tracks { position:relative; }
+    #queue-tracks .queue-track { position:absolute; height:var(--queue-row); left:0; }
+    .queue-track:not(.current)>svg { display:none; }
     .queue-track { display:flex; align-items:center; gap:10px; padding:9px 7px; text-align:left; width:100%; border-radius:6px; }
     .queue-track:hover { background:var(--hover); }
     .queue-track.current { background:#f9e9ed; }
@@ -317,6 +323,31 @@
     .quick-card { display:flex; align-items:center; gap:13px; min-width:0; height:58px; padding:0 11px 0 0; overflow:hidden; border-radius:4px; background:#ffffff19; color:#fff; text-align:left; font-size:13px; font-weight:700; }
     .quick-card:hover { background:#ffffff30; }
     .quick-card:disabled { opacity:.6; }
+    #resume-track { display:flex; align-items:center; gap:16px; width:100%; padding:12px 20px 12px 12px; margin-bottom:32px; text-align:left; color:var(--ink); background:var(--wash); border-radius:var(--radius,8px); transition:background-color .18s; }
+    #resume-track:hover { background:#ffffff20; }
+    .light #resume-track:hover { background:#142f441a; }
+    #resume-cover,#resume-cover>.cover { width:68px; height:68px; flex:none; }
+    .resume-copy { display:grid; min-width:0; flex:1; gap:2px; }
+    .resume-copy>* { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .resume-copy small { font-size:12px; font-weight:500; color:var(--secondary); }
+    .resume-copy strong { font-size:16px; }
+    .resume-copy .resume-label { color:var(--accent); font-weight:700; }
+    .resume-play { flex:none; display:grid; place-items:center; width:42px; height:42px; border-radius:50%; background:var(--accent); color:#000; }
+    #resume-track:hover .resume-play { transform:scale(1.06); }
+    .light .resume-play { color:white; }
+    .resume-play svg { width:23px; height:23px; }
+    .resume-time { display:flex; align-items:center; gap:10px; width:38%; max-width:370px; font-size:12px; font-variant-numeric:tabular-nums; color:var(--secondary); }
+    .resume-rail { flex:1; height:4px; overflow:hidden; border-radius:4px; background:#ffffff30; }
+    .light .resume-rail { background:#142f4426; }
+    .resume-progress { display:block; height:100%; background:var(--accent); transform-origin:left; }
+    @media(max-width:900px) {
+      #resume-track { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 12px; padding:10px 14px 10px 10px; margin-bottom:24px; }
+      #resume-cover,.resume-play { grid-row:1/3; }
+      .resume-play { grid-column:3; width:36px; height:36px; }
+      .resume-time { width:100%; max-width:none; gap:6px; font-size:11px; }
+      .resume-copy { gap:0; }
+      .resume-copy strong { font-size:14px; }
+    }
     .quick-card strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .quick-cover { display:grid; place-items:center; width:58px; height:58px; flex-shrink:0; background:#3b3b3b; color:#fff; overflow:hidden; }
     .quick-cover>.cover { width:58px; height:58px; border-radius:0; }
@@ -324,6 +355,7 @@
     .liked-cover { background:linear-gradient(135deg,#4034a3,#8f80d7); }
     .quick-daily { background:#26514c; } .quick-radar { background:#394865; }
     .quick-roaming { background:#694d47; } .quick-heartmode { background:#64425d; }
+    .quick-cloud { background:#966022; }
     .quick-play { display:grid; place-items:center; width:34px; height:34px; flex-shrink:0; margin-left:auto; border-radius:50%; background:var(--accent); color:#000; opacity:0; transform:translateY(4px); transition:opacity 160ms ease,transform 160ms ease; }
     .quick-play svg { width:17px; height:17px; }
     .quick-card:hover .quick-play,.quick-card:focus-visible .quick-play { opacity:1; transform:none; }
@@ -880,11 +912,18 @@
           <main id="main" tabindex="-1">
             <section id="listening" aria-label="听歌报告" hidden></section>
             <section id="discover">
-              <div class="page-heading"><div><h1>现在就听</h1></div><span class="date" id="date"></span></div>
+              <div class="page-heading"><div><h1 id="home-greeting">现在就听</h1></div><span class="date" id="date"></span></div>
               <div class="quick-grid" aria-label="快捷播放">
                 <button class="quick-card" id="hero-library"><span class="quick-cover liked-cover">${icon("heart")}</span><strong>我喜欢的音乐</strong><span class="quick-play">${icon("arrow")}</span></button>
                 ${Object.keys(recommendationModes).map(function (key) { var mode = recommendationModes[key]; return '<button class="quick-card" data-view="' + key + '"><span class="quick-cover quick-' + key + '">' + icon(mode.icon) + '</span><strong>' + mode.title + '</strong><span class="quick-play">' + icon("arrow") + '</span></button>'; }).join("")}
+                <button class="quick-card" data-view="cloud"><span class="quick-cover quick-cloud">${icon("cloud")}</span><strong>音乐网盘</strong><span class="quick-play">${icon("arrow")}</span></button>
               </div>
+              <button id="resume-track" hidden>
+                <span id="resume-cover"></span>
+                <span class="resume-copy"><small class="resume-label">继续收听</small><strong id="resume-title"></strong><small id="resume-artist"></small></span>
+                <span class="resume-time"><span id="resume-time"></span><span class="resume-rail"><span class="resume-progress"></span></span><span id="resume-duration"></span></span>
+                <span class="resume-play">${icon("play")}</span>
+              </button>
               <section class="recommendations"><div class="section-heading"><h2>推荐歌单</h2><button class="text-button" id="refresh-home-playlists">刷新</button></div><p id="home-recommendation-status" class="library-status" role="status">正在加载推荐歌单…</p><div class="album-grid" id="albums"></div></section>
               <section class="home-library"><div class="section-heading"><h2>我创建的歌单</h2><button class="text-button" id="open-created">查看全部</button></div><p id="home-created-status" class="library-status" role="status"></p><div class="album-grid" id="home-created-grid"></div></section>
               <section class="home-library"><div class="section-heading"><h2>我收藏的歌单</h2><button class="text-button" id="open-subscribed">查看全部</button></div><p id="home-subscribed-status" class="library-status" role="status"></p><div class="album-grid" id="home-subscribed-grid"></div></section>
@@ -921,7 +960,7 @@
             <div class="lyrics-scroll" id="lyrics-scroll"><p class="lyrics-status" id="lyrics-status" role="status"></p><div class="lyrics-lines" id="lyrics-lines"></div><button class="lyrics-retry" id="lyrics-retry" hidden>重试</button></div>
           </section>
           <aside id="comments-panel" aria-label="歌曲评论" hidden></aside>
-          <aside class="queue-panel" id="queue-panel" aria-label="待播清单" hidden><div class="section-heading"><h2>待播清单</h2><button class="icon-button" id="close-queue" aria-label="关闭待播清单">${icon("close")}</button></div><p class="section-detail" id="queue-detail">选择一首歌曲开始播放</p><div id="queue-tracks"></div></aside>
+          <aside class="queue-panel" id="queue-panel" aria-label="待播清单" hidden><div class="section-heading"><h2>待播清单</h2><button class="icon-button" id="close-queue" aria-label="关闭待播清单">${icon("close")}</button></div><p class="section-detail" id="queue-detail">选择一首歌曲开始播放</p><div id="queue-scroll" tabindex="0" aria-label="待播歌曲"><div id="queue-tracks" role="list"></div></div></aside>
         </div>
         <footer class="player" aria-label="音乐播放器">
           <div class="now-playing"><button id="cover-toggle" class="cover-toggle" aria-label="打开歌词" aria-expanded="false" aria-controls="lyrics-view" title="打开歌词"><span id="now-cover">${cover({})}</span></button><div class="now-info"><strong id="now-title">让音乐陪着你</strong><span id="now-artist">选择一首喜欢的歌曲</span></div><button id="now-favorite" class="icon-button" aria-label="喜欢当前歌曲" aria-pressed="false" disabled>${icon("save")}</button></div>
@@ -963,7 +1002,7 @@
     var playbackState = player.getState().playback;
     var repeatOne = false;
     var playVersion = 0;
-    var seeking = false;
+    var seeking = false, seekVersion = 0;
 
     var leaving = false;
     var state = { queue: [], current: null, view: "discover", query: "", playlistId: "3778678", playlistName: "云音乐热歌榜", pending: false, shuffle: false, disposed: false };
@@ -974,7 +1013,7 @@
     var fullscreenTrigger = null, fullscreenPending = false, fullscreenIdleTimer;
     var fullscreenError = "当前窗口无法切换歌词全屏，请重试。";
     var autoScrollLyrics = true;
-    const scheme = root.matchMedia("(prefers-color-scheme: light)");
+    const scheme = root.matchMedia?.("(prefers-color-scheme: light)") || { matches:false };
     let prefs = {}, aux = "translation";
     function appearance() {
       const light = prefs.appearance === "light" || (prefs.appearance === "system" && scheme.matches);
@@ -995,8 +1034,13 @@
       $("#lyrics-view").classList.toggle("motion", prefs.motion !== false);
       $("#lyrics-view").classList.toggle("words", prefs.wordGlow !== false);
     }
-    scheme.addEventListener("change", appearance);
-    shellReleases.push(() => scheme.removeEventListener("change", appearance));
+    if (scheme.addEventListener) {
+      scheme.addEventListener("change", appearance);
+      shellReleases.push(() => scheme.removeEventListener("change", appearance));
+    } else if (scheme.addListener) {
+      scheme.addListener(appearance);
+      shellReleases.push(() => scheme.removeListener(appearance));
+    }
     function localKey(kind) { return "nicencm.spotify." + (model.account?.userId || "guest") + "." + kind; }
     function readList(kind) {
       try {
@@ -1830,7 +1874,7 @@
       clearDrop();
       event.target.closest("[data-index]")?.classList.add("drop");
     };
-    queueList.ondragend = () => { clearDrop(); dragQueue = null; };
+    queueList.ondragend = () => { clearDrop(); dragQueue = null; scheduleQueue(); };
     queueList.ondrop = event => {
       event.preventDefault();
       const row = event.target.closest("[data-index]");
@@ -1838,13 +1882,73 @@
       queueList.ondragend();
       if (valid && row) player.moveQueue(dragIndex, Number(row.dataset.index));
     };
-    function drawQueue() {
-      $("#queue-detail").textContent = state.queue.length ? state.queue.length + " 首歌曲" + (state.queue.length > 100 ? " · 仅显示前 100 首" : "") + " · " + (state.shuffle ? "随机播放" : "顺序播放") : "选择一首歌曲开始播放";
-      $("#queue-tracks").innerHTML = state.queue.slice(0, 100).map(function (song,index) {
-        return '<div draggable="true" data-index="' + index + '" title="拖动调整顺序" class="queue-track ' + (selected(song) ? "current" : "") + '" data-queue-id="' + escape(song.id) + '">' +
-          trackCopy(song, "queue-play") + (selected(song) ? icon("music") : "") + '</div>';
-      }).join("");
+    const queuePanel = $("#queue-panel"), queueScroll = $("#queue-scroll");
+    const queueHeight = 58, queueRows = new Map();
+    queueList.style.setProperty("--queue-row", queueHeight + "px");
+    let queueFrame = null;
+    function clearQueueRows() {
+      if (queueFrame !== null) root.cancelAnimationFrame(queueFrame);
+      queueFrame = null;
+      dragQueue = null;
+      queueRows.clear();
+      queueList.textContent = "";
     }
+    function scheduleQueue() {
+      if (queuePanel.hidden || queueFrame !== null || state.disposed) return;
+      queueFrame = root.requestAnimationFrame(() => {
+        queueFrame = null;
+        if (!state.disposed && !queuePanel.hidden) renderQueueRows();
+      });
+    }
+    function renderQueueRows() {
+      const count = state.queue.length;
+      const start = Math.max(0, Math.floor(queueScroll.scrollTop / queueHeight) - 6);
+      const end = Math.min(count, Math.ceil((queueScroll.scrollTop + queueScroll.clientHeight) / queueHeight) + 6);
+      for (const [index,row] of queueRows) {
+        if (index >= start && index < end) continue;
+        if ((dragQueue && index === dragIndex) || row.contains(shadow.activeElement)) continue;
+        row.remove();
+        queueRows.delete(index);
+      }
+      // Reuse overlapping rows so a scroll cannot replace a pressed button or drag source.
+      let anchor = null;
+      for (let index = end-1; index >= start; --index) {
+        const song = state.queue[index];
+        let row = queueRows.get(index);
+        if (!row) {
+          row = doc.createElement("div");
+          row.className = "queue-track";
+          row.draggable = true;
+          row.dataset.index = index;
+          row.dataset.queueId = song.id;
+          row.title = "拖动调整顺序";
+          row.setAttribute("role","listitem");
+          row.setAttribute("aria-posinset",index+1);
+          row.setAttribute("aria-setsize",count);
+          row.style.top = index * queueHeight + "px";
+          row.innerHTML = trackCopy(song,"queue-play") + icon("music");
+          queueRows.set(index,row);
+          queueList.insertBefore(row,anchor);
+        }
+        row.classList.toggle("current",!!selected(song));
+        anchor = row;
+      }
+    }
+    function drawQueue(locate) {
+      if (queuePanel.hidden) return;
+      clearQueueRows();
+      const count = state.queue.length;
+      $("#queue-detail").textContent = count ? count + " 首歌曲 · " + (state.shuffle ? "随机播放" : "顺序播放") : "选择一首歌曲开始播放";
+      queueList.style.height = count * queueHeight + "px";
+      if (locate) queueScroll.scrollTop = Math.max(0, state.queue.findIndex(selected) - 1) * queueHeight;
+      renderQueueRows();
+    }
+    queueScroll.addEventListener("scroll",scheduleQueue,{passive:true});
+    root.addEventListener("resize",scheduleQueue);
+    shellReleases.push(() => {
+      root.removeEventListener("resize",scheduleQueue);
+      clearQueueRows();
+    });
     function libraryMessage(error, fallback) {
       if (error?.code === "PLAYLIST_INCOMPLETE") return error.message;
       if (error?.code === "LOGIN_REQUIRED") return "请先在网易云原版登录，再回到这里刷新。";
@@ -1984,10 +2088,6 @@
       $("#now-cover").innerHTML = cover(song);
       if (lyricsOpen) { updateLyricsColors(song); }
       $("#now-favorite").disabled = !catalog.canLike(song);
-      $("#previous").disabled = state.queue.length < 2;
-      $("#next").disabled = state.queue.length < 2 && !(recommendationModes[queueSource] || {}).dynamic;
-      $("#shuffle").disabled = !!(recommendationModes[queueSource] || {}).dynamic;
-
     }
     function shellError(error) {
       if (!state.disposed) $("#shell-status").textContent = "窗口操作失败，请重试";
@@ -2006,24 +2106,32 @@
       catch (error) { shellError(error); }
     }
 
+    const playControl = $("#play"), seekControl = $("#seek");
+    const elapsedLabel = $("#elapsed"), durationLabel = $("#duration");
+    function setAttributeIfChanged(element, name, value) {
+      if (element.getAttribute(name) !== value) element.setAttribute(name,value);
+    }
     function updatePlayback() {
-      var loading = state.pending || playbackState.status === "loading";
-      var status = playbackState.pendingStatus || playbackState.status;
+      const loading = state.pending || playbackState.status === "loading";
+      const status = playbackState.pendingStatus || playbackState.status;
       buttonIcon("#play", loading || status === "playing" ? "pause" : "play");
-      $("#play").setAttribute("aria-label", loading ? "取消播放" : status === "playing" ? "暂停" : "播放");
-      $("#play").setAttribute("aria-busy", String(loading || !!playbackState.pendingStatus || playbackState.buffering));
+      setAttributeIfChanged(playControl,"aria-label",loading ? "取消播放" : status === "playing" ? "暂停" : "播放");
+      setAttributeIfChanged(playControl,"aria-busy",String(!!(loading || playbackState.pendingStatus || playbackState.buffering)));
     }
     function updateTime() {
       if (seeking) return;
-      var duration = Number.isFinite(playbackState.duration) ? playbackState.duration : 0;
-      var current = Math.max(0, Math.min(playbackState.current || 0, duration || Infinity));
-      $("#elapsed").textContent = time(current);
-      $("#duration").textContent = time(duration);
-      $("#seek").disabled = !duration || state.pending || !/^(playing|paused)$/.test(playbackState.status);
-      $("#seek").max = duration || 100;
-      $("#seek").value = current;
-      $("#seek").style.setProperty("--fill", (duration ? current / duration * 100 : 0) + "%");
-      $("#seek").setAttribute("aria-valuetext", time(current) + " / " + time(duration));
+      const duration = Number.isFinite(playbackState.duration) ? playbackState.duration : 0;
+      const current = Math.max(0, Math.min(playbackState.current || 0, duration || Infinity));
+      const elapsed = time(current), total = time(duration);
+      if (elapsedLabel.textContent !== elapsed) elapsedLabel.textContent = elapsed;
+      if (durationLabel.textContent !== total) durationLabel.textContent = total;
+      const disabled = !duration || !!state.pending || !/^(playing|paused)$/.test(playbackState.status);
+      if (seekControl.disabled !== disabled) seekControl.disabled = disabled;
+      if (Number(seekControl.max) !== (duration || 100)) seekControl.max = duration || 100;
+      if (Number(seekControl.value) !== current) seekControl.value = current;
+      const fill = (duration ? current / duration * 100 : 0) + "%";
+      if (seekControl.style.getPropertyValue("--fill") !== fill) seekControl.style.setProperty("--fill",fill);
+      setAttributeIfChanged(seekControl,"aria-valuetext",elapsed + " / " + total);
       syncLyrics();
     }
     function syncLyrics(force, position) {
@@ -2039,7 +2147,8 @@
         for (let i = 0; i < spans.length; i++) {
           const word = words[i];
           const progress = Math.max(0,Math.min(1,(position - word.time) / Math.max(.001,word.endTime - word.time)));
-          spans[i].style.setProperty("--progress", (progress * 100).toFixed(1) + "%");
+          const fill = (progress * 100).toFixed(1) + "%";
+          if (spans[i].style.getPropertyValue("--progress") !== fill) spans[i].style.setProperty("--progress",fill);
         }
       }
       if (next === lyricActive && !force) return;
@@ -2048,8 +2157,11 @@
         rows[lyricActive].classList.remove("active");
         rows[lyricActive].removeAttribute("aria-current");
       }
+      // Only lines crossed by a seek or a line transition change their passed state.
+      const start = Math.max(0,Math.min(lyricActive,next));
+      const end = Math.min(rows.length,Math.max(lyricActive,next));
+      for (let row = start; row < end; ++row) rows[row].classList.toggle("passed",row < next);
       lyricActive = next;
-      for (var row = 0; row < rows.length; row++) rows[row].classList.toggle("passed", row < next);
       if (rows[next]) {
         rows[next].classList.add("active");
         rows[next].setAttribute("aria-current", "true");
@@ -2239,11 +2351,58 @@
     function syncPlayback(next) {
       if (state.disposed) return;
       var previous = playbackState; playbackState = next;
-      updatePlayback(); updateTime(); volumeChanged();
+      updatePlayback();
+      updateTime();
+      if (renderedVolume === undefined || previous.volume !== next.volume) volumeChanged();
       if (next.status === "error" && (previous.status !== "error" || previous.error !== next.error)) playbackError(next);
     }
+    function canContinue(value) {
+      const { song, playback: audio } = value;
+      if (!song || value.loading || audio.status !== "paused" || audio.pendingStatus ||
+          (audio.songId != null && String(audio.songId) !== String(song.id))) return false;
+      const duration = audio.duration || song.dt / 1000;
+      // A restored session can be clamped to a fraction of a second before the end.
+      return Number.isFinite(audio.current) && audio.current > 0 && (!duration || duration - audio.current > 1);
+    }
+    const resumeCard = $("#resume-track");
+    let resumeSong = null;
+    function drawContinue(value) {
+      if (!canContinue(value)) {
+        if (resumeSong) {
+          resumeCard.hidden = true;
+          resumeSong = null;
+          $("#resume-cover").textContent = $("#resume-title").textContent = $("#resume-artist").textContent = "";
+          resumeCard.removeAttribute("title");
+        }
+        return;
+      }
+      const { song, playback: audio } = value;
+      const duration = audio.duration || song.dt / 1000;
+      if (resumeSong !== song) {
+        resumeSong = song;
+        $("#resume-cover").innerHTML = cover(song, 120);
+        $("#resume-title").textContent = song.name;
+        $("#resume-artist").textContent = artists(song);
+      }
+      $("#resume-time").textContent = time(audio.current);
+      $("#resume-duration").textContent = duration ? time(duration) : "";
+      $(".resume-rail").hidden = !duration;
+      resumeCard.title = "继续收听 " + song.name + " · " + artists(song) + " · " + time(audio.current) +
+        (duration ? " / " + time(duration) : "");
+      $(".resume-progress").style.transform = "scaleX(" + (duration ? audio.current / duration : 0) + ")";
+      resumeCard.hidden = false;
+    }
+    resumeCard.onclick = async function () {
+      const current = player.getState();
+      if (leaving || state.disposed || this.disabled || !canContinue(current) || current.song !== resumeSong) return;
+      this.disabled = true;
+      try { await player.resume(); }
+      catch (error) { playbackError(error); }
+      finally { this.disabled = false; }
+    };
     function syncPlayer(value) {
       if (state.disposed) return;
+      drawContinue(value);
       comments.follow(value.song);
       try {
         if (recording) {
@@ -2252,23 +2411,35 @@
         }
         if (recentTracks.record(value) && state.view === "recent") drawTracks();
       } catch (_) { report("无法保存本机播放记录。", true); }
-      var queueChanged = state.queue !== value.queue;
+      const songChanged = state.current !== value.song;
+      if (songChanged || playbackState.playId !== value.playback.playId) {
+        seeking = false;
+        ++seekVersion;
+      }
+      const queueChanged = state.queue !== value.queue || state.shuffle !== value.shuffle;
       state.queue = value.queue; queueSource = value.source; state.shuffle = value.shuffle;
-      state.pending = value.loading; repeatOne = value.repeatOne;
-      if (value.song && state.current !== value.song) { showCurrent(value.song); drawTracks(); }
+      state.pending = value.loading;
+      if (value.song && songChanged) showCurrent(value.song);
       if (!value.song && state.current) {
         state.current = null;
         $("#now-title").textContent = "让音乐陪着你"; $("#now-artist").textContent = "选择一首喜欢的歌曲";
         $("#now-cover").innerHTML = cover(null);
-        drawTracks();
         if (lyricsOpen) { updateLyricsColors(null); }
       }
-      $("#shuffle").disabled = value.dynamic;
-      $("#shuffle").setAttribute("aria-pressed", String(value.shuffle));
-      $("#repeat").setAttribute("aria-pressed", String(value.repeatOne));
-      $("#previous").disabled = value.queue.length < 2;
-      $("#next").disabled = value.queue.length < 2 && !value.dynamic;
-      if (queueChanged) { drawQueue(); if (state.view === "songs") drawTracks(); }
+      if (songChanged || (queueChanged && state.view === "songs")) drawTracks();
+      if (queueChanged) drawQueue(songChanged);
+      else if (songChanged && !queuePanel.hidden) renderQueueRows();
+      if (queueChanged || state.dynamic !== value.dynamic) {
+        state.dynamic = value.dynamic;
+        $("#shuffle").disabled = !!value.dynamic;
+        $("#shuffle").setAttribute("aria-pressed", String(!!value.shuffle));
+        $("#previous").disabled = value.queue.length < 2;
+        $("#next").disabled = value.queue.length < 2 && !value.dynamic;
+      }
+      if (repeatOne !== value.repeatOne) {
+        repeatOne = value.repeatOne;
+        $("#repeat").setAttribute("aria-pressed", String(!!repeatOne));
+      }
       syncPlayback(value.playback);
     }
     async function playSong(song, queue) {
@@ -2294,20 +2465,24 @@
       } catch (error) { playbackError(error); }
     }
     async function seekTo(position) {
-      var version = playVersion;
+      const version = ++seekVersion;
       try { await player.seek(position); }
-      catch (error) { if (!state.disposed && version === playVersion) playbackError(error); }
-      finally { if (!state.disposed && version === playVersion) { seeking = false; syncPlayback(player.getState().playback); } }
+      catch (error) { if (!state.disposed && version === seekVersion) playbackError(error); }
+      finally { if (!state.disposed && version === seekVersion) { seeking = false; syncPlayback(player.getState().playback); } }
     }
     function toggleQueue(open) {
       if (open) comments.close();
       if (open && lyricsOpen) toggleLyrics(false);
       $("#queue-panel").hidden = !open;
       $("#queue-toggle").setAttribute("aria-expanded", String(open));
-      if (open) { drawQueue(); $("#close-queue").focus(); } else $("#queue-toggle").focus();
+      if (open) { drawQueue(true); $("#close-queue").focus(); }
+      else { clearQueueRows(); $("#queue-toggle").focus(); }
     }
+    let renderedVolume;
     function volumeChanged() {
-      var volume = music.volume();
+      const volume = music.volume();
+      if (renderedVolume === volume && Number($("#volume").value) === volume) return;
+      renderedVolume = volume;
       $("#volume").value = volume;
       $("#volume").style.setProperty("--fill", volume * 100 + "%");
       buttonIcon("#mute", volume ? "volume" : "mute");
@@ -2433,7 +2608,7 @@
     $("#play").onclick = togglePlayback;
     $("#previous").onclick = function () { if (playbackState.current > 3) seekTo(0); else nextTrack(-1); };
     $("#next").onclick = function () { nextTrack(1); };
-    $("#shuffle").onclick = function () { player.setShuffle(!state.shuffle); drawQueue(); };
+    $("#shuffle").onclick = function () { player.setShuffle(!state.shuffle); };
     $("#repeat").onclick = function () { player.setRepeatOne(!repeatOne); };
     $("#now-favorite").onclick = function () { if (state.current) toggleLiked(state.current); };
     $("#lyrics-toggle").onclick = $("#cover-toggle").onclick = function () { toggleLyrics(!lyricsOpen); };
@@ -2456,14 +2631,20 @@
     $("#lyrics-retry").onclick = music.lyrics.retry;
     $("#lyrics-scroll").addEventListener("wheel", function () { userScrollUntil = Date.now() + 5000; }, { passive: true });
     $("#lyrics-scroll").addEventListener("touchmove", function () { userScrollUntil = Date.now() + 5000; }, { passive: true });
-    $("#seek").oninput = function () {
+    seekControl.oninput = function () {
+      ++seekVersion;
       seeking = true;
       $("#elapsed").textContent = time(Number(this.value));
       this.style.setProperty("--fill", Number(this.value) / Number(this.max) * 100 + "%");
       this.setAttribute("aria-valuetext", time(Number(this.value)) + " / " + time(playbackState.duration));
       syncLyrics(false, Number(this.value));
     };
-    $("#seek").onchange = function () { seekTo(Number(this.value)); };
+    seekControl.onchange = function () { if (seeking) seekTo(Number(this.value)); };
+    seekControl.onpointercancel = function () {
+      ++seekVersion;
+      seeking = false;
+      updateTime();
+    };
     $("#volume").oninput = function () { setVolume(Number(this.value)); };
     $("#mute").onclick = function () { music.toggleMute().catch(playbackError); };
     $("#queue-toggle").onclick = function () { toggleQueue($("#queue-panel").hidden); };
@@ -2530,7 +2711,24 @@
     function localMusicOpened() { visit("songs"); }
     root.addEventListener("nicencm:localmusic", localMusicOpened);
     var unsubscribe = player.subscribe(syncPlayer);
-    $("#date").textContent = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
+    let greetingTimer;
+    function refreshGreeting() {
+      const now = new Date(), hour = now.getHours();
+      $("#home-greeting").textContent = hour < 5 || hour >= 18 ? "晚上好" : hour < 12 ? "早上好" : "下午好";
+      $("#date").textContent = now.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
+      const next = new Date(now);
+      next.setHours(hour + 1, 0, 0, 0);
+      root.clearTimeout(greetingTimer);
+      greetingTimer = root.setTimeout(refreshGreeting, next - now);
+    }
+    refreshGreeting();
+    root.addEventListener("focus", refreshGreeting);
+    doc.addEventListener("visibilitychange", refreshGreeting);
+    shellReleases.push(() => {
+      root.clearTimeout(greetingTimer);
+      root.removeEventListener("focus", refreshGreeting);
+      doc.removeEventListener("visibilitychange", refreshGreeting);
+    });
     function renderLibrary(value, changed) {
       model = value;
       if ("account" in changed) selectRecent();
