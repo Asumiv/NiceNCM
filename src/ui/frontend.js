@@ -335,6 +335,7 @@
     if (failed) return;
     failed = true;
     clearTimeout(starting);
+    app.sdk.window.setWindowCorners(false);
     console.error('[NiceNCM] 界面启动失败', error);
     if (typeof app._postDiagnostic === 'function') app._postDiagnostic('frontend.recover', error);
     try {
@@ -424,6 +425,8 @@
         }
       }
     } catch (_) { enabled = false; }
+    // The old document's cleanup request might not survive a CEF reload.
+    app.sdk.window.setWindowCorners(false);
     app._observeOriginalLyrics();
     app._observeCloudLyrics();
     if (app._smtc.available()) app._observeOriginalMedia();

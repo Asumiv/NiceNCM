@@ -1,0 +1,198 @@
+#include "window_frame.h"
+
+#include <algorithm>
+#include <charconv>
+#include <memory>
+#include <mutex>
+#include <type_traits>
+#include <utility>
+
+namespace nicencm::window_frame {
+namespace {
+
+constexpr wchar_t kWindowIdentity[] = L"NiceNCM.WindowCorners.Identity.v1";
+constexpr int kRadius = 12;  // At 96 DPI.
+
+struct Target {
+    HWND window{};
+    HANDLE identity{};
+};
+struct Binding {
+    Target target;
+    std::uint64_t page{}, sequence{};
+};
+std::mutex g_bindingMutex;
+Binding g_binding;
+UINT_PTR g_generation{};
+
+bool ownedTopLevel(HWND window) {
+    DWORD process{};
+    return window && GetWindowThreadProcessId(window, &process) && process == GetCurrentProcessId() &&
+           GetAncestor(window, GA_ROOT) == window && !GetWindow(window, GW_OWNER);
+}
+
+bool valid(const Target& target) {
+    return target.identity && ownedTopLevel(target.window) &&
+           GetPropW(target.window, kWindowIdentity) == target.identity;
+}
+
+bool same(const Target& left, const Target& right) {
+    return left.window == right.window && left.identity == right.identity;
+}
+
+struct DeleteRegion {
+    void operator()(HRGN region) const { DeleteObject(region); }
+};
+using Region = std::unique_ptr<std::remove_pointer_t<HRGN>, DeleteRegion>;
+
+Region emptyRegion() { return Region(CreateRectRgn(0, 0, 0, 0)); }
+
+bool readRegion(HWND window, Region& region) {
+    region = emptyRegion();
+    if (!region) return false;
+    // No explicit region is the normal case for a rectangular Win32 window.
+    if (GetWindowRgn(window, region.get()) == ERROR) region.reset();
+    return true;
+}
+
+struct Shape {
+    Target target;
+    Region original;
+    Region applied;
+};
+std::mutex g_shapeMutex;
+Shape g_shape;
+
+bool restore() {
+    if (!g_shape.applied) return true;
+    if (valid(g_shape.target)) {
+        const auto window = g_shape.target.window;
+        Region current;
+        if (!readRegion(window, current)) return false;
+        // Don't overwrite a newer clip installed by the host.
+        if (current && EqualRgn(current.get(), g_shape.applied.get())) {
+            if (!SetWindowRgn(window, g_shape.original.get(), TRUE)) return false;
+            g_shape.original.release();  // The system owns a region passed successfully.
+        }
+    }
+    g_shape = {};
+    return true;
+}
+
+struct WindowDpi {
+    using GetContext = decltype(&GetWindowDpiAwarenessContext);
+    using SetContext = decltype(&SetThreadDpiAwarenessContext);
+    using GetDpi = decltype(&GetDpiForWindow);
+
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    const GetContext getContext = reinterpret_cast<GetContext>(GetProcAddress(user32, "GetWindowDpiAwarenessContext"));
+    const SetContext setContext = reinterpret_cast<SetContext>(GetProcAddress(user32, "SetThreadDpiAwarenessContext"));
+    const GetDpi getDpi = reinterpret_cast<GetDpi>(GetProcAddress(user32, "GetDpiForWindow"));
+    DPI_AWARENESS_CONTEXT previous{};
+    int dpi{96};
+
+    explicit WindowDpi(HWND window) {
+        // Older systems can still load the DLL and use the unscaled region.
+        if (getContext && setContext) {
+            const auto context = getContext(window);
+            if (context) previous = setContext(context);
+        }
+        if (getDpi) {
+            if (const auto current = getDpi(window)) dpi = static_cast<int>(current);
+        }
+    }
+    ~WindowDpi() { if (previous) setContext(previous); }
+};
+
+bool viewportCoversMonitor(HWND window, const RECT& bounds) {
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONULL), &monitor)) return false;
+    const auto& screen = monitor.rcMonitor;
+    return bounds.left <= screen.left && bounds.top <= screen.top &&
+           bounds.right >= screen.right && bounds.bottom >= screen.bottom;
+}
+
+bool render(const Target& target, bool round) {
+    if (g_shape.applied && !same(target, g_shape.target) && !restore()) return false;
+    if (!valid(target)) return false;
+    const auto window = target.window;
+    const WindowDpi dpiScope(window);
+    if (!round || IsZoomed(window) || IsIconic(window)) return restore();
+
+    RECT bounds{};
+    if (!GetWindowRect(window, &bounds)) return false;
+    if (viewportCoversMonitor(window, bounds)) return restore();  // Includes native fullscreen.
+
+    const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+    const int diameter = MulDiv(kRadius * 2, dpiScope.dpi, 96);
+    if (width <= diameter || height <= diameter) return restore();  // Includes the 32px startup shell at high DPI.
+
+    Region current;
+    if (!readRegion(window, current)) return false;
+    const bool ours = current && g_shape.applied && EqualRgn(current.get(), g_shape.applied.get());
+    const auto& original = ours ? g_shape.original : current;
+    // GDI excludes the right and bottom arcs' outer pixel. Include that pixel
+    // so the middle of every side still touches the true window boundary.
+    Region next(CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter));
+    if (!next) return false;
+    if (original) {
+        const int type = CombineRgn(next.get(), next.get(), original.get(), RGN_AND);
+        if (type == ERROR || type == NULLREGION) return false;
+    }
+    if (current && EqualRgn(current.get(), next.get())) return true;
+
+    auto copy = emptyRegion();
+    if (!copy || CombineRgn(copy.get(), next.get(), nullptr, RGN_COPY) == ERROR) return false;
+    if (!SetWindowRgn(window, next.get(), TRUE)) return false;
+    next.release();
+    if (!ours) g_shape.original = std::move(current);
+    g_shape.target = target;
+    g_shape.applied = std::move(copy);
+    return true;
+}
+
+bool readNumber(std::string_view& text, std::uint64_t& value) {
+    const auto end = text.find(' ');
+    if (end == std::string_view::npos || end == 0) return false;
+    const char* stop = text.data() + end;
+    const auto parsed = std::from_chars(text.data(), stop, value);
+    if (parsed.ec != std::errc{} || parsed.ptr != stop || value == 0) return false;
+    text.remove_prefix(end + 1);
+    return true;
+}
+
+}  // namespace
+
+std::uint64_t bind(HWND browserWindow) {
+    const auto window = browserWindow ? GetAncestor(browserWindow, GA_ROOT) : nullptr;
+    if (!ownedTopLevel(window)) return 0;
+
+    std::lock_guard lock(g_bindingMutex);
+    auto identity = GetPropW(window, kWindowIdentity);
+    const auto page = ++g_generation;
+    if (!identity) {
+        identity = reinterpret_cast<HANDLE>(page);
+        if (!SetPropW(window, kWindowIdentity, identity)) return 0;
+    }
+    g_binding = {{window, identity}, page, 0};
+    return page;
+}
+
+bool setCorners(std::string_view request) {
+    std::uint64_t page{}, sequence{};
+    if (request.size() > 56 || !readNumber(request, page) || !readNumber(request, sequence) ||
+        (request != "round" && request != "restore")) return false;
+
+    std::lock_guard shapeLock(g_shapeMutex);
+    Target target;
+    {
+        std::lock_guard bindingLock(g_bindingMutex);
+        if (g_binding.page != page || g_binding.sequence >= sequence) return false;
+        g_binding.sequence = sequence;
+        target = g_binding.target;
+    }
+    return render(target, request == "round");
+}
+
+}  // namespace nicencm::window_frame

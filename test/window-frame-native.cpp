@@ -1,0 +1,140 @@
+#include "window_frame.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <thread>
+
+namespace {
+void require(bool condition, const char* reason) {
+    if (condition) return;
+    std::fprintf(stderr, "%s\n", reason);
+    std::exit(1);
+}
+
+bool send(std::uint64_t page, int revision, const char* action) {
+    return nicencm::window_frame::setCorners(std::to_string(page) + " " + std::to_string(revision) + " " + action);
+}
+
+bool sendFromWorker(std::uint64_t page, int revision, const char* action) {
+    const HANDLE finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    require(finished != nullptr, "create worker completion event");
+    bool ok = false;
+    std::thread worker([&] { ok = send(page, revision, action); SetEvent(finished); });
+    DWORD wait;
+    while ((wait = MsgWaitForMultipleObjects(1, &finished, FALSE, 3000, QS_ALLINPUT)) == WAIT_OBJECT_0 + 1) {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+    }
+    require(wait == WAIT_OBJECT_0, "native window messages must not stall the bridge worker");
+    worker.join();
+    CloseHandle(finished);
+    return ok;
+}
+
+HWND createWindow(int width, int height) {
+    const HWND window = CreateWindowExW(0, L"STATIC", L"NiceNCM region fixture", WS_POPUP,
+                                        30, 30, width, height, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    require(window != nullptr, "fixture needs a private hidden Win32 window");
+    return window;
+}
+
+void corners(HWND window, int width, int height, bool rounded) {
+    const HRGN region = CreateRectRgn(0, 0, 0, 0);
+    require(region != nullptr, "read buffer");
+    const int kind = GetWindowRgn(window, region);
+    if (rounded) {
+        require(kind != ERROR, "expected an actual Win32 window clip");
+        require(!PtInRegion(region, 0, 0) && !PtInRegion(region, width - 1, 0) &&
+                !PtInRegion(region, 0, height - 1) && !PtInRegion(region, width - 1, height - 1),
+                "all four corner pixels must reveal the desktop, not the WebView background");
+        const bool sides = PtInRegion(region, width / 2, 0) && PtInRegion(region, 0, height / 2) &&
+                           PtInRegion(region, width - 1, height / 2) && PtInRegion(region, width / 2, height - 1);
+        if (!sides) {
+            RECT area{}, outline{};
+            GetWindowRect(window, &area);
+            GetRgnBox(region, &outline);
+            std::fprintf(stderr, "expected %dx%d, HWND dimensions %ldx%ld, GDI extents [%ld,%ld,%ld,%ld]\n",
+                         width, height, area.right - area.left, area.bottom - area.top,
+                         outline.left, outline.top, outline.right, outline.bottom);
+        }
+        require(sides, "the outside clip must keep the sides and the resized width/height");
+    } else {
+        require(kind == ERROR, "expected the original unmodified full frame");
+    }
+    DeleteObject(region);
+}
+}  // namespace
+
+int main() {
+    using nicencm::window_frame::bind;
+    using nicencm::window_frame::setCorners;
+    const HWND window = createWindow(320, 200);
+    const HWND other = createWindow(360, 240);
+    const HWND child = CreateWindowExW(0, L"STATIC", L"CEF child", WS_CHILD,
+                                       0, 0, 100, 80, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    require(child != nullptr, "create CEF child fixture");
+    const auto page = bind(child);
+    require(page != 0 && !bind(nullptr), "bind CEF child to its top-level parent only");
+    require(!setCorners("12 1 arbitrary") && !setCorners("1 1 round 640 800") &&
+            !setCorners("0 1 round") && !send(page + 1, 1, "round"), "reject arbitrary payloads and other pages");
+    require(send(page, 1, "restore"), "original startup leaves native frame unchanged");
+    corners(window, 320, 200, false);
+
+    require(sendFromWorker(page, 2, "round"), "enable Spotify corners from the bridge worker");
+    corners(window, 320, 200, true);
+    corners(other, 360, 240, false);
+    const auto style = GetWindowLongPtrW(window, GWL_STYLE);
+    RECT original{}, updated{};
+    GetWindowRect(window, &original);
+    require(SetWindowPos(window, nullptr, 0, 0, 500, 300, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE),
+            "resize the private fixture");
+    require(sendFromWorker(page, 3, "round"), "recompute the clip after resize");
+    corners(window, 500, 300, true);
+    GetWindowRect(window, &updated);
+    require(original.left == updated.left && original.top == updated.top && style == GetWindowLongPtrW(window, GWL_STYLE),
+            "must not move the window or change its styles");
+
+    SetWindowLongPtrW(window, GWL_STYLE, style | WS_MAXIMIZE);
+    require(IsZoomed(window) && send(page, 4, "round"), "native maximize independently blocks rounding");
+    corners(window, 500, 300, false);
+    SetWindowLongPtrW(window, GWL_STYLE, style);
+    require(send(page, 5, "round"), "round again when restored");
+    corners(window, 500, 300, true);
+
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    require(GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor), "read fixture monitor");
+    const RECT screen = monitor.rcMonitor;
+    require(SetWindowPos(window, nullptr, screen.left, screen.top, screen.right - screen.left, screen.bottom - screen.top,
+                         SWP_NOZORDER | SWP_NOACTIVATE), "simulate full screen on a hidden fixture");
+    require(send(page, 6, "round"), "fullscreen geometry independently blocks rounding");
+    corners(window, 0, 0, false);
+    require(SetWindowPos(window, nullptr, original.left, original.top, 500, 300,
+                         SWP_NOZORDER | SWP_NOACTIVATE), "restore from full screen");
+
+    HRGN custom = CreateRectRgn(2, 1, 498, 299);
+    require(custom && SetWindowRgn(window, custom, FALSE), "set host's own window region");
+    require(send(page, 7, "round"), "combine with host region");
+    const auto replacement = bind(child);
+    require(replacement != page && !send(page, 9, "round"), "reject stale pre-navigation frame requests");
+    require(send(replacement, 2, "restore") && !send(replacement, 1, "round"), "Original restores host clip and rejects delayed resize");
+    HRGN actual = CreateRectRgn(0, 0, 0, 0), expected = CreateRectRgn(2, 1, 498, 299);
+    require(actual && expected && GetWindowRgn(window, actual) != ERROR && EqualRgn(actual, expected),
+            "original custom region must be restored exactly");
+    DeleteObject(actual);
+    DeleteObject(expected);
+
+    require(SetWindowRgn(window, nullptr, FALSE) && send(replacement, 3, "round"), "return to Spotify");
+    HRGN changed = CreateRectRgn(4, 3, 496, 297);
+    actual = CreateRectRgn(0, 0, 0, 0);
+    expected = CreateRectRgn(4, 3, 496, 297);
+    require(changed && actual && expected && SetWindowRgn(window, changed, FALSE), "host updates while Spotify is mounted");
+    require(send(replacement, 4, "restore") && GetWindowRgn(window, actual) != ERROR && EqualRgn(actual, expected),
+            "must not undo a newer host-owned clip");
+    DeleteObject(actual);
+    DeleteObject(expected);
+    DestroyWindow(window);
+    DestroyWindow(other);
+    std::puts("Native window frame fixtures: all four corners, resize, maximize, fullscreen and original restoration passed");
+}

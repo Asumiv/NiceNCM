@@ -139,11 +139,11 @@
     .window-bar #plugin-entry:is(:hover,.highlight,[aria-expanded=true]) { color:#fa4059; }
     .resize-handles { position:fixed; inset:0; pointer-events:none; z-index:10; }
     .resize-handles>div { position:absolute; pointer-events:auto; user-select:none; }
-    [data-resize="topleft"] { top:0; left:0; width:7px; height:7px; cursor:nwse-resize; }
-    [data-resize="topright"] { top:0; right:0; width:7px; height:7px; cursor:nesw-resize; }
-    [data-resize="bottomleft"] { bottom:0; left:0; width:9px; height:9px; cursor:nesw-resize; }
-    [data-resize="bottomright"] { bottom:0; right:0; width:9px; height:9px; cursor:nwse-resize; }
-    [data-resize="right"] { top:7px; right:0; bottom:9px; width:4px; cursor:ew-resize; }
+    [data-resize="topleft"] { top:0; left:0; width:13px; height:8px; cursor:nwse-resize; }
+    [data-resize="topright"] { top:0; right:0; width:13px; height:8px; cursor:nesw-resize; }
+    [data-resize="bottomleft"] { bottom:0; left:0; width:13px; height:10px; cursor:nesw-resize; }
+    [data-resize="bottomright"] { bottom:0; right:0; width:13px; height:10px; cursor:nwse-resize; }
+    [data-resize="right"] { top:8px; right:0; bottom:10px; width:4px; cursor:ew-resize; }
     .toolbar { height:68px; flex-shrink:0; display:flex; align-items:center; gap:16px; padding:0 36px; background:rgba(250,250,250,.88); backdrop-filter:blur(24px) saturate(160%); z-index:2; }
     .toolbar::after { content:""; position:absolute; top:68px; left:0; right:0; height:12px; background:linear-gradient(#fafafacc,transparent); pointer-events:none; }
     .toolbar-title { font-size:0.75rem; font-weight:600; color:var(--secondary); margin-right:auto; white-space:nowrap; }
@@ -995,6 +995,7 @@
     function $(selector) { return shadow.querySelector(selector); }
     var music = options.music, player = music.player, catalog = music.library;
     var windowControls = options.sdk.window;
+    const windowCorners = windowControls.watchWindowCorners?.();
     var toggleMaximize = windowControls.toggleMaximize;
 
     var shellReleases = [];
@@ -2095,7 +2096,8 @@
     }
     function updateWindow(value) {
       if (state.disposed) return;
-      $(".resize-handles").hidden = value.maximized;
+      windowCorners?.update(value);
+      $(".resize-handles").hidden = value.maximized || value.fullscreen;
       var label = value.maximized ? "还原窗口" : "最大化";
       $("#window-maximize").setAttribute("aria-label", label);
       $("#window-maximize").title = label;
@@ -2764,6 +2766,7 @@
     }).catch(shellError);
     return function () {
       state.disposed = true;
+      windowCorners?.dispose();
       doc.removeEventListener("fullscreenchange", fullscreenChanged);
       if (isLyricsFullscreen()) windowControls.setFullscreenFrame?.(false);
       root.clearTimeout(fullscreenIdleTimer);

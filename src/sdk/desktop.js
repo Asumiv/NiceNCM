@@ -75,7 +75,7 @@
     let native = {}, revision = 0, active = true;
     let pending = Promise.resolve();
     function publish() {
-      if (active) listener({ maximized: !!native.maximized, fullscreen: native.status === 'fullScreen' || !!doc.fullscreenElement });
+      if (active) listener({ status: native.status, maximized: !!native.maximized, fullscreen: native.status === 'fullScreen' || !!doc.fullscreenElement });
     }
     async function refresh(version) {
       if (!active || version !== revision) return;
@@ -136,8 +136,52 @@
     else if (frameActive) send();
   }
   root.addEventListener?.("pagehide", () => setFullscreenFrame(false));
+  const windowPage = root.__NiceNCMWindowPage;
+  let cornerSequence = 0;
+  function setWindowCorners(round) {
+    if (!root.__NiceNCMToken || !/^[1-9][0-9]{0,19}$/.test(windowPage || "") || !root.fetch)
+      return Promise.resolve();
+    // Sequence numbers prevent an earlier resize from re-rounding a window
+    // after it has been maximized, switched to fullscreen or left Spotify.
+    return root.fetch("http://127.0.0.1:9863/nicencm/window-corners", {
+      method:"POST", credentials:"omit", redirect:"error", keepalive:true,
+      headers:{"X-NiceNCM-Token":root.__NiceNCMToken},
+      body:windowPage + " " + (++cornerSequence) + (round ? " round" : " restore")
+    }).catch(() => {});  // Older DLL builds and unavailable bridges remain usable.
+  }
+  function watchWindowCorners() {
+    let rounded, timer, disposed = false;
+    function stopTimer() { root.clearTimeout(timer); timer = undefined; }
+    function resized() {
+      if (!rounded || disposed || timer !== undefined) return;
+      timer = root.setTimeout(() => {
+        timer = undefined;
+        if (rounded && !disposed) setWindowCorners(true);
+      }, 24);
+    }
+    root.addEventListener("resize", resized);
+    return {
+      update(state) {
+        if (disposed) return;
+        const next = !state.maximized && !state.fullscreen && state.status !== "minimize";
+        if (next === rounded) return;
+        stopTimer();
+        rounded = next;
+        setWindowCorners(next);
+      },
+      dispose() {
+        if (disposed) return;
+        disposed = true;
+        stopTimer();
+        root.removeEventListener("resize", resized);
+        setWindowCorners(false);
+      },
+    };
+  }
   var windowControls = Object.freeze({
     setFullscreenFrame,
+    setWindowCorners,
+    watchWindowCorners,
     observeState: observeWindowState,
     initialize: function () {
       if (windowInitialization) return windowInitialization;

@@ -8,8 +8,10 @@
 #endif
 #include <windows.h>
 
+#include <cstddef>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include "MinHook.h"
@@ -19,6 +21,7 @@
 #include "include/capi/cef_load_handler_capi.h"
 #include "log.h"
 #include "now_playing.h"
+#include "window_frame.h"
 #include "runtime.inc"
 
 namespace nicencm::cef_hooks {
@@ -96,7 +99,21 @@ bool prepareRuntime() {
     return true;
 }
 
-void injectIntoFrame(cef_frame_t* frame) {
+std::uint64_t bindWindow(cef_browser_t* browser, std::wstring_view url) {
+    // The tray is an independent CEF window that also uses app.html.
+    if (!browser || url.find(L"nicencm-tray=") != std::wstring_view::npos ||
+        browser->base.size < offsetof(cef_browser_t, is_popup) + sizeof(browser->is_popup) ||
+        !browser->is_popup || browser->is_popup(browser) || !browser->get_host) return 0;
+    auto* host = browser->get_host(browser);
+    if (!host) return 0;
+    HWND window{};
+    if (host->base.size >= offsetof(cef_browser_host_t, get_window_handle) + sizeof(host->get_window_handle) &&
+        host->get_window_handle) window = host->get_window_handle(host);
+    if (host->base.release) host->base.release(&host->base);
+    return window_frame::bind(window);
+}
+
+void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
     if (frame == nullptr || frame->is_valid == nullptr ||
         frame->is_main == nullptr || frame->get_url == nullptr ||
         frame->execute_java_script == nullptr) {
@@ -113,9 +130,13 @@ void injectIntoFrame(cef_frame_t* frame) {
     g_freeCefString(url);
     if (!isTargetPage(urlText) || g_runtime.empty()) return;
 
+    std::wstring source;
+    if (const auto page = bindWindow(browser, urlText))
+        source = L"window.__NiceNCMWindowPage=\"" + std::to_wstring(page) + L"\";\n" + g_runtime;
+    const auto& code = source.empty() ? g_runtime : source;
     cef_string_t script{};
-    script.str = const_cast<wchar_t*>(g_runtime.data());
-    script.length = g_runtime.size();
+    script.str = const_cast<wchar_t*>(code.data());
+    script.length = code.size();
     script.dtor = nullptr;
     cef_string_t sourceUrl{};
     sourceUrl.str = const_cast<wchar_t*>(kScriptUrl);
@@ -195,7 +216,7 @@ void CEF_CALLBACK HookOnLoadStart(cef_load_handler_t* self,
                                   cef_browser_t* browser, cef_frame_t* frame,
                                   cef_transition_type_t transitionType) {
     try {
-        injectIntoFrame(frame);
+        injectIntoFrame(browser, frame);
     } catch (...) {
     }
 

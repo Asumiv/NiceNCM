@@ -5,6 +5,45 @@ import { createSdkEnvironment, waitFor } from '../test-utils/sdk-environment.mjs
 
 const TEST_USER = { userId: 42, nickname: 'Tester', vipType: 0 };
 
+test('Spotify 圆角跟随窗口和全屏生命周期，原版仅恢复原有外形', async () => {
+  const sent = [];
+  const env = await boot({
+    smtcToken: 'fixture', windowPage: '23',
+    fetchNowPlaying: async (url, options) => {
+      if (!url.endsWith('/window-corners')) return { ok: false };
+      sent.push([options.body, options.headers['X-NiceNCM-Token'], options.credentials, options.redirect, options.keepalive]);
+      return { ok: true };
+    }
+  });
+  const api = env.window.NiceNCM.sdk.window;
+  const initial = sent.length;
+  assert.deepEqual(sent.map(([body]) => body.split(' ')[2]), ['restore'], '原版启动从不启用圆角');
+  await api.setWindowCorners(false);
+  const watch = api.watchWindowCorners();
+  const observer = api.observeState(watch.update, env.document);
+  await env.settle();
+  for (let index = 0; index < 20; index++) env.window.dispatchEvent({ type:'resize' });
+  await waitFor(() => sent.length === initial + 3);
+  env.window.dispatchEvent({ type:'resize' });
+  env.emit('winhelper.onSizeStatus', 'maximize'); // Cancels the pending resize.
+  env.window.dispatchEvent({ type:'resize' });
+  await env.settle();
+  env.emit('winhelper.onSizeStatus', 'restore');
+  env.document.fullscreenElement = {};
+  env.document.dispatchEvent({ type:'fullscreenchange' });
+  env.document.fullscreenElement = null;
+  env.document.dispatchEvent({ type:'fullscreenchange' });
+  env.emit('winhelper.onSizeStatus', 'minimize');
+  observer.dispose();
+  watch.dispose();
+  env.window.dispatchEvent({ type:'resize' });
+  await env.settle();
+  const expected = ['restore','restore','round','round','restore','round','restore','round','restore','restore'];
+  assert.deepEqual(sent, expected.map((mode, index) => [
+    '23 ' + (index + 1) + ' ' + mode, 'fixture', 'omit', 'error', true
+  ]));
+});
+
 async function smtcFixture(spotify = false) {
   const sent = [];
   let deliver;

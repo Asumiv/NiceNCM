@@ -58,6 +58,7 @@ export function createSdkEnvironment({
   api,
   fetchNowPlaying,
   smtcToken,
+  windowPage,
   cookies = {},
   settings = { playback: { reportPlayback: false } },
   storage = {}
@@ -101,6 +102,7 @@ export function createSdkEnvironment({
   };
   const window = {
     __NiceNCMToken: smtcToken,
+    __NiceNCMWindowPage: windowPage,
     location, document,
     addEventListener: events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),

@@ -44,11 +44,26 @@
     });
     return {data,count:108,size:3489320000,maxSize:8589934592};
   }};
+  let frameListener;
+  const frameStates = [], resizedEdges = [];
+  let cornerDisposed = false, drags = 0;
   const sdk = NiceNCM.sdk = {
     cloud: NiceNCM._cloud,
     account: { getCurrent: async () => ({ userId: 42 }) },
     artwork: { getUrl: () => "" }, presentation: NiceNCM._presentation, coverColors: NiceNCM._coverColors,
-    window: { observeState: () => ({ dispose: noop }) },
+    window: {
+      observeState(listener) {
+        frameListener = listener;
+        listener({ maximized:false, fullscreen:false });
+        return { dispose: () => { frameListener = null; } };
+      },
+      watchWindowCorners: () => ({
+        update: frame => frameStates.push(!frame.maximized && !frame.fullscreen),
+        dispose: () => { cornerDisposed = true; }
+      }),
+      drag: async () => { drags++; },
+      resize: async edge => { resizedEdges.push(edge); }
+    },
     recommendations: { getRecommendedPlaylists: async () => [] },
     playlists: {
       search: async () => ({ items: [{ id: 900, name: "歌单 <晴天>", creator: { nickname: "歌单作者" }, trackCount: 55 }] }),
@@ -175,6 +190,30 @@
   }
   async function run() {
     await settle();
+    if (location.hash === "#window-corners") {
+      const grips = $(".resize-handles"), header = $(".window-bar");
+      const corners = ["topleft", "topright", "bottomleft", "bottomright", "right"];
+      check(frameStates.join() === "true" && !grips.hidden, "普通窗口启用四角并保留缩放手柄");
+      for (const edge of corners) {
+        const grip = $('[data-resize="' + edge + '"]');
+        check(grip.getBoundingClientRect().width >= 4, "保留有效缩放区域 " + edge);
+        grip.dispatchEvent(new MouseEvent("mousedown", { button:0, bubbles:true, cancelable:true }));
+      }
+      check(String(resizedEdges) === String(corners), "四角和右边仍可缩放");
+      header.dispatchEvent(new MouseEvent("mousedown", { button:0, buttons:1, clientX:58, clientY:15, bubbles:true }));
+      header.dispatchEvent(new MouseEvent("mousemove", { button:0, buttons:1, clientX:83, clientY:15, bubbles:true }));
+      check(drags === 1, "标题栏仍可拖动");
+      frameListener({ maximized:true, fullscreen:false });
+      check(grips.hidden && $("#window-maximize").title === "还原窗口", "最大化隐藏手柄但保留还原按钮");
+      frameListener({ maximized:false, fullscreen:true });
+      check(grips.hidden, "全屏无缩放热区");
+      frameListener({ maximized:false, fullscreen:false });
+      check(frameStates.join() === "true,false,false,true" && !grips.hidden &&
+        $("#window-maximize").title === "最大化", "退出全屏恢复圆角和窗口按钮");
+      dispose();
+      check(cornerDisposed && !frameListener, "离开 Spotify 时解除圆角和监听");
+      result.textContent = "PASS"; return;
+    }
     if (location.hash === "#legacy-theme") {
       settings.set("appearance","system");
       check($(".app.light") && schemeListeners.size===1,"旧版系统配色接口");

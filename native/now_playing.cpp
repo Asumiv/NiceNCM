@@ -28,6 +28,7 @@
 #include "now_playing.h"
 #include "smtc.h"
 #include "update_check.h"
+#include "window_frame.h"
 
 namespace nicencm::now_playing {
 namespace {
@@ -1147,6 +1148,10 @@ void handleClient(SOCKET socket) {
             else respond(socket, 200, type, request.target == "/nicencm/update-notes" ?
                          update_check::releaseNotesJson() :
                          update_check::latestReleaseJson(request.target == "/nicencm/check-update/manual"));
+        } else if (request.target == "/nicencm/window-corners" && request.method == "POST") {
+            const char* type = "application/json; charset=utf-8";
+            if (!internalAuthorized) respond(socket, 403, type, forbidden());
+            else respond(socket, 200, type, window_frame::setCorners(request.body) ? R"({"ok":true})" : R"({"ok":false})");
         } else if (request.path == "/nicencm/fullscreen-frame" && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());

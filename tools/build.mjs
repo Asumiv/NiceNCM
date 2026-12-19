@@ -179,7 +179,7 @@ function main() {
     `/I${buildDirectory}`
   ];
   const nativeObjects = [];
-  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'now_playing.cpp', 'smtc.cpp', 'update_check.cpp', 'dllmain.cpp'];
+  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'now_playing.cpp', 'smtc.cpp', 'update_check.cpp', 'window_frame.cpp', 'dllmain.cpp'];
   for (const source of nativeSources) {
     const sourcePath = join(root, 'native', source);
     const objectPath = join(objDirectory, source.replace(/\.cpp$/, '.obj'));
@@ -198,7 +198,7 @@ function main() {
     `/OUT:${outputDll}`,
     `/IMPLIB:${join(buildDirectory, 'msimg32.lib')}`,
     `/PDB:${join(buildDirectory, 'msimg32.pdb')}`,
-    'user32.lib', 'dwmapi.lib', 'ws2_32.lib', 'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib', 'shell32.lib', 'ole32.lib',
+    'user32.lib', 'gdi32.lib', 'dwmapi.lib', 'ws2_32.lib', 'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib', 'shell32.lib', 'ole32.lib',
     ...nativeObjects,
     ...minhookObjects
   ], 'link-msimg32'), 'link msimg32.dll');
@@ -213,6 +213,17 @@ function main() {
       join(objDirectory, 'update-check-test.obj'), 'winhttp.lib', 'shell32.lib', 'ole32.lib'], 'update-check-test-link'), 'link update channel fixtures');
     const result = runTool(check, [], 'update-check-test-run');
     ensureSuccess(result, 'update channel fixtures');
+    console.log(result.stdout.trim());
+  }
+  if (process.argv.includes('--check-window-frame')) {
+    const check = join(buildDirectory, 'window-frame-test.exe');
+    const object = join(objDirectory, 'window-frame-test.obj');
+    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
+      join(root, 'test', 'window-frame-native.cpp')], 'window-frame-test'), 'compile window frame fixtures');
+    ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, object,
+      join(objDirectory, 'window_frame.obj'), 'user32.lib', 'gdi32.lib'], 'window-frame-test-link'), 'link window frame fixtures');
+    const result = runTool(check, [], 'window-frame-test-run');
+    ensureSuccess(result, 'window frame fixtures');
     console.log(result.stdout.trim());
   }
   if (process.argv.includes('--check-smtc')) {
