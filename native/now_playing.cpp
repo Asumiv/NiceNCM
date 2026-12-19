@@ -1140,11 +1140,13 @@ void handleClient(SOCKET socket) {
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
             else respond(socket, 200, type, update_check::openRelease(request.body));
         } else if ((request.target == "/nicencm/check-update" ||
+                    request.target == "/nicencm/check-update/manual" ||
                     request.target == "/nicencm/update-notes") && request.method == "GET") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
-            else respond(socket, 200, type, request.target == "/nicencm/check-update" ?
-                         update_check::latestReleaseJson() : update_check::releaseNotesJson());
+            else respond(socket, 200, type, request.target == "/nicencm/update-notes" ?
+                         update_check::releaseNotesJson() :
+                         update_check::latestReleaseJson(request.target == "/nicencm/check-update/manual"));
         } else if (request.path == "/nicencm/fullscreen-frame" && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());

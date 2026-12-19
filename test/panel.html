@@ -114,7 +114,8 @@
     let finishUpdate, opened, checks = 0;
     const releaseUrl = 'https://github.com/Asumiv/NiceNCM/releases/tag/v0.4.2';
     const updatePage = await mount(new Map(), false, {
-      check(version) {
+      check(version, options) {
+        check(options.manual === true, '手动按钮应请求刷新');
         check(version === '0.2.0', '使用实际插件版本，而不是网易云客户端版本');
         checks++;
         return new Promise(resolve => { finishUpdate = resolve; });
@@ -156,6 +157,17 @@
       !address.hidden && address.value === releaseUrl && address.selectionEnd === releaseUrl.length,
       'Spotify 界面同样打开发布页；失败时提供可复制的官方链接');
     spotify.frame.remove();
+
+    const cached = await mount(new Map(), false, {
+      async check() { return { status: 'current', cached: true, checkedAt: Date.now() - 1000, releaseUrl }; }
+    });
+    cached.click('#open');
+    cached.click('#check-update');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    check(cached.find('#update-status').textContent.includes('上次检查时') &&
+      cached.find('#update-checked').textContent.includes('缓存') &&
+      !cached.find('#update-checked').hidden, '缓存结果不冒充刚查到的最新版');
+    cached.frame.remove();
 
     const updateData = new Map();
     const fetched = [];

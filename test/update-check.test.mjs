@@ -24,7 +24,7 @@ function setup(fetch, options = {}) {
     NiceNCM: {},
     __NiceNCMToken: Object.hasOwn(options, 'token') ? options.token : 'nicencm-local-test',
     fetch(url, config) {
-      const path = url.split('/').pop();
+      const path = url.replace('http://127.0.0.1:9863/nicencm/', '');
       calls.push(path);
       return fetch(path, config, url);
     },
@@ -81,6 +81,71 @@ test('manual checks coalesce, request loopback without credentials, and reuse pe
   assert.deepEqual(b.calls, []);
   b.advance(5001);
   assert.equal((await b.api.check('0.4.2')).status, 'update');
+  assert.deepEqual(b.calls, ['check-update']);
+});
+
+test('a new release can be found manually during the previous release cache window', async () => {
+  let finish;
+  const a = setup((path, options) => {
+    assert.equal(options.method, 'GET');
+    if (path === 'check-update') return Promise.resolve(response(meta('v0.4.1')));
+    assert.equal(path, 'check-update/manual');
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const before = await a.api.check('0.4.1');
+  assert.equal(before.status, 'current');
+  assert.equal(before.cached, false);
+  a.advance(30000);
+  const auto = await a.api.check('0.4.1');
+  assert.equal(auto.status, 'current');
+  assert.equal(auto.cached, true);
+  assert.equal(auto.checkedAt, before.checkedAt);
+  assert.deepEqual(a.calls, ['check-update']);
+
+  const click = a.api.check('0.4.1', { manual: true });
+  const duplicate = a.api.check('0.4.1', { manual: true });
+  assert.deepEqual(a.calls, ['check-update', 'check-update/manual']);
+  finish(response(meta('v0.5.0')));
+  const update = await click;
+  assert.equal(update.status, 'update');
+  assert.equal(update.tag, 'v0.5.0');
+  assert.equal(update.cached, false);
+  assert.equal(update.checkedAt, before.checkedAt + 30000);
+  assert.equal((await duplicate).tag, update.tag);
+});
+
+test('manual checks coalesce even when the scheduled request returns a native cache hit', async () => {
+  let completeScheduled;
+  const a = setup(async path => path === 'check-update'
+    ? new Promise(resolve => { completeScheduled = resolve; })
+    : response(meta('v0.5.0')));
+  const scheduled = a.api.check('0.4.1');
+  const first = a.api.check('0.4.1', { manual: true });
+  const second = a.api.check('0.4.1', { manual: true });
+  completeScheduled(response({ ...meta('v0.4.1'), cached: true, ageSeconds: 900 }));
+  assert.equal((await scheduled).status, 'current');
+  assert.equal((await first).tag, 'v0.5.0');
+  assert.equal((await second).tag, 'v0.5.0');
+  assert.deepEqual(a.calls, ['check-update', 'check-update/manual']);
+});
+
+test('native cache reports its original check time; manual does not bypass a cached limit', async () => {
+  const a = setup(async (path) => {
+    assert.equal(path, 'check-update/manual');
+    return response({ ...meta('v0.4.1'), cached: true, ageSeconds: 45 });
+  });
+  const seen = await a.api.check('0.4.1', { manual: true });
+  assert.equal(seen.cached, true);
+  assert.equal(seen.checkedAt, 955000);
+  a.advance(2000);
+  assert.equal((await a.api.check('0.4.1')).checkedAt, seen.checkedAt);
+
+  const b = setup(async () => response({ status: 'limited', source: 'page', ttlSeconds: 120 }));
+  assert.equal((await b.api.check('0.4.1')).status, 'limited');
+  b.advance(30000);
+  const cached = await b.api.check('0.4.1', { manual: true });
+  assert.equal(cached.status, 'limited');
+  assert.equal(cached.cached, true);
   assert.deepEqual(b.calls, ['check-update']);
 });
 

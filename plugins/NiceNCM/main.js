@@ -100,7 +100,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     #check-update:hover:not(:disabled) { background:var(--active) }
     #check-update:disabled { opacity:.65; cursor:wait }
     #check-update:focus-visible, #release-link:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-    #update-status { display:block; margin-top:5px; overflow-wrap:anywhere }
+    #update-status, #update-checked { display:block; margin-top:5px; overflow-wrap:anywhere }
     #release-link { display:inline-block; margin-top:4px; color:var(--accent); font-size:12px }
     #release-link:hover { text-decoration:underline }
     #release-link:disabled { opacity:.65; cursor:wait }
@@ -166,6 +166,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
           <button type="button" id="check-update" aria-describedby="update-status">检查更新</button>
         </div>
         <small id="update-status" role="status">启动时与运行期间每小时检查，不会自动安装。</small>
+        <small id="update-checked" hidden></small>
         <details id="update-notes" hidden><summary>更新日志</summary><pre></pre></details>
         <small id="update-guide" hidden>请到 GitHub 发布页查看更新内容并下载安装器。</small>
         <button type="button" id="release-link" hidden>查看 GitHub 发布页 ↗</button>
@@ -241,6 +242,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   const updateCheck = window.NiceNCM?._updateCheck;
   const checkUpdate = shadow.getElementById('check-update');
   const updateStatus = shadow.getElementById('update-status');
+  const updateChecked = shadow.getElementById('update-checked');
   const releaseLink = shadow.getElementById('release-link');
   const releaseOpenError = shadow.getElementById('release-open-error');
   const releaseAddress = shadow.getElementById('release-address');
@@ -284,13 +286,20 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     updateGuide.hidden = result.status !== 'update' || !!result.notes;
     switch (result.status) {
       case 'update': updateStatus.textContent = '发现新版本 ' + displayVersion(result.tag) + '。'; break;
-      case 'current': updateStatus.textContent = '已是最新正式版。'; break;
+      case 'current': updateStatus.textContent = result.cached ? '上次检查时未发现新版本。' : '已是最新正式版。'; break;
       case 'ahead': updateStatus.textContent = '当前版本比最新正式版更新。'; break;
       case 'not-found': updateStatus.textContent = '没有找到公开的正式版。'; break;
       case 'limited': updateStatus.textContent = 'GitHub 暂时限制访问，请稍后再试。'; break;
       case 'busy': updateStatus.textContent = '另一个检查正在进行，请稍后再试。'; break;
       case 'unexpected': updateStatus.textContent = '暂时无法识别 GitHub 发布版本。'; break;
       default: updateStatus.textContent = '暂时无法检查更新，请稍后再试。';
+    }
+    updateChecked.hidden = !Number.isFinite(result.checkedAt);
+    if (!updateChecked.hidden) {
+      const when = new Date(result.checkedAt).toLocaleString('zh-CN', {
+        month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'
+      });
+      updateChecked.textContent = (result.cached ? '缓存 · 上次检查 ' : '检查时间 ') + when;
     }
     releaseUrl = result.releaseUrl;
     releaseLink.hidden = false;
@@ -322,10 +331,10 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   checkUpdate.onclick = async () => {
     if (!updateCheck || checkUpdate.disabled) return;
     checkUpdate.disabled = true;
-    releaseLink.hidden = updateNotes.hidden = updateGuide.hidden = releaseOpenError.hidden = releaseAddress.hidden = true;
+    releaseLink.hidden = updateNotes.hidden = updateChecked.hidden = updateGuide.hidden = releaseOpenError.hidden = releaseAddress.hidden = true;
     updateStatus.textContent = '正在检查…';
     try {
-      const result = await updateCheck.check(manifest.version);
+      const result = await updateCheck.check(manifest.version, { manual: true });
       rememberUpdate(result);
       if (!settingsPage.hidden && popup.isConnected && result.status === 'update') markSeen();
       renderUpdate(result);

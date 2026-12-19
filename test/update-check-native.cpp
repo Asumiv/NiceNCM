@@ -72,5 +72,47 @@ int main() {
             "v0.4.2%2Bpayload", "v0.04.2", "v0.4.2#frag", "v0.4.2 && calc.exe"}) {
         assert(releasePageUrl(tag).empty());
     }
-    std::cout << "Native update channel and browser URL fixtures passed\n";
+    const auto release = Result{"metadata", "api", {}, "fixture", kReleaseTtl};
+    const auto backedOff = Result{"limited", "page", {}, {}, 900};
+    const auto staleAt = start + Seconds(kReleaseTtl);
+    assert(reuseCached(release, false, start + Seconds(1), staleAt, {}));
+    assert(!reuseCached(release, true, start + Seconds(1), staleAt, {}));
+    assert(reuseCached(release, true, start + Seconds(59), staleAt, start + kManualCooldown));
+    assert(!reuseCached(release, true, start + Seconds(60), staleAt, start + kManualCooldown));
+    assert(reuseCached(backedOff, true, start + Seconds(1), start + Seconds(900), {}));
+    assert(!reuseCached(backedOff, true, start + Seconds(900), start + Seconds(900), {}));
+    assert(json(release, 100, true, 25).find(R"("cached":true,"ageSeconds":25)") != std::string::npos);
+
+    LatestCache warmed;
+    auto clock = start;
+    std::string latestTag = "v0.4.1";
+    int outbound = 0;
+    const auto transport = [&](Channel channel) {
+        assert(channel == Channel::api);
+        ++outbound;
+        Reply response;
+        response.status = 200;
+        response.body = "{\"tag_name\":\"" + latestTag + "\"}";
+        return response;
+    };
+    const auto check = [&](bool manual) {
+        return checkWithCache(warmed, manual, transport, [&] { return clock; });
+    };
+    assert(check(false).find("v0.4.1") != std::string::npos && outbound == 1);
+    latestTag = "v0.5.0";
+    clock += Seconds(30);
+    const auto scheduled = check(false);
+    assert(scheduled.find("v0.4.1") != std::string::npos && scheduled.find(R"("cached":true)") != std::string::npos);
+    assert(outbound == 1);
+    const auto refreshed = check(true);
+    assert(refreshed.find("v0.5.0") != std::string::npos && refreshed.find(R"("cached":false)") != std::string::npos);
+    assert(outbound == 2);
+    const auto throttled = check(true);
+    assert(throttled.find("v0.5.0") != std::string::npos && throttled.find(R"("cached":true)") != std::string::npos);
+    assert(outbound == 2);
+    clock += kManualCooldown;
+    const auto nextManual = check(true);
+    assert(nextManual.find(R"("cached":false)") != std::string::npos && outbound == 3);
+
+    std::cout << "Native update channel, manual refresh, and browser URL fixtures passed\n";
 }

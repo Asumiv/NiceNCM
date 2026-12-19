@@ -33,6 +33,7 @@ constexpr std::wstring_view kOrigin = L"https://github.com";
 constexpr size_t kMaxBody = 256 * 1024;
 constexpr int kMaxRetry = 7 * 24 * 60 * 60;
 constexpr int kReleaseTtl = 30 * 60;
+constexpr auto kManualCooldown = Seconds(60);
 
 struct HttpHandle {
     HINTERNET value;
@@ -57,9 +58,14 @@ struct Result {
 };
 
 std::mutex g_mutex;
-Result g_result{"unavailable", "", {}, {}, 60};
-Clock::time_point g_expiry{};
-Clock::time_point g_apiBlockedUntil{};
+struct LatestCache {
+    Result result{"unavailable", "", {}, {}, 60};
+    Clock::time_point expiry{};
+    Clock::time_point checkedAt{};
+    Clock::time_point nextManual{};
+    Clock::time_point apiBlocked{};
+};
+LatestCache g_latest;
 std::mutex g_atomMutex;
 std::string g_atomTag;
 std::string g_atomJson;
@@ -147,7 +153,7 @@ int retrySeconds(HINTERNET request, bool primary) {
 
 enum class Channel { api, page, atom };
 
-Reply fetch(Channel channel) {
+Reply fetch(Channel channel, bool revalidate = false) {
     const bool primary = channel == Channel::api;
     const bool atom = channel == Channel::atom;
     const auto deadline = Clock::now() + Seconds(atom ? 5 : 10);
@@ -171,10 +177,12 @@ Reply fetch(Channel channel) {
 
     // Do not follow redirects, send credentials, or let the OS add cookies.
     DWORD disable = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
-    const wchar_t* accept = primary ? L"Accept: application/vnd.github+json\r\n"
-        : atom ? L"Accept: application/atom+xml, application/xml\r\n" : WINHTTP_NO_ADDITIONAL_HEADERS;
+    std::wstring headers = primary ? L"Accept: application/vnd.github+json\r\n"
+        : atom ? L"Accept: application/atom+xml, application/xml\r\n" : L"";
+    if (revalidate) headers += L"Cache-Control: no-cache\r\n";
     if (!WinHttpSetOption(request.value, WINHTTP_OPTION_DISABLE_FEATURE, &disable, sizeof(disable)) ||
-        !WinHttpSendRequest(request.value, accept, accept ? DWORD(-1) : 0,
+        !WinHttpSendRequest(request.value, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
+                            static_cast<DWORD>(headers.size()),
                             WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
         !WinHttpReceiveResponse(request.value, nullptr)) return fail();
 
@@ -276,14 +284,38 @@ void appendJson(std::string& output, std::string_view value) {
     output.push_back('"');
 }
 
-std::string json(const Result& result, int ttl) {
+bool reuseCached(const Result& result, bool manual, Clock::time_point now,
+                 Clock::time_point expiry, Clock::time_point nextManual) {
+    if (now >= expiry) return false;
+    const std::string_view status(result.status);
+    const bool refreshable = status == "release" || status == "metadata" || status == "not-found";
+    // An explicit manual refresh may replace a successful result, but cannot
+    // bypass provider backoff or repeat more often than the manual interval.
+    return !manual || !refreshable || now < nextManual;
+}
+
+std::string json(const Result& result, int ttl, bool cached = false, int age = 0) {
     std::string output = std::string("{\"status\":\"") + result.status + "\",\"source\":\"" +
-        result.source + "\",\"ttlSeconds\":" + std::to_string(ttl) + ",\"tag\":";
+        result.source + "\",\"ttlSeconds\":" + std::to_string(ttl) + ",\"cached\":" +
+        (cached ? "true" : "false") + ",\"ageSeconds\":" + std::to_string(age) + ",\"tag\":";
     appendJson(output, result.tag);
     output += ",\"data\":";
     appendJson(output, result.data);
     output += '}';
     return output;
+}
+
+template <class Transport, class ClockNow>
+std::string checkWithCache(LatestCache& cache, bool manual, Transport transport, ClockNow clockNow) {
+    const auto now = clockNow();
+    if (reuseCached(cache.result, manual, now, cache.expiry, cache.nextManual))
+        return json(cache.result, static_cast<int>(std::chrono::ceil<Seconds>(cache.expiry - now).count()),
+                    true, static_cast<int>(std::chrono::duration_cast<Seconds>(now - cache.checkedAt).count()));
+    cache.result = lookup(transport, now, cache.apiBlocked);
+    cache.checkedAt = clockNow();
+    cache.expiry = cache.checkedAt + Seconds(cache.result.ttl);
+    if (manual) cache.nextManual = cache.checkedAt + kManualCooldown;
+    return json(cache.result, cache.result.ttl);
 }
 
 }  // namespace
@@ -305,16 +337,12 @@ const char* openRelease(std::string_view tag) {
     return success ? R"({"ok":true})" : R"({"ok":false,"error":"browser unavailable"})";
 }
 
-std::string latestReleaseJson() {
+std::string latestReleaseJson(bool manual) {
     // One outbound check at a time, shared by all UI contexts.
     const std::unique_lock lock(g_mutex, std::try_to_lock);
     if (!lock.owns_lock()) return json({"busy", "", {}, {}, 0}, 0);
-    const auto now = Clock::now();
-    if (now < g_expiry)
-        return json(g_result, static_cast<int>(std::chrono::ceil<Seconds>(g_expiry - now).count()));
-    g_result = lookup(fetch, now, g_apiBlockedUntil);
-    g_expiry = Clock::now() + Seconds(g_result.ttl);
-    return json(g_result, g_result.ttl);
+    return checkWithCache(g_latest, manual, [manual](Channel channel) { return fetch(channel, manual); },
+                          [] { return Clock::now(); });
 }
 
 std::string releaseNotesJson() {
@@ -322,10 +350,11 @@ std::string releaseNotesJson() {
     Clock::time_point expires;
     {
         const std::unique_lock lock(g_mutex, std::try_to_lock);
-        if (!lock.owns_lock() || std::string_view(g_result.source) != "page" || Clock::now() >= g_expiry) return "{}";
-        if (std::string_view(g_result.status) == "release") tag = g_result.tag;
-        else if (std::string_view(g_result.status) != "metadata") return "{}";
-        expires = g_expiry;
+        if (!lock.owns_lock() || std::string_view(g_latest.result.source) != "page" ||
+            Clock::now() >= g_latest.expiry) return "{}";
+        if (std::string_view(g_latest.result.status) == "release") tag = g_latest.result.tag;
+        else if (std::string_view(g_latest.result.status) != "metadata") return "{}";
+        expires = g_latest.expiry;
     }
     const std::unique_lock lock(g_atomMutex, std::try_to_lock);
     if (!lock.owns_lock()) return "{}";

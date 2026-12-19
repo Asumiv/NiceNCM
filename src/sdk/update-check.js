@@ -1,14 +1,14 @@
 // Release metadata and scheduling shared by both NiceNCM interfaces.
 (function (root) {
   'use strict';
-  const storageKey = 'NiceNCM.updateCheck.v2';
+  const storageKey = 'NiceNCM.updateCheck.v3';
   const releases = 'https://github.com/Asumiv/NiceNCM/releases';
   const bridge = 'http://127.0.0.1:9863/nicencm/';
   const maxTtl = 7 * 24 * 60 * 60;
   const interval = 60 * 60 * 1000;
   const accepted = ['not-found', 'limited', 'unavailable', 'unexpected', 'busy'];
   const atomNs = 'http://www.w3.org/2005/Atom';
-  let saved, pending, atomNote, firstTimer, timer, scanning = false;
+  let saved, pending, pendingManual = false, atomNote, firstTimer, timer, scanning = false;
   const listeners = new Set();
 
   function version(value) {
@@ -113,12 +113,28 @@
     } finally { root.clearTimeout(deadline); }
   }
 
-  function getLatest() {
-    if (pending) return pending;
-    const cached = readCache();
-    if (cached) return Promise.resolve(cached);
-    pending = request('check-update', 25000).then(normalize,
-      () => ({ status: 'unavailable', ttlSeconds: 60 })).then(remember).finally(() => { pending = null; });
+  function envelope(raw) {
+    const result = normalize(raw);
+    const age = Number.isInteger(raw?.ageSeconds) ? Math.max(0, Math.min(raw.ageSeconds, maxTtl)) : 0;
+    if (raw && result.status !== 'busy') result.checkedAt = Date.now() - age * 1000;
+    return { result: remember(result), cached: raw?.cached === true };
+  }
+
+  const refreshable = result => result && ['release', 'not-found'].includes(result.status);
+
+  function getLatest(manual) {
+    if (pending) {
+      // When a manual click joins a scheduled check that itself served a
+      // native cache hit, upgrade to one shared manual request after it ends.
+      return manual && !pendingManual ? pending.then(outcome =>
+        outcome.cached && refreshable(outcome.result) ? getLatest(true) : outcome) : pending;
+    }
+    const prior = readCache();
+    if (prior && (!manual || !refreshable(prior))) return Promise.resolve({ result: prior, cached: true });
+    pendingManual = manual;
+    pending = request(manual ? 'check-update/manual' : 'check-update', 25000).then(envelope,
+      () => ({ result: remember({ status: 'unavailable', ttlSeconds: 60 }), cached: false }))
+      .finally(() => { pending = null; pendingManual = false; });
     return pending;
   }
 
@@ -170,11 +186,12 @@
     return promise;
   }
 
-  async function check(currentTag) {
+  async function check(currentTag, { manual = false } = {}) {
     const current = version(currentTag);
     if (!current) return { status: 'unexpected', releaseUrl: releases };
-    const result = await getLatest();
-    if (result.status !== 'release') return { status: result.status, releaseUrl: releases };
+    const { result, cached } = await getLatest(manual);
+    const details = { cached, checkedAt: Number.isFinite(result.checkedAt) ? result.checkedAt : null };
+    if (result.status !== 'release') return { ...details, status: result.status, releaseUrl: releases };
     const latest = version(result.tag);
     let compare = 0;
     for (let i = 0; i < 3 && !compare; i++) {
@@ -183,6 +200,7 @@
     }
     if (!compare && current.prerelease) compare = 1;
     return {
+      ...details,
       status: compare > 0 ? 'update' : compare < 0 ? 'ahead' : 'current',
       tag: result.tag,
       notes: compare > 0 ? await fetchNotes(result) : '',
