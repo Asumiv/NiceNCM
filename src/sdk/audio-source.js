@@ -44,6 +44,39 @@
   function current(check) {
     if (check && !check()) { var cause = new Error("playback was superseded"); cause.code = "CANCELLED"; throw cause; }
   }
+  function playable(audio) {
+    return !!audio && (audio.code == null || Number(audio.code) === 200) &&
+      typeof audio.url === "string" && /^https?:\/\//.test(audio.url);
+  }
+  async function requestAudio(songId, level, check) {
+    async function request(quality) {
+      current(check);
+      stats.urlRequests++;
+      try { return await namespace.sdk.songs.getUrl(songId, quality); }
+      finally { current(check); }
+    }
+    if (level !== "hires") return request(level);
+    let first;
+    try { first = await request("hires"); }
+    catch (cause) {
+      if (![403, 404].includes(Number(cause.code)) && cause.code !== "PLAY_UNAVAILABLE") throw cause;
+    }
+    // The service may already have returned lossless for the Hi-Res request.
+    const available = playable(first);
+    if (available && !trial(first) && ["hires", "lossless"].includes(first.level)) return first;
+    try {
+      const fallback = await request("lossless");
+      if (playable(fallback)) {
+        if (!available || trial(first)) return fallback;
+        if (!trial(fallback) && (fallback.level === "lossless" || fallback.level === "hires" ||
+            !(Number(first.br) > Number(fallback.br)))) return fallback;
+      }
+    } catch (cause) {
+      if (!available || cause.code === "CANCELLED" || Number(cause.code) === 301) throw cause;
+    }
+    // Keep a playable server downgrade if neither tier is available.
+    return available ? first : null;
+  }
   async function resolve(songId, level, check) {
     var accountKey = null, accountId = null;
     try {
@@ -59,8 +92,8 @@
     var audio;
     if (reuse) { audio = entry.audio; stats.urlReuses++; }
     else {
-      memory.delete(key); stats.urlRequests++;
-      audio = await namespace.sdk.songs.getUrl(songId, level);
+      memory.delete(key);
+      audio = await requestAudio(songId, level, check);
       current(check);
       // Authorization remains page-local and short lived. Native metadata from
       // an older page/account never authorizes playback on its own.

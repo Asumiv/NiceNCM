@@ -16,7 +16,7 @@
     let previousVolume = sdk.settings?.getPlayback().previousVolume || sdk.playback.getState().volume || .7;
     let persistence, library;
     const player = options.player || sdk.player.createSession({
-      previousVolume, onError: report, onMediaError: report,
+      defaultLevel: "hires", previousVolume, onError: report, onMediaError: report,
       canPlay: () => !closing && !leaveJob,
       resolveSong: id => library?.findSong(id, false) || sdk.songs.get(id),
       preparePlayback: () => persistence?.restoreVolume(),
@@ -31,7 +31,7 @@
       if (value !== nativeVolume && value > 0 && desiredVolume === null) previousVolume = value;
       nativeVolume = value;
     }));
-    function play(song, { queue, source, shuffle, level = "standard" } = {}) {
+    function play(song, { queue, source, shuffle, level } = {}) {
       if (closing || leaveJob) return Promise.reject(new Error("音乐会话正在关闭"));
       if (shuffle !== undefined) player.setShuffle(shuffle);
       const settings = { level };

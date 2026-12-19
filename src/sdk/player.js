@@ -161,7 +161,7 @@
       try {
         if (options.preparePlayback) await options.preparePlayback();
         if (disposed || current !== version) throw new Error("Playback was cancelled");
-        await playback.play(song.localPath ? song : song.id, { level: settings.level || "standard", startPosition: resumeAt });
+        await playback.play(song.localPath ? song : song.id, { level: settings.level || options.defaultLevel || "standard", startPosition: resumeAt });
       }
       finally { if (!disposed && current === version) { loading = false; nativeState = playback.getState(); publish(); } }
       return snapshot();

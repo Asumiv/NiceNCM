@@ -979,3 +979,67 @@ test('音乐网盘未登录时不请求，登录后翻页失败保留列表并�
   assert.equal(library.getState().cloud.items.length,0);
   await session.dispose();
 });
+
+test('Spotify 点歌、切歌与续播优先 Hi-Res，缺失时取无损并复用实际音源', async () => {
+  const fallback = createApi(), requests = [];
+  const env = await boot({ async api(path, params) {
+    const response = await fallback(path, params);
+    if (path !== '/api/song/enhance/player/url/v1') return response;
+    const audio = response.data[0], id = Number(audio.id);
+    requests.push([id, params.level]);
+    if (id === 102 && params.level === 'hires') return {code:200,data:[{code:404,url:null}]};
+    audio.level = id === 103 ? 'lossless' : params.level;
+    audio.url = 'https://cdn.example.test/' + audio.level + '/' + id;
+    return response;
+  }});
+  const session = env.window.NiceNCM.sdk.music.createSession({persist:false});
+  try {
+    await session.view.initialized;
+    const {play,player} = session.view;
+    const queue = [101,102,103].map(id => songCopy(id));
+    const loaded = () => env.audio.loaded.get(player.getState().playback.playId);
+    await play(queue[0],{queue});
+    assert.equal(loaded().level,'hires');
+    await player.next();
+    assert.equal(loaded().level,'lossless');
+    assert.match(loaded().musicurl,/lossless\/102$/);
+    await player.next();
+    assert.equal(loaded().level,'lossless');
+    await player.previous();
+    assert.equal(loaded().level,'lossless');
+    assert.deepEqual(requests,[[101,'hires'],[102,'hires'],[102,'lossless'],[103,'hires']]);
+    await play(queue[0],{level:'exhigh'});
+    assert.equal(loaded().level,'exhigh');
+    await player.stop();
+    env.window.NiceNCM.sdk.audioCache.clearMemory();
+    env.window.NiceNCM.sdk.player.getActiveSession().restoreState({version:1, queue, songId:'102',position:37});
+    await player.resume();
+    assert.deepEqual(requests.slice(-2),[[102,'hires'],[102,'lossless']]);
+    assert.equal(env.audio.seeks.at(-1)[2],37);
+  } finally { await session.dispose(); }
+});
+
+test('Spotify 对服务端降级重试无损，保留实际音质，登录失效不重试', async () => {
+  const fallback = createApi(), levels = [];
+  const env = await boot({ async api(path, params) {
+    if (path !== '/api/song/enhance/player/url/v1') return fallback(path, params);
+    levels.push(params.level);
+    const id = Number(JSON.parse(params.ids)[0]);
+    if (id === 103) return {code:301};
+    if (id === 102 && params.level === 'lossless') return {code:200, data:[]};
+    const response = await fallback(path, params);
+    if (params.level === 'lossless') response.data[0].level='lossless';
+    return response;
+  }});
+  const session = env.window.NiceNCM.sdk.music.createSession({persist:false});
+  try {
+    await session.view.initialized;
+    const {play,player} = session.view;
+    await play(songCopy(101));
+    assert.equal(env.audio.loaded.get(player.getState().playback.playId).level,'lossless');
+    await play(songCopy(102));
+    assert.equal(env.audio.loaded.get(player.getState().playback.playId).level,'standard');
+    await assert.rejects(play(songCopy(103)),err=>err.code===301);
+    assert.deepEqual(levels,['hires','lossless','hires','lossless','hires']);
+  } finally { await session.dispose(); }
+});
