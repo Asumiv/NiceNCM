@@ -87,6 +87,11 @@ bool prepareRuntime() {
         return false;
     }
     g_runtime = L"window.__NiceNCMToken=\"" + nicencm::now_playing::token() + L"\";\n";
+    // All pages injected by this client share a non-secret launch identifier.
+    FILETIME launch{};
+    GetSystemTimeAsFileTime(&launch);
+    g_runtime += L"window.__NiceNCMLaunch=\"" + std::to_wstring(launch.dwHighDateTime) +
+                 L"-" + std::to_wstring(launch.dwLowDateTime) + L"\";\n";
     g_runtime += runtime;
     return true;
 }

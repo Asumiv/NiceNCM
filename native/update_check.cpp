@@ -103,8 +103,8 @@ std::string releaseTag(std::wstring_view location) {
     return ascii;
 }
 
-std::wstring releasePageUrl(std::string_view tag) {
-    if (tag.empty()) return std::wstring(kOrigin) + std::wstring(kReleases);
+std::wstring releasePageUrl(std::string_view tag, bool installer = false) {
+    if (tag.empty()) return installer ? std::wstring{} : std::wstring(kOrigin) + std::wstring(kReleases);
     if (tag.size() > 128) return {};
     std::wstring path(kTagPath);
     for (const unsigned char c : tag) {
@@ -115,7 +115,10 @@ std::wstring releasePageUrl(std::string_view tag) {
     if (releaseTag(path) != tag) return {};
     if (const auto plus = path.find(L'+'); plus != std::wstring::npos)
         path.replace(plus, 1, L"%2B");
-    return std::wstring(kOrigin) + path;
+    if (!installer) return std::wstring(kOrigin) + path;
+    const auto encoded = path.substr(kTagPath.size());
+    return std::wstring(kOrigin) + std::wstring(kReleases) + L"/download/" + encoded +
+           L"/NiceNCM-" + encoded + L"-Installer.exe";
 }
 
 ULONGLONG fileTimeTicks(FILETIME value) {
@@ -320,10 +323,9 @@ std::string checkWithCache(LatestCache& cache, bool manual, Transport transport,
 
 }  // namespace
 
-const char* openRelease(std::string_view tag) {
-    const auto url = releasePageUrl(tag);
+const char* openRelease(std::string_view tag, bool installer) {
+    const auto url = releasePageUrl(tag, installer);
     if (url.empty()) return R"({"ok":false,"error":"invalid release tag"})";
-
     const auto apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     if (FAILED(apartment)) return R"({"ok":false,"error":"browser unavailable"})";
     SHELLEXECUTEINFOW open{};

@@ -1,0 +1,251 @@
+// Independent in-client dialog; shares the waveform menu's live controls in both modes.
+(function (app) {
+  'use strict';
+  app._createControlCenter = function ({shadow, manifest, ui, wave, close, readUpdates, switchMode}) {
+    const panel = shadow.querySelector('section');
+    const dialog = document.createElement('dialog');
+    dialog.id = 'control-center';
+    dialog.setAttribute('aria-label','NiceNCM 控制中心');
+    const spotify = ui?.mode === 'spotify';
+    const pages = [
+      ['themes','主题界面','M3 4h18v14H3zM3 9h18M9 9v9M9 21h6'],
+      ['plugins','插件管理','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7'],
+      ['options','偏好设置','M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z'],
+      ['updates','版本更新','M20 10a8 8 0 1 0-1 6M20 4v6h-6M12 16V8m-3 3 3-3 3 3']
+    ];
+    const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
+    function preview(isSpotify) {
+      const title = isSpotify ? 'Spotify' : '网易云原版';
+      const mode = isSpotify ? 'spotify' : 'original';
+      const current = isSpotify === spotify;
+      return '<button type="button" class="cc-theme cc-'+mode+'" data-theme-mode="'+mode+
+        '" aria-pressed="'+current+'" aria-disabled="'+(current || !ui)+'">'+
+        '<span class="cc-art" aria-hidden="true"><span class="cc-mock"><i></i><span class="cc-mock-content"><b></b><em></em><em></em><em></em></span></span></span>'+
+        '<span class="cc-name">'+title+(current?'<span class="status" aria-hidden="true">使用中</span>':'')+'</span></button>';
+    }
+    dialog.innerHTML = `<style>
+      #control-center { box-sizing:border-box; padding:0; margin:auto; width:min(802px,calc(100vw - 28px)); height:min(502px,calc(100vh - 32px)); max-width:none; max-height:none; border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 20px 85px #0005; color:#202329; background:#fff; font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif; --track:#f4f5f7; --active:white; --line:#e6e8ed; --accent:#d62649; --dim:#656b77; --off:#b7bdc9; --tint:#ffe9ef; -webkit-app-region:no-drag }
+      #control-center.dark { color-scheme:dark; background:#1c1d20; color:#f6f6f8; --dim:#adb0ba; --track:#151619; --line:#ffffff16; --active:#34353a; --accent:#ff8297; --off:#53545e; --tint:#ff63831c }
+      #control-center[open] { display:grid; grid-template-columns:184px minmax(0,1fr); grid-template-rows:minmax(0,1fr) }
+      #control-center::backdrop { background:#0009; backdrop-filter:blur(8px) }
+      #control-center * { box-sizing:border-box }
+      #control-center button { font:inherit; box-sizing:border-box }
+      #control-center button:disabled { opacity:.55; cursor:default }
+      #control-center button:focus-visible { outline:none; background-color:var(--tint) }
+      #control-center nav { background:var(--track); display:flex; flex-direction:column; padding:25px 12px 17px; gap:5px; overflow:auto; border-right:1px solid var(--line) }
+      .cc-brand { display:flex; align-items:center; gap:10px; margin:0 8px 26px }
+      #control-center nav button { gap:12px; padding:11px 14px; border-radius:10px; color:var(--dim); white-space:nowrap }
+      #control-center nav button:hover { background:#8882 }
+      #control-center nav button[aria-current] { color:var(--accent); background:var(--tint); font-weight:600 }
+      #control-center nav small { margin:auto 12px 0; padding-top:20px; line-height:1.8 }
+      #control-center .cc-dot { margin-left:auto; width:7px; height:7px; background:#ff476a; border-radius:50% }
+      .cc-content { min-width:0; display:flex; flex-direction:column; padding:24px 28px 0 }
+      .cc-content header { flex:none; padding-bottom:18px; margin:0; border:0 }
+      .cc-content h2 { margin:0; font-size:22px; font-weight:700 }
+      #cc-close { margin-left:auto; background:var(--track); width:30px; height:30px }
+      .cc-body { overflow:auto; padding:0 2px 22px; scrollbar-width:thin; flex:1; min-height:0 }
+      .cc-body p { color:var(--dim); font-size:13px; margin:0 0 15px }
+      .cc-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-bottom:18px }
+      #control-center .cc-theme { display:block; width:100%; min-width:0; text-align:left; border-radius:12px; border:1px solid var(--line); overflow:hidden }
+      #control-center .cc-theme[aria-pressed=true] { border-color:var(--accent) }
+      #control-center .cc-theme[aria-disabled=true] { cursor:default }
+      #control-center .cc-theme:not([aria-disabled=true]):hover { background:var(--tint); border-color:var(--accent) }
+      #control-center .cc-theme:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+      #control-center .cc-theme[aria-busy=true] { cursor:wait }
+      .cc-art { display:grid; place-items:end center; height:118px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
+      .cc-spotify .cc-art { background:linear-gradient(130deg,#77e4ae,#127a67) }
+      .cc-mock { width:82%; height:84%; display:flex; overflow:hidden; background:#fff; border-radius:8px 8px 0 0; box-shadow:0 4px 18px #0003; gap:6%; padding:10px 8px 0 }
+      .cc-spotify .cc-mock { background:#121415 }
+      .cc-mock i { width:24%; background:repeating-linear-gradient(#a2a4af55 0 4px,transparent 4px 12px); border-radius:2px }
+      .cc-mock-content { flex:1 }
+      .cc-mock b { display:block; height:40%; background:linear-gradient(110deg,#fe667b,#ffbc89); border-radius:5px; margin-bottom:9px }
+      .cc-spotify .cc-mock b { background:linear-gradient(110deg,#426866,#1d3434) }
+      .cc-mock em { display:inline-block; width:30%; aspect-ratio:1; border-radius:4px; background:linear-gradient(45deg,#7c5ba2,#f1c5a9) }
+      .cc-mock em+em { margin-left:5%; background:linear-gradient(45deg,#225166,#91c6cc) }
+      .cc-mock em:last-child { background:linear-gradient(45deg,#b5525d,#ffce82) }
+      .cc-name { padding:11px 13px; display:flex; align-items:center; justify-content:space-between; font-weight:600; gap:5px; flex-wrap:wrap }
+      .cc-name .status { font-size:12px; color:var(--dim); font-weight:400 }
+      .cc-line { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; margin-bottom:12px }
+      .cc-box { background:var(--track); padding:16px; border-radius:12px; margin-bottom:12px; overflow-wrap:anywhere }
+      .cc-box p { margin:6px 0 0 }
+      .cc-box .cc-line { margin:0 }
+      .cc-box b { font-size:16px }
+      .cc-box small { margin-left:8px }
+      #control-center .cc-action,#control-center #check-update { color:var(--accent); background:var(--tint); padding:7px 12px; font-size:13px; font-weight:600 }
+      #cc-error { color:var(--accent) }
+      #control-center .update { border:0; padding:0; margin:0 }
+      #control-center .update .row { padding:20px; gap:12px; flex-wrap:wrap; background:var(--track); border-radius:12px; margin-bottom:16px }
+      #control-center .update b { display:block; font-size:23px; color:var(--accent) }
+      #control-center .update small { font-size:13px }
+      #control-center #update-notes pre { max-height:none }
+      #control-center #download-update { margin-top:15px; color:#fff; background:#d62649 }
+      @media(max-width:660px) {
+        #control-center[open] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }
+        #control-center nav { flex-direction:row; padding:9px; gap:3px; border:0 }
+        #control-center nav button { padding:8px 3px; font-size:12px; justify-content:center; flex:1; gap:2px }
+        .cc-brand,#control-center nav small,#control-center nav button svg { display:none }
+        .cc-content { padding:14px 14px 0 }
+        .cc-art { height:84px }
+        .cc-pair { gap:8px }
+        .cc-name { padding:8px; font-size:13px }
+      }
+    </style>
+    <nav aria-label="控制中心分类"><div class="cc-brand"><div class="logo">${wave}</div><strong>NiceNCM</strong></div>
+      ${pages.map(([id,title,path])=>'<button type="button" data-page="'+id+'" aria-controls="cc-page-'+id+'">'+icon(path)+title+(id==='updates'?'<i class="cc-dot" hidden></i>':'')+'</button>').join('')}
+      <small>控制中心<br><span id="cc-version"></span></small>
+    </nav>
+    <div class="cc-content">
+      <header><h2></h2><button id="cc-close" class="icon" aria-label="关闭控制中心">${icon('M6 6l12 12M6 18 18 6')}</button></header>
+      <div class="cc-body">
+        <div id="cc-page-themes" data-screen="themes">
+          <div class="cc-pair">${preview(false)}${preview(true)}</div>
+          <div class="cc-line"><small id="cc-client"></small></div>
+          <div id="cc-message"></div>
+        </div>
+        <div id="cc-page-plugins" data-screen="plugins" hidden>
+          <p id="cc-count"></p><div id="cc-list"></div>
+          <p>开关在下次启动或重新加载界面时生效。核心插件保持启用。</p>
+        </div>
+        <div id="cc-page-options" data-screen="options" hidden>
+          <div id="cc-options"></div>
+        </div>
+        <div id="cc-page-updates" data-screen="updates" hidden></div>
+        <p id="cc-error" role="alert"></p>
+      </div>
+    </div>`;
+    shadow.appendChild(dialog);
+    const $ = selector => dialog.querySelector(selector);
+    const slots = [
+      ['#music-error','#cc-message'],
+      ['#panel-options','#cc-options'], ['.update','[data-screen=updates]']
+    ].map(([selector,target]) => [panel.querySelector(selector),$(target),document.createComment(selector)]);
+    let page, releases = [];
+    const error = $('#cc-error');
+    const names = {loaded:'已加载', failed:'加载失败', loading:'加载中', pending:'等待加载', disabled:'已停用'};
+    function renderPlugins() {
+      if (page !== 'plugins' || !dialog.open) return;
+      const entries = app.getStatuses();
+      $('#cc-count').textContent = '已加载 ' + entries.filter(item => item.status === 'loaded').length + ' / ' + entries.length + ' 个插件';
+      const list = $('#cc-list');
+      list.textContent = '';
+      for (const {slug,manifest:info,status,error:cause} of entries) {
+        const core = slug === 'NiceNCM';
+        const enabled = app.pluginEnabled(slug);
+        const card = document.createElement('div');
+        card.className = 'cc-box';
+        card.innerHTML = '<div class="cc-line"><div><b></b><small></small></div><span></span></div><p></p>';
+        const line = card.firstElementChild;
+        line.querySelector('b').textContent = info.name || slug;
+        line.querySelector('small').textContent = 'v' + info.version;
+        line.querySelector('span').textContent = names[status] || status;
+        card.querySelector('p').textContent = info.description || slug;
+        if (cause) {
+          const message = document.createElement('p');
+          message.textContent = String(cause.message || cause);
+          card.appendChild(message);
+        }
+        if (core) {
+          const label = document.createElement('p');
+          label.textContent = '核心插件 · 始终启用';
+          card.appendChild(label);
+        } else {
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.setAttribute('role','switch');
+          toggle.setAttribute('aria-checked',String(enabled));
+          toggle.textContent = enabled === (status !== 'disabled') ? '随客户端启用' : enabled ? '下次启动启用' : '下次启动停用';
+          toggle.onclick = () => {
+            try {
+              app.setPluginEnabled(slug,!enabled);
+              error.textContent = '';
+              renderPlugins();
+            } catch (_) { error.textContent = '无法保存插件状态，请检查本机存储。'; }
+          };
+          card.appendChild(toggle);
+          if (status === 'failed' && enabled) {
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'cc-action';
+            retry.textContent = '重新加载';
+            retry.onclick = async () => {
+              retry.disabled = true;
+              try { await app.retry(slug); }
+              catch (cause) { error.textContent = cause.message; }
+              finally { renderPlugins(); }
+            };
+            card.appendChild(retry);
+          }
+        }
+        list.appendChild(card);
+      }
+    }
+    function navigate(id) {
+      page = id;
+      error.textContent = '';
+      $('h2').textContent = pages.find(item => item[0] === id)[1];
+      for (const button of dialog.querySelectorAll('[data-page]')) {
+        if (button.dataset.page === id) button.setAttribute('aria-current','page');
+        else button.removeAttribute('aria-current');
+      }
+      for (const view of dialog.querySelectorAll('[data-screen]')) view.hidden = view.dataset.screen !== id;
+      $('.cc-body').scrollTop = 0;
+      if (id === 'plugins') renderPlugins();
+      if (id === 'updates') readUpdates();
+    }
+    for (const button of dialog.querySelectorAll('[data-page]')) button.onclick = () => navigate(button.dataset.page);
+    const modes = dialog.querySelectorAll('[data-theme-mode]');
+    function setSwitching(busy) {
+      for (const button of modes) {
+        const current = button.getAttribute('aria-pressed') === 'true';
+        button.setAttribute('aria-disabled', String(busy || current || !ui));
+        if (busy && !current) button.setAttribute('aria-busy', 'true');
+        else button.removeAttribute('aria-busy');
+      }
+    }
+    for (const button of modes) {
+      button.onclick = () => {
+        if (button.getAttribute('aria-disabled') !== 'true') switchMode(button.dataset.themeMode);
+      };
+    }
+    $('#cc-close').onclick = close;
+    dialog.oncancel = event => { event.preventDefault(); close(); };
+    dialog.addEventListener('close', () => { if (panel.hidden && !dialog.open) close(); });
+    dialog.onclick = event => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
+    };
+    function setDark(dark) { dialog.classList.toggle('dark',dark); }
+    function notify(tag) { $('.cc-dot').hidden = !tag; }
+    function hide() {
+      if (!panel.hidden) return;
+      if (dialog.open) dialog.close();
+      for (const [node,,marker] of slots) marker.replaceWith(node);
+      panel.hidden = false;
+      for (const release of releases) release();
+      releases = [];
+    }
+    function open(dark, tag, initialPage = 'themes') {
+      if (dialog.open) { navigate(initialPage); return; }
+      setDark(dark);
+      notify(tag);
+      $('#cc-version').textContent = 'v' + manifest.version;
+      $('#cc-client').textContent = '网易云音乐 ' + (window.APP_CONF?.appver || '桌面版');
+      // Reuse the live controls, including any in-flight update check and its result.
+      for (const [node,target,marker] of slots) {
+        node.replaceWith(marker);
+        target.appendChild(node);
+      }
+      panel.hidden = true;
+      try {
+        dialog.showModal();
+        navigate(initialPage);
+        releases = ['plugin:loading', 'plugin:loaded', 'plugin:error', 'ready'].map(name => app.on(name, renderPlugins));
+      } catch (cause) {
+        hide();
+        throw cause;
+      }
+    }
+    return { open, hide, setDark, setSwitching, notify, visible:()=>dialog.open, updatesVisible:()=>dialog.open && page==='updates' };
+  };
+})(window.NiceNCM);

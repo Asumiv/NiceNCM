@@ -1135,10 +1135,10 @@ void handleClient(SOCKET socket) {
             respond(socket, 204, "text/plain; charset=utf-8", "");
         } else if (request.path == "/nicencm/status" && request.method == "GET") {
             respond(socket, 200, "application/json; charset=utf-8", statusJson());
-        } else if (request.target == "/nicencm/open-release" && request.method == "POST") {
+        } else if ((request.target == "/nicencm/open-release" || request.target == "/nicencm/download-installer") && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
-            else respond(socket, 200, type, update_check::openRelease(request.body));
+            else respond(socket, 200, type, update_check::openRelease(request.body, request.target == "/nicencm/download-installer"));
         } else if ((request.target == "/nicencm/check-update" ||
                     request.target == "/nicencm/check-update/manual" ||
                     request.target == "/nicencm/update-notes") && request.method == "GET") {

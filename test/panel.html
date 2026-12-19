@@ -17,7 +17,7 @@
   }
 
   // Each frame simulates a fresh client page, with storage isolated from the browser profile.
-  async function mount(data = new Map(), blocked = false, updateCheck, bridgeFetch, mode = 'original') {
+  async function mount(data = new Map(), blocked = false, updateCheck, bridgeFetch, mode = 'original', launch = 'first') {
     const frame = document.createElement('iframe');
     await new Promise(resolve => {
       frame.onload = resolve;
@@ -32,6 +32,7 @@
       theme.attachShadow({ mode: 'open' }).innerHTML = '<button id="plugin-entry" type="button">⌁</button>';
       doc.body.append(theme);
     }
+    win.__NiceNCMLaunch = launch;
     win.APP_CONF = { appver: '3.1.44.205670' };
     win.NiceNCM = { _updateCheck: updateCheck };
     Object.defineProperty(win, 'localStorage', { get() {
@@ -76,7 +77,7 @@
     const key = 'NiceNCM.panel.settings';
     const data = new Map([[key, JSON.stringify({ showVersion: false, closeOutside: false })]]);
     const a = await mount(data);
-    check(!a.find('#overview').hidden && a.find('#settings').hidden, '默认打开状态面板');
+    check(!a.find('#overview').hidden && a.find('#settings').hidden && !a.find('#spotify'), '默认打开状态面板，不显示重复切换按钮');
     check(!a.find('#client').hidden && a.find('#version').textContent === '3.1.44.205670', '旧设置不影响版本显示');
     a.outside();
     check(!a.panel.host.isConnected, '旧设置不影响点击外部收起');
@@ -146,6 +147,7 @@
         throw new Error('browser unavailable');
       }
     }, undefined, 'spotify');
+    check(!spotify.find('#spotify'), 'Spotify 快捷面板没有切换按钮');
     spotify.click('#open');
     spotify.click('#check-update');
     await new Promise(resolve => setTimeout(resolve, 0));
@@ -190,15 +192,33 @@
     await atomRequested;
     await new Promise(resolve => setTimeout(resolve, 0));
     check(fetched.join(',') === 'check-update,update-notes' &&
-      automatic.trigger.title.includes('发现新版本'), '启动时自动检查和角标提示');
-    automatic.click('#update-available');
+      !automatic.find('#settings').hidden && !automatic.find('#download-update').hidden, '启动时自动弹出更新设置并提供下载');
     const notes = automatic.find('#update-notes pre').textContent;
     check(!automatic.find('#update-notes').hidden && notes.includes('新增中文更新 🧪') &&
       notes.includes('修复播放') && !notes.includes('不能显示') && !notes.includes('恶意脚本'),
       '匹配版本的 Atom 更新日志应为安全纯文本且保留中文');
     check(!automatic.trigger.title.includes('发现新版本') &&
-      updateData.get('NiceNCM.seenUpdate') === 'v0.4.2', '查看更新后记住该版本');
+      JSON.parse(updateData.get('NiceNCM.seenUpdate')).tag === 'v0.4.2', '查看更新后记住该版本');
     automatic.frame.remove();
+
+    let notify;
+    const scheduler = { start(version, callback) { notify = callback; } };
+    const update = { status: 'update', tag: 'v0.4.2', releaseUrl };
+    const same = await mount(updateData, false, scheduler);
+    same.outside();
+    notify(update);
+    check(!same.panel.host.isConnected, '同一次启动切换页面后不重复弹窗');
+    same.frame.remove();
+    const restart = await mount(updateData, false, scheduler, undefined, 'spotify', 'second');
+    restart.outside();
+    notify(update);
+    check(restart.panel.host.isConnected && !restart.find('#settings').hidden, '重启后同一版本再次弹窗');
+    restart.outside();
+    notify(update);
+    check(!restart.panel.host.isConnected, '每小时检查同一版本不重复弹窗');
+    notify({ ...update, tag: 'v0.4.3' });
+    check(restart.panel.host.isConnected, '每小时检查发现更高版本时提醒');
+    restart.frame.remove();
 
     const light = await mount();
     const dark = await mount();

@@ -229,7 +229,7 @@ test('rate limits, missing releases and offline failures are distinct and cool d
 test('opening a release uses an authenticated loopback POST with only a validated tag', async () => {
   const payloads = [];
   const a = setup(async (path, config) => {
-    assert.equal(path, 'open-release');
+    assert.equal(path, payloads.length === 2 ? 'download-installer' : 'open-release');
     assert.equal(config.method, 'POST');
     assert.equal(config.credentials, 'omit');
     assert.equal(config.headers['X-NiceNCM-Token'], 'nicencm-local-test');
@@ -242,7 +242,13 @@ test('opening a release uses an authenticated loopback POST with only a validate
       releases + '/tag/v0.4.2?x=1', releases + '/tag/v0.4.2-rc.1']) {
     await assert.rejects(a.api.openRelease(url), /invalid NiceNCM release URL/);
   }
-  assert.deepEqual(payloads, ['', 'v0.4.2+win.1']);
+  await assert.rejects(a.api.openRelease(releases, true), /invalid NiceNCM release URL/);
+  assert.equal(a.api.installerUrl(releaseUrl('v0.5.1')), releases + '/download/v0.5.1/NiceNCM-v0.5.1-Installer.exe');
+  assert.equal(a.api.installerUrl(releaseUrl('v0.5.1+win')), releases + '/download/v0.5.1%2Bwin/NiceNCM-v0.5.1%2Bwin-Installer.exe');
+  assert.equal(a.api.installerUrl(releases), null);
+  assert.equal(a.api.installerUrl('https://test.invalid'), null);
+  await a.api.openRelease(releaseUrl('v0.5.1'), true);
+  assert.deepEqual(payloads, ['', 'v0.4.2+win.1', 'v0.5.1']);
   const denied = setup(async () => response({ ok: false }));
   await assert.rejects(denied.api.openRelease(releases), /default browser unavailable/);
 });
@@ -273,4 +279,21 @@ test('automatic launch and hourly scheduling share one timer, cache and pagehide
   a.advance(3600000);
   await hourly();
   assert.equal(a.calls.length, 2);
+});
+
+test('a new client launch refreshes unexpired metadata but respects rate limits', async () => {
+  const storage = new Map();
+  const client = (id, payload) => setup(async () => response(payload),
+    { storage, globals: { __NiceNCMLaunch: id } });
+  await client('first', meta('v0.5.0')).api.check('0.5.0');
+  const same = client('first', null);
+  assert.equal((await same.api.check('0.5.0')).cached, true);
+  assert.deepEqual(same.calls, []);
+  const restart = client('second', meta('v0.5.1'));
+  assert.equal((await restart.api.check('0.5.0')).status, 'update');
+  assert.deepEqual(restart.calls, ['check-update']);
+  await client('third', { status: 'limited', source: 'page', ttlSeconds: 900 }).api.check('0.5.0');
+  const limited = client('fourth', null);
+  assert.equal((await limited.api.check('0.5.0')).status, 'limited');
+  assert.deepEqual(limited.calls, []);
 });

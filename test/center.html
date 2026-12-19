@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><title>NiceNCM · 控制中心测试</title>
+<style>
+body { background:#121416; color:white; font:14px sans-serif }
+#nicencm-spotify, #bar { position:fixed; right:18px; top:12px }
+button { background:none; color:inherit; border:0 }
+</style>
+<body>
+<div id="bar"><i class="cmd-icon-setting"></i></div>
+<div id="nicencm-spotify"></div><output></output>
+<script src="../src/framework.js"></script>
+<script>
+  const result=document.querySelector('output');
+  function fail(message){result.textContent='FAIL '+message;}
+  window.onerror=fail;
+  window.onunhandledrejection=e=>fail(e.reason);
+  const store=new Map();
+  Object.defineProperty(window,'localStorage',{value:{
+    getItem:key=>store.get(key)??null, setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)
+  }});
+  const original=location.hash==='#original';
+  const app=window.NiceNCM=NiceNCMFramework.create({targetPage:location.protocol+'//'+location.host+location.pathname});
+  const framework=app;
+  const spotifySettings={appearance:{label:"主题",type:"select",default:"dark",options:{dark:"深色",light:"浅色"}}};
+  window.APP_CONF={appver:'3.1.44.205670'};
+  app._entry={active:!original};
+  app._native={ready:()=>false};
+  const toolbar=document.getElementById('nicencm-spotify').attachShadow({mode:'open'});
+  toolbar.innerHTML='<button style="color:white" id="plugin-entry"></button>';
+  if(original) document.getElementById('nicencm-spotify').hidden=true;
+  let back=0,checks=0,opened=false,attempts=0,notifyUpdate;
+  toolbar.querySelector('button').addEventListener('nicencm-return-original',()=>back++);
+  app._updateCheck={
+    start(version, notify){ notifyUpdate=notify; },
+    async check(){ checks++; return {status:'update',tag:'v1.2.3',notes:'示例版本 <安全文本>',releaseUrl:'https://example.test'}; },
+    async openRelease(url,download){opened=download;}
+  };
+  let run;
+  const plugin={onLoad:fn=>run=fn};
+</script>
+<script src="../src/sdk/theme-settings.js"></script>
+<script>
+  app.sdk={themeSettings:app._themeSettings,settings:{getNowPlaying:()=>({})},nowPlaying:{getState:()=>({})}};
+</script>
+<script src="../src/ui/frontend.js"></script>
+<script src="../src/ui/control-center.js"></script>
+<script src="../plugins/NiceNCM/main.js"></script>
+<script>
+  const originalUi = app.ui;
+  let attemptedMode, modeCalls = 0, resolveSwitch;
+  const pendingSwitch = new Promise(resolve => { resolveSwitch = resolve; });
+  app.ui = {
+    get mode() { return originalUi.mode; },
+    get lastError() { return originalUi.lastError; },
+    openSettings: originalUi.openSettings,
+    async setMode(next) {
+      modeCalls++;
+      attemptedMode = next;
+      await pendingSwitch;
+      return originalUi.setMode(next);
+    }
+  };
+  const check=(value,label)=>{ if(!value) throw new Error(label); };
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,10));
+  (async()=>{
+    app.register({manifest:{name:'NiceNCM',slug:'NiceNCM',version:'0.5.1',description:'音乐 SDK、界面切换与控制中心'},factory:p=>p.onLoad(run)});
+    if (!location.hash.startsWith('#preview')) app.register({manifest:{slug:'extra',name:'测试插件',version:'1.0'},factory:p=>p.onLoad(()=>{
+      if(!attempts++) throw new Error("模拟加载失败");
+    })});
+    await app.start();
+    const entry=original ? document.querySelector('#nicencm-entry').shadowRoot.querySelector('button') : toolbar.querySelector('button');
+    entry.click();
+    const panel=document.getElementById('nicencm-panel').shadowRoot;
+    const $=s=>panel.querySelector(s);
+    const click=s=>{ const b=$(s);check(b?.getClientRects().length && !b.disabled,s);b.click(); };
+    check(!$('#overview #spotify') && !$('[data-theme-mode]') &&
+      $('#overview .status').textContent==='已加载' && $('#overview #version').textContent.includes('3.1') &&
+      !$('#center-open').hidden, '快捷面板保留插件状态、版本与控制中心入口，没有重复切换按钮');
+    click('#center-open');
+    check($('#control-center').open && !$('[data-screen=themes]').hidden,'打开主题页');
+    const activeMode = original ? 'original' : 'spotify';
+    const targetMode = original ? 'spotify' : 'original';
+    const activeSelector = '[data-theme-mode='+activeMode+']';
+    const targetSelector = '[data-theme-mode='+targetMode+']';
+    check($(activeSelector).getAttribute('aria-pressed')==='true' &&
+      $(activeSelector).textContent.includes('使用中') && $(targetSelector).getAttribute('aria-pressed')==='false',
+      '当前界面标记正确');
+    check(!$('#cc-page-themes #spotify, #cc-page-themes [data-group]') &&
+      $('#cc-page-themes').querySelectorAll('button').length===2, '主题页仅用两张卡片切换');
+    $(targetSelector).focus();
+    check(panel.activeElement === $(targetSelector) && $(targetSelector).tagName === 'BUTTON',
+      '卡片可用键盘聚焦和激活');
+    click(activeSelector);
+    check(!back && !modeCalls && $('#control-center').open, '再次点击当前界面不切换');
+    if(location.hash.startsWith('#preview')){
+      const tab=location.hash.split('-')[1] || 'themes';
+      click('[data-page='+tab+']');
+      return;
+    }
+    for(const tab of ['themes','plugins','options','updates']){
+      click('[data-page='+tab+']');
+      check($('.cc-body').scrollWidth <= $('.cc-body').clientWidth+1,'横向溢出 '+tab);
+    }
+    window.dispatchEvent(new Event('hashchange'));
+    check($('#control-center').open,'客户端内部切页时独立控制中心保持打开');
+    if (original) {
+      const old = document.querySelector('.cmd-icon-setting');
+      old.replaceWith(old.cloneNode());
+      await settle();
+      check($('#control-center').open, '原版顶栏重绘后控制中心保持打开');
+    }
+    click('[data-page=plugins]');
+    check($('#cc-list').children.length===2 && $('#cc-list').textContent.includes("模拟加载失败"),"插件状态");
+    click('#cc-list .cc-action'); await settle();
+    check(app.getStatus("extra").status==="loaded" && !$('#cc-list .cc-action'),"重试");
+    click('#cc-list [role=switch]');
+    check(!app.pluginEnabled('extra') && app.pluginEnabled('NiceNCM'),'禁用非核心插件');
+    click('[data-page=options]');
+    click('[value=light]');click('#highlight');
+    check(!$('#control-center').classList.contains('dark') && entry.classList.contains('highlight'),'设置生效');
+    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === 1,
+      '偏好页仅保留面板主题和图标高亮');
+    originalUi.openSettings('library');
+    const nested=document.body.lastElementChild.shadowRoot;
+    check(nested.querySelector('dialog').open && !nested.getElementById('library').hidden,'进入音乐库设置');
+    nested.getElementById('done').click();
+    notifyUpdate({status:'current',cached:true,checkedAt:Date.now()-1000,releaseUrl:'https://example.test'});
+    click('[data-page=updates]');
+    check($('#update-status').textContent.includes('上次检查') && !$('#update-checked').hidden,
+      '版本页展示已知的自动检查状态和时间');
+    click('#check-update');await settle();
+    check(checks===1 && $('#update-notes pre').textContent.includes('<安全文本>'),'更新检查');
+    click('#download-update');await settle();check(opened,'下载入口');
+    click('#cc-close');
+    check(!panel.host.isConnected,'关闭');
+    window.dispatchEvent(new KeyboardEvent('keydown',{ctrlKey:true,shiftKey:true,code:'KeyP',cancelable:true}));
+    check($('#control-center').open,'快捷键打开');
+    $('#control-center').dispatchEvent(new Event('cancel',{cancelable:true}));
+    check(!panel.host.isConnected,'取消');
+    entry.click();click('#open');
+    check(!$('#settings').hidden && !$('#update-notes').hidden,'返回快捷面板');
+    click('#back');click('#center-open');
+    const update = {status:'update',tag:'v1.2.4',notes:'自动更新提示',releaseUrl:'https://example.test'};
+    notifyUpdate(update);
+    check(!$('[data-screen=themes]').hidden && !$('.cc-dot').hidden, '新增更新不抢占已打开的工作页');
+    click('[data-page=updates]');
+    check($('.cc-dot').hidden && $('#update-notes pre').textContent==='自动更新提示','更新中心沿用通知状态并清除未读标记');
+    click('#cc-close');
+    notifyUpdate(update);
+    check(!panel.host.isConnected,'同一次运行已读版本不重复弹出');
+    notifyUpdate({...update,tag:'v1.2.5'});
+    check($('#control-center').open && !$('[data-screen=updates]').hidden &&
+      $('#update-status').textContent.includes('v1.2.5'),'自动检查在控制中心打开版本更新页');
+    click('#cc-close');
+    entry.click();click('#center-open');click(targetSelector);
+    if (original) {
+      click(targetSelector);
+      check(modeCalls===1 && attemptedMode==='spotify' && $(targetSelector).getAttribute('aria-busy')==='true',
+        '切换到 Spotify 仍使用原流程，等待时不会重复触发');
+      resolveSwitch();
+      await settle();
+      check(!$('#music-error').hidden && !$(targetSelector).hasAttribute('aria-busy') &&
+        $(activeSelector).getAttribute('aria-pressed')==='true','切换失败后保留当前界面并允许重试');
+    } else {
+      await settle();
+      check(back===1 && !modeCalls && !panel.host.isConnected,'卡片返回原版仍使用 Spotify 的退出流程');
+    }
+    result.textContent='PASS';
+  })();
+</script>
+</body></html>

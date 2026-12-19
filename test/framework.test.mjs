@@ -175,3 +175,55 @@ test('提供生命周期事件并可取消订阅', async () => {
   unsubscribe();
   offRemoved();
 });
+
+test('控制中心停用扩展在下次启动生效，核心插件不会被禁用', async () => {
+  const saved = new Map([['NiceNCM.disabled.NiceNCM','1']]);
+  let loaded = 0;
+  async function launch() {
+    const page = loadFramework();
+    page.window.localStorage = { getItem:key=>saved.get(key), setItem:(key,v)=>saved.set(key,v), removeItem:key=>saved.delete(key) };
+    const app = page.window.NiceNCMFramework.create({window:page.window});
+    for (const slug of ['NiceNCM','extra']) app.register({manifest:manifest(slug),factory:p=>p.onLoad(()=>loaded++)});
+    await app.start();
+    return app;
+  }
+  const first=await launch();
+  assert.equal(loaded,2);
+  assert.throws(()=>first.setPluginEnabled('NiceNCM',false));
+  first.setPluginEnabled('extra',false);
+  assert.equal(first.getStatus('extra').status,'loaded');
+  const second=await launch();
+  assert.equal(loaded,3);
+  assert.equal(second.getStatus('extra').status,'disabled');
+  await assert.rejects(second.retry('extra'));
+  second.setPluginEnabled('extra',true);
+  await launch();
+  assert.equal(loaded,5);
+});
+
+test('启动队列中的插件不会被控制中心开关改变本次加载', async () => {
+  const page = loadFramework();
+  const saved = new Map([['NiceNCM.disabled.reenable', '1']]);
+  page.window.localStorage = {
+    getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value),
+    removeItem: key => saved.delete(key)
+  };
+  const app = page.window.NiceNCMFramework.create({ window: page.window });
+  let depart, ready;
+  const slow = new Promise(resolve => { depart = resolve; });
+  const entered = new Promise(resolve => { ready = resolve; });
+  app.register({ manifest: manifest('NiceNCM'), factory: p => p.onLoad(() => { ready(); return slow; }) });
+  for (const slug of ['disable', 'reenable'])
+    app.register({ manifest: manifest(slug), factory: p => p.onLoad(() => {}) });
+  const loading = app.start();
+  await entered;
+  app.setPluginEnabled('disable', false);
+  app.setPluginEnabled('reenable', true);
+  await assert.rejects(app.retry('reenable'), /已停用/);
+  depart();
+  await loading;
+  assert.equal(app.getStatus('disable').status, 'loaded');
+  assert.equal(app.pluginEnabled('disable'), false);
+  assert.equal(app.getStatus('reenable').status, 'disabled');
+  assert.equal(app.pluginEnabled('reenable'), true);
+});

@@ -61,10 +61,10 @@
     });
   }
 
-  function openSettings() {
-    if (mode() !== 'spotify') return;
+  function openSettings(group) {
     if (dialog) {
       if (!dialog.open) dialog.showModal();
+      if (group) Array.from(dialog.querySelectorAll('[role=tab]')).find(tab => tab.getAttribute('aria-controls') === group)?.click();
       return;
     }
     const host = document.createElement('div');
@@ -184,7 +184,7 @@
         tabs[next].focus();
       };
     });
-    activate(0);
+    activate(Math.max(0, tabs.findIndex(tab => tab.getAttribute('aria-controls') === group)));
     const paintFields = [];
     const alertNode = shadow.querySelector('[role=alert]');
     function paint(values) {

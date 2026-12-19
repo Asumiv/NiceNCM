@@ -1,6 +1,7 @@
 // Release metadata and scheduling shared by both NiceNCM interfaces.
 (function (root) {
   'use strict';
+  const launch = root.__NiceNCMLaunch;
   const storageKey = 'NiceNCM.updateCheck.v3';
   const releases = 'https://github.com/Asumiv/NiceNCM/releases';
   const bridge = 'http://127.0.0.1:9863/nicencm/';
@@ -68,8 +69,10 @@
       const found = JSON.parse(root.localStorage.getItem(storageKey));
       if (valid(found)) {
         const value = found.result;
+        // A fresh client must contact the bridge again, except during rate limiting.
+        if (found.launch !== launch && value?.status !== 'limited') return null;
         if (value?.status === 'release' && stable(value.tag) && ['page', 'api'].includes(value.source))
-          saved = { expires: found.expires, result: { ...value, notes: plain(value.notes) } };
+          saved = { launch, expires: found.expires, result: { ...value, notes: plain(value.notes) } };
         else if (value && accepted.includes(value.status)) saved = found;
         else return null;
         return saved.result;
@@ -80,7 +83,7 @@
 
   function remember(result) {
     if (result.ttlSeconds <= 0) return result;
-    saved = { expires: Date.now() + result.ttlSeconds * 1000, result };
+    saved = { launch, expires: Date.now() + result.ttlSeconds * 1000, result };
     writeCache();
     return result;
   }
@@ -246,12 +249,19 @@
     };
   }
 
-  async function openRelease(url) {
+  function installerUrl(url) {
+    const tag = tagFromLink(url);
+    if (!tag) return null;
+    const encoded = encodeURIComponent(tag);
+    return releases + '/download/' + encoded + '/NiceNCM-' + encoded + '-Installer.exe';
+  }
+
+  async function openRelease(url, installer = false) {
     const tag = url === releases ? '' : tagFromLink(url);
-    if (tag === null) throw new Error('invalid NiceNCM release URL');
-    const result = await request('open-release', 8000, tag);
+    if (tag === null || (installer && !tag)) throw new Error('invalid NiceNCM release URL');
+    const result = await request(installer ? 'download-installer' : 'open-release', 8000, tag);
     if (!result || result.ok !== true) throw new Error('default browser unavailable');
   }
 
-  root.NiceNCM._updateCheck = Object.freeze({ check, openRelease, releases, start });
+  root.NiceNCM._updateCheck = Object.freeze({ check, installerUrl, openRelease, releases, start });
 })(window);

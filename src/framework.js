@@ -137,6 +137,22 @@
       }
     }
 
+    // A running plugin can have arbitrary listeners. Apply disablement on the next
+    // page load instead of pretending to unload a live instance.
+    pluginEnabled(slug) {
+      if (slug === 'NiceNCM') return true;
+      try { return this.window.localStorage.getItem('NiceNCM.disabled.' + slug) !== '1'; }
+      catch (_) { return true; }
+    }
+
+    setPluginEnabled(slug, enabled) {
+      if (!this._entryBySlug.has(slug) || slug === 'NiceNCM' || typeof enabled !== 'boolean')
+        throw new Error('无法更改该插件的启动状态');
+      const key = 'NiceNCM.disabled.' + slug;
+      if (enabled) this.window.localStorage.removeItem(key);
+      else this.window.localStorage.setItem(key, '1');
+    }
+
     getStatuses() {
       return this._entries.map(function (entry) {
         return {
@@ -174,6 +190,12 @@
     async _start() {
       if (!this.isTargetPage()) return this.getStatuses();
 
+      // Snapshot launch preferences before running any plugin. A change in the
+      // control center only affects the next page, even if another plugin is
+      // still loading or waiting in this startup's queue.
+      for (const entry of this._entries) {
+        if (!this.pluginEnabled(entry.slug)) entry.status = 'disabled';
+      }
       this._emit('before-ready', { version: this.version });
       await waitForDomReady(this.document);
       for (var i = 0; i < this._entries.length; i += 1) {
@@ -234,6 +256,7 @@
     async retry(slug) {
       var entry = this._entryBySlug.get(slug);
       if (!entry) throw new Error('未找到插件: ' + slug);
+      if (entry.status === 'disabled' || !this.pluginEnabled(slug)) throw new Error('插件已停用');
       if (entry.status === 'loading') {
         throw new Error('插件正在加载中: ' + slug);
       }

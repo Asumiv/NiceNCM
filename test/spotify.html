@@ -10,13 +10,14 @@
   window.onunhandledrejection = event => fail(event.reason);
   let theme, loadPanel;
   const plugin = { onLoad(callback) { loadPanel = callback; } };
-  window.NiceNCM = { themes: { register(value) { theme = value; } } };
+  window.NiceNCM = { themes: { register(value) { theme = value; } }, on: () => () => {} };
 </script>
 <script src="../src/sdk/presentation.js"></script>
 <script src="../src/sdk/persistence.js"></script>
 <script src="../src/sdk/listening.js"></script>
 <script src="../src/sdk/cloud.js"></script>
 <script src="../src/sdk/library.js"></script>
+<script src="../src/ui/control-center.js"></script>
 <script src="../plugins/NiceNCM/main.js"></script>
 <script src="../themes/Spotify/comments.js"></script>
 <script src="../themes/Spotify/theme.js"></script>
@@ -652,11 +653,16 @@
     await loadPanel({ manifest: { version: "test" }, ui: NiceNCM.ui });
     await click("#plugin-entry");
     const panel = document.getElementById("nicencm-panel").shadowRoot;
-    check(!attempts && panel.getElementById("spotify").textContent.includes("切换到原版界面"), "声波入口打开插件面板");
+    check(!attempts && !panel.getElementById("spotify") && !panel.getElementById("center-open").hidden, "声波入口保留控制中心且不重复提供切换按钮");
     panel.getElementById("open").click();
     check(!panel.getElementById("settings").hidden, "打开插件设置");
     panel.getElementById("back").click();
-    panel.getElementById("spotify").click();
+    panel.getElementById("center-open").click();
+    check(panel.getElementById("control-center").open && panel.querySelector('[data-theme-mode="spotify"]').getAttribute('aria-pressed') === 'true',
+      "Spotify 卡片显示正在使用");
+    panel.querySelector('[data-theme-mode="spotify"]').click();
+    check(attempts === 0, "点击当前卡片不触发返回");
+    panel.querySelector('[data-theme-mode="original"]').click();
     check(!document.getElementById("nicencm-panel"), "切换时关闭面板");
     check($("#plugin-entry").disabled && $("#shell-status").textContent.includes("正在返回"), "切换中反馈");
     shortcut();

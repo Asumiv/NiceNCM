@@ -68,9 +68,15 @@ int main() {
     assert(releaseTag(L"/Asumiv/NiceNCM/releases/tag/v0.4.2%2Bfoo.1") == "v0.4.2+foo.1");
     assert(releasePageUrl("") == L"https://github.com/Asumiv/NiceNCM/releases");
     assert(releasePageUrl("v0.4.2+win.1") == L"https://github.com/Asumiv/NiceNCM/releases/tag/v0.4.2%2Bwin.1");
+    assert(releasePageUrl("v0.5.1", true) ==
+           L"https://github.com/Asumiv/NiceNCM/releases/download/v0.5.1/NiceNCM-v0.5.1-Installer.exe");
+    assert(releasePageUrl("v0.4.2+win.1", true) ==
+           L"https://github.com/Asumiv/NiceNCM/releases/download/v0.4.2%2Bwin.1/NiceNCM-v0.4.2%2Bwin.1-Installer.exe");
+    assert(releasePageUrl("", true).empty());
     for (const auto* tag : {"https://evil.test", "file:///C:/Windows", "../v0.4.2", "v0.4.2?x=1",
             "v0.4.2%2Bpayload", "v0.04.2", "v0.4.2#frag", "v0.4.2 && calc.exe"}) {
         assert(releasePageUrl(tag).empty());
+        assert(releasePageUrl(tag, true).empty());
     }
     const auto release = Result{"metadata", "api", {}, "fixture", kReleaseTtl};
     const auto backedOff = Result{"limited", "page", {}, {}, 900};
