@@ -858,7 +858,6 @@
     arrow: '<path d="m9 5 7 7-7 7"/>',
     back: '<path d="m10 5-7 7 7 7M3 12h18"/>',
     refresh: '<path d="M20 7a9 9 0 1 0 1 8M20 3v5h-6"/>',
-    settings: '<path d="M12 3l1.7 1.7a7.6 7.6 0 0 1 1.9.8l2.2-.6 1.5 1.5-.6 2.2a7.6 7.6 0 0 1 .8 1.9L21 12l-1.5 1.5a7.6 7.6 0 0 1-.8 1.9l.6 2.2-1.5 1.5-2.2-.6a7.6 7.6 0 0 1-1.9.8L12 21l-1.7-1.7a7.6 7.6 0 0 1-1.9-.8l-2.2.6-1.5-1.5.6-2.2a7.6 7.6 0 0 1-.8-1.9L3 12l1.5-1.5a7.6 7.6 0 0 1 .8-1.9l-.6-2.2 1.5-1.5 2.2.6a7.6 7.6 0 0 1 1.9-.8Z"/><circle cx="12" cy="12" r="3"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>'
   };
@@ -893,7 +892,7 @@
     shadow.host.style.cssText = "position:fixed;inset:0;z-index:2147483646;";
     shadow.innerHTML = '<style>' + namespace._musicStyles + '</style>' + `
       <div class="app">
-        <header class="window-bar" data-window-drag><span id="shell-status" role="status" aria-live="polite"></span><div class="window-actions"><button class="icon-button" id="settings" title="NiceNCM 设置" aria-label="NiceNCM 设置">${icon("settings")}</button><button class="icon-button" id="refresh" title="刷新界面" aria-label="刷新界面">${icon("refresh")}</button><button id="plugin-entry" aria-label="NiceNCM" title="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button></div><div class="window-buttons"><button id="window-minimize" class="window-button" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><button id="window-maximize" class="window-button" aria-label="最大化" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/></svg></button><button id="window-close" class="window-button" aria-label="最小化到系统托盘" title="最小化到系统托盘">${icon("close")}</button></div></header>
+        <header class="window-bar" data-window-drag><span id="shell-status" role="status" aria-live="polite"></span><div class="window-actions"><button class="icon-button" id="refresh" title="刷新界面" aria-label="刷新界面">${icon("refresh")}</button><button id="plugin-entry" aria-label="NiceNCM" title="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button></div><div class="window-buttons"><button id="window-minimize" class="window-button" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><button id="window-maximize" class="window-button" aria-label="最大化" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/></svg></button><button id="window-close" class="window-button" aria-label="最小化到系统托盘" title="最小化到系统托盘">${icon("close")}</button></div></header>
         <div class="resize-handles" aria-hidden="true"><div data-resize="top"></div><div data-resize="bottom"></div><div data-resize="left"></div><div data-resize="right"></div><div data-resize="topleft"></div><div data-resize="topright"></div><div data-resize="bottomleft"></div><div data-resize="bottomright"></div></div>
         <aside class="sidebar" aria-label="音乐导航">
           <div class="brand"><span class="brand-icon">${icon("music")}</span><span>NiceNCM</span></div>
@@ -2523,7 +2522,7 @@
     async function navigate(action, switching = false) {
       if (leaving) return;
       leaving = true; ++playVersion; state.pending = false;
-      $("#settings").disabled = $("#refresh").disabled = $("#plugin-entry").disabled = true;
+      $("#refresh").disabled = $("#plugin-entry").disabled = true;
       if (switching) {
         report("");
         $("#shell-status").textContent = "正在返回原版，保存进度并停止播放…";
@@ -2542,7 +2541,7 @@
       finally {
         leaving = false;
         if (!state.disposed) {
-          $("#settings").disabled = $("#refresh").disabled = $("#plugin-entry").disabled = false;
+          $("#refresh").disabled = $("#plugin-entry").disabled = false;
           if (switching) {
             $("#shell-status").textContent = "";
             $("#plugin-entry").removeAttribute("aria-busy");
@@ -2668,11 +2667,6 @@
     $("#mute").onclick = function () { music.toggleMute().catch(playbackError); };
     $("#queue-toggle").onclick = function () { toggleQueue($("#queue-panel").hidden); };
     $("#close-queue").onclick = function () { toggleQueue(false); };
-    $("#settings").onclick = function () {
-      if (!namespace.ui || typeof namespace.ui.openSettings !== "function") return;
-      try { namespace.ui.openSettings(); }
-      catch (error) { shellError(error); }
-    };
     $("#refresh").onclick = function () { navigate(function () { root.location.reload(); }); };
     $("#plugin-entry").addEventListener("nicencm-return-original", returnToOriginal);
     $("#window-minimize").onclick = function () { windowAction(windowControls.minimize); };

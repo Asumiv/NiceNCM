@@ -24,7 +24,8 @@ html += `
   artist.name="白昼航线";
   current.song.ar=[artist];
   theme.mount({root,sdk,music,theme:{settings:panelSettings}});
-  $("#settings").click();
+  if($("#settings")) throw Error("顶栏不应再包含独立设置按钮");
+  NiceNCM.ui.openSettings();
   const panel=document.body.lastElementChild.shadowRoot;
   const q=s=>panel.querySelector(s);
   const check=(condition,message)=>{if(!condition)throw Error(message)};
@@ -52,7 +53,7 @@ html += `
   slider.value=16;slider.dispatchEvent(new Event("input"));
   q("#done").click();
   check(!dialog.open,"关闭");
-  $("#settings").click();
+  NiceNCM.ui.openSettings();
   check(panelSettings.get().accent==="blue" && panelSettings.get().radius===16 && dialog.open,"设置保存");
   panelSettings.set("accent","green");panelSettings.set("radius",8);
   panelSettings.set("lyricsDisplay","both");

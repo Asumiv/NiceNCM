@@ -131,7 +131,7 @@ sdk.settings.setPlayback({ reportPlayback: false });
 
 ## NowPlaying 服务
 
-从 Spotify 界面右上角齿轮打开「界面设置 → NowPlaying 服务」可分别开关两项，**默认均关闭**。
+从「控制中心 → 主题界面」中 Spotify 卡片的「主题设置 → NowPlaying 服务」可分别开关两项，**默认均关闭**。
 开启后服务仍在 `127.0.0.1:9863`，只接受本机连接；关闭网页 API 后 `/api/*` 返回 403 并断开
 已有 WebSocket，关闭文件输出会删除生成的输出文件。
 

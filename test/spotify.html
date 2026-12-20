@@ -689,8 +689,13 @@
       await click("#confirm-clear");
       check($("#tracks").dataset.total === "0" && current.queue.length === 2, "清空记录保留队列");
     }
-    let attempts = 0, returned = 0, rejectStop;
-    NiceNCM.ui = { mode: "spotify", setMode(mode) { check(mode === "original", "切换目标"); returned++; } };
+    let attempts = 0, returned = 0, settingsOpened = 0, rejectStop;
+    NiceNCM.ui = {
+      mode: "spotify",
+      openSettings() { settingsOpened++; },
+      setMode(mode) { check(mode === "original", "切换目标"); returned++; }
+    };
+    check(!$("#settings"), "Spotify 顶栏不再保留独立设置按钮");
     music.leave = (action, options) => {
       check(options.switching, "按钮和快捷键应使用切换流程");
       if (++attempts === 1) return new Promise((_, reject) => { rejectStop = reject; });
@@ -706,9 +711,17 @@
     panel.getElementById("center-open").click();
     check(panel.getElementById("control-center").open && panel.querySelector('[data-theme-mode="spotify"]').getAttribute('aria-pressed') === 'true',
       "Spotify 卡片显示正在使用");
+    const themeSettingsButton = panel.getElementById("cc-theme-settings");
+    check(themeSettingsButton && themeSettingsButton.textContent === "主题设置" &&
+      themeSettingsButton.nextElementSibling?.classList.contains("status"),
+      "Spotify 卡片在使用中左侧显示主题设置");
     panel.querySelector('[data-theme-mode="spotify"]').click();
     check(attempts === 0, "点击当前卡片不触发返回");
-    panel.querySelector('[data-theme-mode="original"]').click();
+    themeSettingsButton.click();
+    check(settingsOpened === 1 && attempts === 0 && !document.getElementById("nicencm-panel"), "点击主题设置打开界面设置并关闭控制中心");
+    await click("#plugin-entry");
+    document.getElementById("nicencm-panel").shadowRoot.getElementById("center-open").click();
+    document.getElementById("nicencm-panel").shadowRoot.querySelector('[data-theme-mode="original"]').click();
     check(!document.getElementById("nicencm-panel"), "切换时关闭面板");
     check($("#plugin-entry").disabled && $("#shell-status").textContent.includes("正在返回"), "切换中反馈");
     shortcut();

@@ -1,7 +1,7 @@
 // Independent in-client dialog for both modes.
 (function (app) {
   'use strict';
-  app._createControlCenter = function ({shadow, manifest, ui, wave, close, readUpdates, switchMode}) {
+  app._createControlCenter = function ({shadow, manifest, ui, wave, close, dismiss = close, readUpdates, switchMode}) {
     const panel = shadow.querySelector('section');
     const dialog = document.createElement('dialog');
     dialog.id = 'control-center';
@@ -18,10 +18,15 @@
       const title = isSpotify ? 'Spotify' : '网易云原版';
       const mode = isSpotify ? 'spotify' : 'original';
       const current = isSpotify === spotify;
-      return '<button type="button" class="cc-theme cc-'+mode+'" data-theme-mode="'+mode+
-        '" aria-pressed="'+current+'" aria-disabled="'+(current || !ui)+'">'+
+      const canConfigure = isSpotify && current && typeof ui?.openSettings === 'function';
+      return '<div class="cc-card cc-'+mode+'"'+(current?' data-active="true"':'')+'>'+
         '<span class="cc-art" aria-hidden="true"><span class="cc-mock"><i></i><span class="cc-mock-content"><b></b><em></em><em></em><em></em></span></span></span>'+
-        '<span class="cc-name">'+title+(current?'<span class="status" aria-hidden="true">使用中</span>':'')+'</span></button>';
+        '<div class="cc-name"><button type="button" class="cc-theme" data-theme-mode="'+mode+
+        '" aria-pressed="'+current+'" aria-disabled="'+(current || !ui)+'">'+title+'</button>'+
+        ((canConfigure || current) ? '<div class="cc-meta">'+
+          (canConfigure ? '<button type="button" id="cc-theme-settings" class="cc-theme-settings" aria-haspopup="dialog">主题设置</button>' : '')+
+          (current ? '<span class="status" aria-hidden="true">使用中</span>' : '')+
+        '</div>' : '')+'</div></div>';
     }
     dialog.innerHTML = `<style>
       #control-center { box-sizing:border-box; padding:0; margin:auto; width:min(802px,calc(100vw - 28px)); height:min(502px,calc(100vh - 32px)); max-width:none; max-height:none; border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 20px 85px #0005; color:#202329; background:#fff; font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif; --track:#f4f5f7; --active:white; --line:#e6e8ed; --accent:#d62649; --dim:#656b77; --off:#b7bdc9; --tint:#ffe9ef; -webkit-app-region:no-drag }
@@ -46,12 +51,15 @@
       .cc-body { overflow:auto; padding:0 2px 22px; scrollbar-width:thin; flex:1; min-height:0 }
       .cc-body p { color:var(--dim); font-size:13px; margin:0 0 15px }
       .cc-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-bottom:18px }
-      #control-center .cc-theme { display:block; width:100%; min-width:0; text-align:left; border-radius:12px; border:1px solid var(--line); overflow:hidden }
-      #control-center .cc-theme[aria-pressed=true] { border-color:var(--accent) }
+      .cc-card { position:relative; display:flex; flex-direction:column; min-width:0; border-radius:12px; border:1px solid var(--line); overflow:hidden }
+      .cc-card[data-active=true] { border-color:var(--accent) }
+      .cc-card:has(.cc-theme:not([aria-disabled=true]):hover) { background:var(--tint); border-color:var(--accent) }
+      .cc-card:has(.cc-theme:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px }
+      #control-center .cc-theme { position:static; font-weight:600; text-align:left; border-radius:0; background:none }
+      #control-center .cc-theme::after { content:""; position:absolute; inset:0 }
       #control-center .cc-theme[aria-disabled=true] { cursor:default }
-      #control-center .cc-theme:not([aria-disabled=true]):hover { background:var(--tint); border-color:var(--accent) }
-      #control-center .cc-theme:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
       #control-center .cc-theme[aria-busy=true] { cursor:wait }
+      #control-center .cc-theme:focus-visible { background:none }
       .cc-art { display:grid; place-items:end center; height:118px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
       .cc-spotify .cc-art { background:linear-gradient(130deg,#77e4ae,#127a67) }
       .cc-mock { width:82%; height:84%; display:flex; overflow:hidden; background:#fff; border-radius:8px 8px 0 0; box-shadow:0 4px 18px #0003; gap:6%; padding:10px 8px 0 }
@@ -63,8 +71,13 @@
       .cc-mock em { display:inline-block; width:30%; aspect-ratio:1; border-radius:4px; background:linear-gradient(45deg,#7c5ba2,#f1c5a9) }
       .cc-mock em+em { margin-left:5%; background:linear-gradient(45deg,#225166,#91c6cc) }
       .cc-mock em:last-child { background:linear-gradient(45deg,#b5525d,#ffce82) }
-      .cc-name { padding:11px 13px; display:flex; align-items:center; justify-content:space-between; font-weight:600; gap:5px; flex-wrap:wrap }
-      .cc-name .status { font-size:12px; color:var(--dim); font-weight:400 }
+      .cc-name { padding:11px 13px; display:flex; align-items:center; justify-content:space-between; font-weight:600; gap:8px; flex-wrap:wrap }
+      .cc-meta { display:flex; align-items:center; gap:10px; margin-left:auto }
+      #control-center .cc-theme-settings { position:relative; z-index:1; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:600; line-height:1.4; color:var(--accent); background:var(--tint); white-space:nowrap }
+      #control-center .cc-theme-settings:hover { filter:brightness(.95) }
+      #control-center.dark .cc-theme-settings:hover { filter:brightness(1.12) }
+      #control-center .cc-theme-settings:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
+      .cc-name .status { font-size:12px; color:var(--dim); font-weight:400; white-space:nowrap }
       .cc-line { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; margin-bottom:12px }
       .cc-box { background:var(--track); padding:16px; border-radius:12px; margin-bottom:12px; overflow-wrap:anywhere }
       .cc-box p { margin:6px 0 0 }
@@ -248,6 +261,18 @@
     for (const button of modes) {
       button.onclick = () => {
         if (button.getAttribute('aria-disabled') !== 'true') switchMode(button.dataset.themeMode);
+      };
+    }
+    const themeSettings = $('#cc-theme-settings');
+    if (themeSettings) {
+      themeSettings.onclick = () => {
+        if (typeof ui?.openSettings !== 'function') return;
+        try {
+          ui.openSettings();
+          dismiss();
+        } catch (cause) {
+          error.textContent = cause.message || '暂时无法打开界面设置，请重试。';
+        }
       };
     }
     $('#cc-close').onclick = close;

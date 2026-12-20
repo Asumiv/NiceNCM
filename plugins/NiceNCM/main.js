@@ -159,7 +159,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
   const closeButton = shadow.getElementById('close');
   const center = window.NiceNCM._createControlCenter({
-    shadow, manifest, ui, wave, close: () => closeButton.click(), readUpdates, switchMode
+    shadow, manifest, ui, wave, close: () => closeButton.click(), dismiss: close, readUpdates, switchMode
   });
   showError(ui?.lastError);
   const themes = shadow.querySelectorAll('input[name=theme]');

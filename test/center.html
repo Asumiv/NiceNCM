@@ -86,10 +86,19 @@ button { background:none; color:inherit; border:0 }
     const activeSelector = '[data-theme-mode='+activeMode+']';
     const targetSelector = '[data-theme-mode='+targetMode+']';
     check($(activeSelector).getAttribute('aria-pressed')==='true' &&
-      $(activeSelector).textContent.includes('使用中') && $(targetSelector).getAttribute('aria-pressed')==='false',
+      $(activeSelector).closest('.cc-card').textContent.includes('使用中') && $(targetSelector).getAttribute('aria-pressed')==='false',
       '当前界面标记正确');
     check(!$('#cc-page-themes #spotify, #cc-page-themes [data-group]') &&
-      $('#cc-page-themes').querySelectorAll('button').length===2, '主题页仅用两张卡片切换');
+      $('#cc-page-themes').querySelectorAll('button').length===(original ? 2 : 3), '主题页仅用两张卡片切换，Spotify 使用中附带主题设置');
+    if (original) {
+      check(!$('#cc-theme-settings'), '原版模式不显示 Spotify 主题设置入口');
+    } else {
+      const settingsButton = $('#cc-theme-settings');
+      check(settingsButton && settingsButton.textContent === '主题设置' &&
+        settingsButton.closest('.cc-card')?.querySelector('[data-theme-mode="spotify"]') &&
+        settingsButton.nextElementSibling?.classList.contains('status'),
+        'Spotify 使用中卡片在「使用中」左侧显示「主题设置」');
+    }
     $(targetSelector).focus();
     check(panel.activeElement === $(targetSelector) && $(targetSelector).tagName === 'BUTTON',
       '卡片可用键盘聚焦和激活');
@@ -99,6 +108,17 @@ button { background:none; color:inherit; border:0 }
       const tab=location.hash.split('-')[1] || 'themes';
       click('[data-page='+tab+']');
       return;
+    }
+    if (!original) {
+      click('#cc-theme-settings');
+      const settingsShadow = document.body.lastElementChild.shadowRoot;
+      const settingsDialog = settingsShadow.querySelector('dialog');
+      check(!panel.host.isConnected && !back && !modeCalls && settingsDialog.open,
+        '点击主题设置打开界面设置弹窗并收起控制中心，不触发返回原版');
+      settingsShadow.getElementById('done').click();
+      check(!settingsDialog.open, '关闭界面设置弹窗');
+      entry.click();
+      click('#center-open');
     }
     for(const tab of ['themes','plugins','options','updates']){
       click('[data-page='+tab+']');
@@ -126,7 +146,7 @@ button { background:none; color:inherit; border:0 }
     click('#mini-compact');click('#mini-pinned');click('#mini-reset');
     check(app._mini.settings().compact && !app._mini.settings().pinned && app._mini.settings().x === null, '迷你播放器偏好');
     originalUi.openSettings('library');
-    const nested=document.body.lastElementChild.shadowRoot;
+    const nested=Array.from(document.body.children).find(el=>el.shadowRoot?.getElementById('library')).shadowRoot;
     check(nested.querySelector('dialog').open && !nested.getElementById('library').hidden,'进入音乐库设置');
     nested.getElementById('done').click();
     notifyUpdate({status:'current',cached:true,checkedAt:Date.now()-1000,releaseUrl:'https://example.test'});
