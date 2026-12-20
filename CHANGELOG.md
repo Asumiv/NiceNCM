@@ -1,5 +1,16 @@
 # 更新日志
 
+## [v0.7.1](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.1)
+
+### 修复
+- **Spotify 窗口缩放**：补全四边与四角共 8 个方向的缩放手柄，扩大圆角内侧命中热区并在调整大小后自动记住窗口尺寸；修复原生圆角在放大窗口时沿用旧尺寸宿主裁剪区导致窗口被截断的问题。
+- **切回原版稳定性**：将关闭迷你播放器、注销全局热键和恢复窗口圆角前移到页面重载之前完成，避免在 `pagehide` 卸载临界期继续向即将销毁的 V8 上下文发起原生桥接调用；同时修复 CEF `HookGetLoadHandler` 并发覆盖与后台服务线程异常兜底，解决切换回原版界面概率崩溃的问题。
+
+### 安装与更新
+下载 `NiceNCM-v0.7.1-Installer.exe`（Windows x64）并运行，即可安装或覆盖更新。安装时会尝试关闭正在运行的网易云音乐，请先保存进度。
+
+[与 v0.7.0 的完整变更](https://github.com/Asumiv/NiceNCM/compare/v0.7.0...v0.7.1)
+
 ## [v0.7.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.0)
 
 ### 新增

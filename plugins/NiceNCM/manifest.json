@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "name": "NiceNCM",
   "slug": "NiceNCM",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "提供 NiceNCM 音乐 SDK、Spotify 接管界面入口以及原版状态与设置面板。",
   "injects": {
     "Main": [{ "file": "main.js" }]
