@@ -137,13 +137,16 @@
     .window-bar #window-close:hover:not(:disabled) { background:#c42b1c; }
     .window-bar #plugin-entry svg { width:20px; height:20px; stroke-width:2.4; }
     .window-bar #plugin-entry:is(:hover,.highlight,[aria-expanded=true]) { color:#fa4059; }
-    .resize-handles { position:fixed; inset:0; pointer-events:none; z-index:10; }
-    .resize-handles>div { position:absolute; pointer-events:auto; user-select:none; }
-    [data-resize="topleft"] { top:0; left:0; width:13px; height:8px; cursor:nwse-resize; }
-    [data-resize="topright"] { top:0; right:0; width:13px; height:8px; cursor:nesw-resize; }
-    [data-resize="bottomleft"] { bottom:0; left:0; width:13px; height:10px; cursor:nesw-resize; }
-    [data-resize="bottomright"] { bottom:0; right:0; width:13px; height:10px; cursor:nwse-resize; }
-    [data-resize="right"] { top:8px; right:0; bottom:10px; width:4px; cursor:ew-resize; }
+    .resize-handles { position:fixed; inset:0; pointer-events:none; z-index:20; }
+    .resize-handles>div { position:absolute; pointer-events:auto; user-select:none; -webkit-app-region:no-drag; }
+    [data-resize="top"] { top:0; left:16px; right:16px; height:5px; cursor:ns-resize; }
+    [data-resize="bottom"] { bottom:0; left:16px; right:16px; height:6px; cursor:ns-resize; }
+    [data-resize="left"] { top:16px; left:0; bottom:16px; width:6px; cursor:ew-resize; }
+    [data-resize="right"] { top:10px; right:0; bottom:16px; width:6px; cursor:ew-resize; }
+    [data-resize="topleft"] { top:0; left:0; width:16px; height:16px; cursor:nwse-resize; }
+    [data-resize="topright"] { top:0; right:0; width:16px; height:10px; cursor:nesw-resize; }
+    [data-resize="bottomleft"] { bottom:0; left:0; width:16px; height:16px; cursor:nesw-resize; }
+    [data-resize="bottomright"] { bottom:0; right:0; width:16px; height:16px; cursor:nwse-resize; }
     .toolbar { height:68px; flex-shrink:0; display:flex; align-items:center; gap:16px; padding:0 36px; background:rgba(250,250,250,.88); backdrop-filter:blur(24px) saturate(160%); z-index:2; }
     .toolbar::after { content:""; position:absolute; top:68px; left:0; right:0; height:12px; background:linear-gradient(#fafafacc,transparent); pointer-events:none; }
     .toolbar-title { font-size:0.75rem; font-weight:600; color:var(--secondary); margin-right:auto; white-space:nowrap; }
@@ -891,7 +894,7 @@
     shadow.innerHTML = '<style>' + namespace._musicStyles + '</style>' + `
       <div class="app">
         <header class="window-bar" data-window-drag><span id="shell-status" role="status" aria-live="polite"></span><div class="window-actions"><button class="icon-button" id="settings" title="NiceNCM 设置" aria-label="NiceNCM 设置">${icon("settings")}</button><button class="icon-button" id="refresh" title="刷新界面" aria-label="刷新界面">${icon("refresh")}</button><button id="plugin-entry" aria-label="NiceNCM" title="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button></div><div class="window-buttons"><button id="window-minimize" class="window-button" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><button id="window-maximize" class="window-button" aria-label="最大化" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/></svg></button><button id="window-close" class="window-button" aria-label="最小化到系统托盘" title="最小化到系统托盘">${icon("close")}</button></div></header>
-        <div class="resize-handles" aria-hidden="true"><div data-resize="topleft"></div><div data-resize="topright"></div><div data-resize="bottomleft"></div><div data-resize="bottomright"></div><div data-resize="right"></div></div>
+        <div class="resize-handles" aria-hidden="true"><div data-resize="top"></div><div data-resize="bottom"></div><div data-resize="left"></div><div data-resize="right"></div><div data-resize="topleft"></div><div data-resize="topright"></div><div data-resize="bottomleft"></div><div data-resize="bottomright"></div></div>
         <aside class="sidebar" aria-label="音乐导航">
           <div class="brand"><span class="brand-icon">${icon("music")}</span><span>NiceNCM</span></div>
           <div class="nav-label">探索音乐</div>

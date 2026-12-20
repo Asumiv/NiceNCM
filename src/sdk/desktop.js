@@ -214,9 +214,9 @@
     toggleMaximize: async function () { return showWindow((await getWindowState()).maximized ? "restore" : "maximize"); },
     drag: function () { return command("winhelper.dragWindow", [], true).then(rememberWindow); },
     resize: function (edge) {
-      if (!["topleft", "topright", "bottomleft", "bottomright", "right"].includes(edge))
+      if (!["left", "top", "right", "bottom", "topleft", "topright", "bottomleft", "bottomright"].includes(edge))
         return Promise.reject(new TypeError("unsupported resize edge"));
-      return command("winhelper.sizeWindow", [edge], true);
+      return command("winhelper.sizeWindow", [edge], true).then(rememberWindow);
     },
     close: function () { return command("app.exit", []); },
     subscribe: function (listener) { return bridge.subscribe("winhelper.onSizeStatus", function (status) {
@@ -283,7 +283,7 @@
   }
   function createMediaSession(onAction, onShellAction) {
     var desired = null, applied = null, running = null;
-    var enabled = false, closed = false;
+    var enabled = false, closed = false, unloading = false;
     var coverLoad = null, trayToken = null, trayCheck = null;
     const smtc = namespace._smtc.create(onAction);
     var release = bridge.subscribe("player.onaction", function (action, from) {
@@ -469,43 +469,43 @@
       if (desired === job) await command("app.setThumbnail", [thumbnailPayload(job)]);
     }
     async function drain() {
-      while (desired && (!applied || desired.key !== applied.key)) {
+      while (!unloading && desired && (!applied || desired.key !== applied.key)) {
         var job = desired;
         if (job.active && namespace._entry && namespace._entry.active) await windowControls.initialize();
-        if (desired !== job) continue;
+        if (unloading || desired !== job) continue;
         if (job.active && !enabled && !namespace._smtc.available()) { await command("player.setSMTCEnable", [true]); enabled = true; }
-        if (desired !== job) continue;
+        if (unloading || desired !== job) continue;
         var metadataChanged = !applied || JSON.stringify(job.info) !== JSON.stringify(applied.info);
         if (!metadataChanged) { job.useDefaultCover = applied.useDefaultCover; job.systemCover = applied.systemCover; }
         var coverReady = metadataChanged && job.cover ? preloadCover(job.cover).then(function (url) { return { url: url }; }, function (error) { return { error: error }; }) : null;
         if (metadataChanged) {
           await command("player.setInfo", [job.info]);
-          if (desired !== job) continue;
+          if (unloading || desired !== job) continue;
           desktopLabels(job);
         }
         if (!applied || applied.status !== job.status || metadataChanged)
           await command("player.setMiniPlayerState", [{ playstate: job.status }]);
-        if (desired !== job) continue;
+        if (unloading || desired !== job) continue;
         if (!metadataChanged && applied.status !== job.status)
           // setMiniPlayerState rebuilds the Native thumbnail. setThumbnail is
           // a replacement API, so resend the cover and all three buttons.
           await command("app.setThumbnail", [thumbnailPayload(job)]);
-        if (desired !== job) continue;
+        if (unloading || desired !== job) continue;
         if (metadataChanged) {
           if (job.cover) {
             var coverResult = await coverReady;
             if (coverResult.error) {
               var error = coverResult.error;
               if (error.code === "CANCELLED") continue;
-              if (desired !== job) continue;
+              if (unloading || desired !== job) continue;
               await defaultCover(job); applied = job;
               if (job.cover.startsWith("orpheus://localmusic/pic?")) continue;
               throw error;
             }
-            if (desired !== job) continue;
+            if (unloading || desired !== job) continue;
             job.systemCover = coverResult.url;
             await command("app.setThumbnail", [thumbnailPayload(job)]);
-            if (desired !== job) continue;
+            if (unloading || desired !== job) continue;
             await command("player.setCover", [job.systemCover]);
           } else await defaultCover(job);
         }
@@ -513,6 +513,7 @@
       }
     }
     function publish(job) {
+      if (unloading) return Promise.resolve();
       if (!desired || desired.key !== job.key) {
         desired = job;
         if (coverLoad && coverLoad.url !== job.cover && coverLoad.cancel) coverLoad.cancel();
@@ -521,7 +522,7 @@
         var failed = false;
         running = drain().catch(function (error) { failed = true; throw error; }).finally(function () {
           running = null;
-          if (!failed && desired && (!applied || applied.key !== desired.key)) return publish(desired);
+          if (!unloading && !failed && desired && (!applied || applied.key !== desired.key)) return publish(desired);
         });
       }
       return running;
@@ -538,11 +539,13 @@
           smtc.update(desired.info, state);
       },
       clear() { smtc.update(null, null); return publish(mediaJob(null, null)); },
-      dispose: function () { closed = true; release(); releaseThumbnail(); releaseTrayClick(); releaseTrayRightClick();
+      dispose: function (options) { closed = true; unloading = Boolean(options?.unloading);
+        release(); releaseThumbnail(); releaseTrayClick(); releaseTrayRightClick();
+        if (coverLoad && coverLoad.cancel) coverLoad.cancel();
         if (root.removeEventListener) root.removeEventListener("storage", trayStorage);
         if (trayCheck) root.clearTimeout(trayCheck);
         smtc.dispose();
-        return publish(mediaJob(null, null)); }
+        return unloading ? Promise.resolve() : publish(mediaJob(null, null)); }
     });
   }
   Object.defineProperty(namespace, "_shell", { value: Object.freeze({

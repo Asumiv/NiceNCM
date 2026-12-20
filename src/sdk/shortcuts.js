@@ -190,13 +190,30 @@
     });
   }
 
-  function onPageHide() { stop(); }
+  function onPageHide() { stop(null, { unloading: true }); }
 
-  function stop(player) {
-    if (!active || (player && active.player !== player)) return;
+  function stop(player, options) {
+    if (!active || (player && active.player !== player)) return Promise.resolve();
     var session = active;
     active = null;
     root.removeEventListener("pagehide", onPageHide);
+    if (options && options.unloading) {
+      // Avoid dispatching fresh native callbacks on a V8 context CEF is tearing down.
+      session.release.forEach(function (release) { release(); });
+      session.pending.forEach(function (request) { request.finish(null); });
+      return Promise.resolve();
+    }
+    if (options && options.wait) {
+      var pendingReleases = [];
+      session.registered.forEach(function (registration, name) {
+        if (registration.rejected) return;
+        pendingReleases.push(releaseBinding(session, name));
+      });
+      return Promise.all(pendingReleases).finally(function () {
+        session.release.forEach(function (release) { release(); });
+        session.pending.forEach(function (request) { request.finish(null); });
+      });
+    }
     session.release.forEach(function (release) { release(); });
     session.pending.forEach(function (request) { request.finish(null); });
     session.registered.forEach(function (registration, name) {
@@ -205,6 +222,7 @@
       bridge.callArgs("winhelper.unregisterHotkey", [name, true, { id: requestPrefix + (++serial) }])
         .catch(function (error) { log(name + " release failed: " + error.message); });
     });
+    return Promise.resolve();
   }
 
   function start(player) {

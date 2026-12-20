@@ -306,16 +306,17 @@
       }
     }
     var unsubscribe = playback.subscribe(sync);
-    function dispose() {
+    function dispose(options) {
       if (disposeJob) return disposeJob;
       disposed = true; ++version; unsubscribe(); listeners.clear();
-      if (namespace._globalHotkeys) namespace._globalHotkeys.stop(api);
+      if (namespace._globalHotkeys) namespace._globalHotkeys.stop(api, options);
       if (namespace._nowPlaying && namespace._nowPlaying.clear) {
         try { namespace._nowPlaying.clear(); } catch (cause) {
           if (namespace.log) namespace.log("Now-playing service: " + cause.message);
         }
       }
-      disposeJob = Promise.all([playback.stop(), media ? media.dispose() : Promise.resolve()])
+      var stopTask = options && options.unloading && !playback.getState().playId ? Promise.resolve() : playback.stop();
+      disposeJob = Promise.all([stopTask, media ? media.dispose(options) : Promise.resolve()])
         .then(function () { if (activeSession === api) activeSession = null; })
         .catch(function (cause) { disposeJob = null; throw cause; });
       return disposeJob;

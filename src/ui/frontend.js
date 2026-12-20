@@ -404,7 +404,7 @@
     });
     root.addEventListener('pagehide', () => {
       clearTimeout(starting);
-      try { cleanup?.(); } finally { session.dispose().catch(console.error); }
+      try { cleanup?.(); } finally { session.dispose({ unloading: true }).catch(console.error); }
     }, { once: true });
     cleanup = await renderer.mount({
       root: host.attachShadow({ mode: 'open' }), sdk: app.sdk, music: session.view,

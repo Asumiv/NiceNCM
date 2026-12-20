@@ -169,10 +169,10 @@ void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
 void wrapClient(cef_client_t* client) {
     if (client == nullptr || client->get_load_handler == nullptr) return;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_clientLoadHandlers.find(client) != g_clientLoadHandlers.end()) {
+    if (client->get_load_handler == &HookGetLoadHandler) {
         return;
     }
-    g_clientLoadHandlers.emplace(client, client->get_load_handler);
+    g_clientLoadHandlers[client] = client->get_load_handler;
     client->get_load_handler = &HookGetLoadHandler;
 }
 
@@ -221,9 +221,10 @@ cef_load_handler_t* CEF_CALLBACK HookGetLoadHandler(cef_client_t* self) {
 
     try {
         std::lock_guard<std::mutex> lock(g_mutex);
-        const auto [found, inserted] = g_loadHandlerOrigins.emplace(
-            handler, handler->on_load_start);
-        if (!inserted) found->second = handler->on_load_start;
+        if (handler->on_load_start == &HookOnLoadStart) {
+            return handler;
+        }
+        g_loadHandlerOrigins[handler] = handler->on_load_start;
         handler->on_load_start = &HookOnLoadStart;
     } catch (...) {
     }
@@ -244,7 +245,7 @@ void CEF_CALLBACK HookOnLoadStart(cef_load_handler_t* self,
         const auto found = g_loadHandlerOrigins.find(self);
         if (found != g_loadHandlerOrigins.end()) original = found->second;
     }
-    if (original != nullptr) {
+    if (original != nullptr && original != &HookOnLoadStart) {
         original(self, browser, frame, transitionType);
     }
 }

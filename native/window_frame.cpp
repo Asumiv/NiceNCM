@@ -58,6 +58,7 @@ bool readRegion(HWND window, Region& region) {
 struct Shape {
     Target target;
     Region original;
+    SIZE originalSize{};
     Region applied;
 };
 std::mutex g_shapeMutex;
@@ -71,8 +72,17 @@ bool restore() {
         if (!readRegion(window, current)) return false;
         // Don't overwrite a newer clip installed by the host.
         if (current && EqualRgn(current.get(), g_shape.applied.get())) {
-            if (!SetWindowRgn(window, g_shape.original.get(), TRUE)) return false;
-            g_shape.original.release();  // The system owns a region passed successfully.
+            HRGN replacement = nullptr;
+            if (g_shape.original) {
+                RECT bounds{};
+                if (GetWindowRect(window, &bounds) &&
+                    bounds.right - bounds.left == g_shape.originalSize.cx &&
+                    bounds.bottom - bounds.top == g_shape.originalSize.cy) {
+                    replacement = g_shape.original.get();
+                }
+            }
+            if (!SetWindowRgn(window, replacement, TRUE)) return false;
+            if (replacement) g_shape.original.release();  // The system owns a region passed successfully.
         }
     }
     g_shape = {};
@@ -143,13 +153,15 @@ bool render(const Target& target, bool round) {
     Region current;
     if (!readRegion(window, current)) return false;
     const bool ours = current && g_shape.applied && EqualRgn(current.get(), g_shape.applied.get());
-    const auto& original = ours ? g_shape.original : current;
+    const bool keepOriginal = !ours || (g_shape.original &&
+        g_shape.originalSize.cx == width && g_shape.originalSize.cy == height);
+    const HRGN original = ours ? (keepOriginal ? g_shape.original.get() : nullptr) : current.get();
     // GDI excludes the right and bottom arcs' outer pixel. Include that pixel
     // so the middle of every side still touches the true window boundary.
     Region next(CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter));
     if (!next) return false;
     if (original) {
-        const int type = CombineRgn(next.get(), next.get(), original.get(), RGN_AND);
+        const int type = CombineRgn(next.get(), next.get(), original, RGN_AND);
         if (type == ERROR || type == NULLREGION) return false;
     }
     if (current && EqualRgn(current.get(), next.get())) return true;
@@ -158,7 +170,13 @@ bool render(const Target& target, bool round) {
     if (!copy || CombineRgn(copy.get(), next.get(), nullptr, RGN_COPY) == ERROR) return false;
     if (!SetWindowRgn(window, next.get(), TRUE)) return false;
     next.release();
-    if (!ours) g_shape.original = std::move(current);
+    if (!ours) {
+        g_shape.original = std::move(current);
+        g_shape.originalSize = g_shape.original ? SIZE{width, height} : SIZE{};
+    } else if (!keepOriginal) {
+        g_shape.original.reset();
+        g_shape.originalSize = {};
+    }
     g_shape.target = target;
     g_shape.applied = std::move(copy);
     return true;

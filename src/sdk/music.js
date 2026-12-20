@@ -103,6 +103,9 @@
           await finishBeforeSwitch("save", Promise.all([volumeJob, persistence?.prepareExit()]), 1200);
           await player.stop({ switching: true });
           await finishBeforeSwitch("media", player.clearSystemMedia(), 350);
+          ns._mini?.close?.();
+          await finishBeforeSwitch("hotkeys", ns._globalHotkeys?.stop?.(null, { wait: true }), 400);
+          await finishBeforeSwitch("corners", sdk.window?.setWindowCorners?.(false), 300);
         } else {
           await prepareExit(); await player.stop(); await player.clearSystemMedia().catch(report);
         }
@@ -132,22 +135,22 @@
         if (action === "like" && library.canLike(song)) return library.setLiked(song, !likes.ids.has(String(song.id))).catch(report);
       });
     }
-    function dispose() {
+    function dispose(disposeOptions) {
       if (!closing) {
         closing = true;
         lyrics.dispose(); library.dispose();
         releases.forEach(fn => fn?.()); listeners.clear();
       }
       if (!stopJob) stopJob = (async () => {
-        await prepareExit();
-        if (!options.player) await player.dispose();
+        if (!disposeOptions?.unloading) await prepareExit();
+        if (!options.player) await player.dispose(disposeOptions);
         disposed = true;
         persistence?.dispose();
         root.removeEventListener("pagehide", pagehide);
       })().catch(error => { stopJob = null; throw error; });
       return stopJob;
     }
-    function pagehide() { dispose().catch(report); }
+    function pagehide() { dispose({ unloading: true }).catch(report); }
     root.addEventListener("pagehide", pagehide);
     connect().catch(report);
     const initialized = library.initialize();

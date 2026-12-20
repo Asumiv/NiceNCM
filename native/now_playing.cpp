@@ -1124,6 +1124,7 @@ bool fullscreenFrame(bool enter) {
 }
 
 void handleClient(SOCKET socket) {
+    try {
     DWORD timeout = 5000;
     setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
                reinterpret_cast<const char*>(&timeout), sizeof(timeout));
@@ -1236,6 +1237,8 @@ void handleClient(SOCKET socket) {
         }
     } else if (status != 200) {
         respond(socket, status, "application/json; charset=utf-8", badRequest());
+    }
+    } catch (...) {
     }
     shutdown(socket, SD_BOTH);
     closesocket(socket);

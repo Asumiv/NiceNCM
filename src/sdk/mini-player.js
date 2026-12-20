@@ -123,7 +123,7 @@
     const release = player.subscribe(() => publish());
     root.addEventListener('pagehide', release, { once: true });
   }
-  app._mini = { attach, spotify, publish, toggle, settings, save, placement, call,
+  app._mini = { attach, spotify, publish, toggle, close: () => stop(), settings, save, placement, call,
     get active() { return !!session; },
     subscribe(fn) { listeners.add(fn); fn(!!session); return () => listeners.delete(fn); },
     configure(change) {

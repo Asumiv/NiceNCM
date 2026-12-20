@@ -200,14 +200,15 @@
       await click("#window-close");
       check(closeRequests === 2, "关闭按钮交由音乐会话处理");
       const grips = $(".resize-handles"), header = $(".window-bar");
-      const corners = ["topleft", "topright", "bottomleft", "bottomright", "right"];
+      const corners = ["top", "bottom", "left", "right", "topleft", "topright", "bottomleft", "bottomright"];
       check(frameStates.join() === "true" && !grips.hidden, "普通窗口启用四角并保留缩放手柄");
       for (const edge of corners) {
         const grip = $('[data-resize="' + edge + '"]');
-        check(grip.getBoundingClientRect().width >= 4, "保留有效缩放区域 " + edge);
+        const rect = grip.getBoundingClientRect();
+        check(rect.width >= 5 && rect.height >= 5, "保留有效缩放区域 " + edge);
         grip.dispatchEvent(new MouseEvent("mousedown", { button:0, bubbles:true, cancelable:true }));
       }
-      check(String(resizedEdges) === String(corners), "四角和右边仍可缩放");
+      check(String(resizedEdges) === String(corners), "四边和四角均可缩放");
       header.dispatchEvent(new MouseEvent("mousedown", { button:0, buttons:1, clientX:58, clientY:15, bubbles:true }));
       header.dispatchEvent(new MouseEvent("mousemove", { button:0, buttons:1, clientX:83, clientY:15, bubbles:true }));
       check(drags === 1, "标题栏仍可拖动");

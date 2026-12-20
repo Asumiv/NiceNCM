@@ -164,6 +164,17 @@ int main() {
             "must not undo a newer host-owned clip");
     DeleteObject(actual);
     DeleteObject(expected);
+
+    HRGN initialHost = CreateRectRgn(0, 0, 500, 300);
+    require(initialHost && SetWindowRgn(window, initialHost, FALSE), "host installs initial-size clip");
+    require(send(replacement, 5, "round"), "round over initial host clip");
+    require(SetWindowPos(window, nullptr, 0, 0, 700, 420, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE),
+            "enlarge window after capturing host clip");
+    require(send(replacement, 6, "round"), "re-round resized window without clamping to stale host clip");
+    corners(window, 700, 420, true);
+    require(send(replacement, 7, "restore"), "restore resized window drops stale smaller host clip");
+    corners(window, 700, 420, false);
+
     DestroyWindow(window);
     DestroyWindow(other);
     std::puts("Native window frame fixtures: all four corners, resize, maximize, fullscreen and original restoration passed");

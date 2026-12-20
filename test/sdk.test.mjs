@@ -1290,3 +1290,55 @@ test('托盘弹窗启动失败且主窗口无焦点时，恢复主窗口并显�
   menu('open');
   await waitFor(() => env.calls.filter(c => c.name === 'winhelper.bringWindowToTop').length === 2);
 });
+
+test('Spotify 窗口支持全部 8 个方向缩放并在完成后保存窗口尺寸', async () => {
+  const env = await boot();
+  const win = env.window.NiceNCM.sdk.window;
+  const edges = ['left', 'top', 'right', 'bottom', 'topleft', 'topright', 'bottomleft', 'bottomright'];
+  for (const edge of edges) await win.resize(edge);
+  assert.deepEqual(env.calls.filter(c => c.name === 'winhelper.sizeWindow').map(c => c.args[0]), edges);
+  assert.ok(env.calls.filter(c => c.name === 'winhelper.getWindowPosition').length >= edges.length);
+  await assert.rejects(win.resize('center'), /unsupported resize edge/);
+});
+
+test('切回原版前先释放全局热键和圆角，pagehide 卸载期不再发起新的原生桥接调用', async () => {
+  const corners = [];
+  const env = await boot({
+    smtcToken: 'fixture', windowPage: '9',
+    storage: { setting: JSON.stringify({ activateGlobal: true, mediaHotkey: false }) },
+    fetchNowPlaying: async (url, init) => {
+      if (String(url).endsWith('/nicencm/window-corners')) corners.push(init.body);
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+  });
+  const app = env.window.NiceNCM;
+  corners.length = 0;
+  const session = app.sdk.music.createSession({ persist: false });
+  await session.view.initialized;
+  app._globalHotkeys.start(session.view.player);
+  await waitFor(() => env.calls.some(c => c.name === 'winhelper.registerHotkey'));
+  for (const c of env.calls.filter(c => c.name === 'winhelper.registerHotkey')) {
+    env.emit('winhelper.onRegisterHotkeyResult', c.args[0], true, 0, c.args[3]);
+  }
+  const channel = env.window.channel, origCall = channel.call;
+  channel.call = function (name, callback, args) {
+    if (name === 'winhelper.unregisterHotkey') {
+      const result = origCall(name, callback, args);
+      env.emit('winhelper.onUnregisterHotkeyResult', args[0], true, 0, args[2]);
+      return result;
+    }
+    return origCall(name, callback, args);
+  };
+  let callsBeforeNav = 0;
+  await session.view.leave(() => {
+    callsBeforeNav = env.calls.length;
+    env.window.dispatchEvent({ type: 'pagehide' });
+  }, { switching: true });
+  await env.settle();
+  assert.ok(env.calls.slice(0, callsBeforeNav).some(c => c.name === 'winhelper.unregisterHotkey'),
+    '导航前已释放全局热键');
+  assert.ok(corners.some(body => body.endsWith(' restore')), '导航前已恢复窗口圆角');
+  assert.deepEqual(env.calls.slice(callsBeforeNav).map(c => c.name), [],
+    'pagehide 卸载期间不向即将销毁的 V8 上下文发起新的 channel.call');
+  await session.dispose();
+});
