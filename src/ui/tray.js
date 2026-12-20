@@ -7,6 +7,7 @@
   var readyKey = "nicencm.trayMenu.ready.v1";
   var currentFallback = null;
   var icons = {
+    open: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/>',
     previous: '<path d="M5 5v14m14-14L8 12l11 7z"/>',
     play: '<path d="m8 5 12 7-12 7z"/>',
     pause: '<path d="M9 5v14m6-14v14"/>',
@@ -23,37 +24,44 @@
     </button>`;
   }
 
+  function background(state) { return state.light ? "#ffffff" : "#212121"; }
+
   function paint(host, state, onAction, popup) {
     var shadow = host.attachShadow({ mode: "open" });
+    host.dataset.scheme = state.light ? "light" : "dark";
     host.style.cssText = popup ? "display:block;width:100%;height:100%;" :
       "position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
     shadow.innerHTML = `<style>
-      :host { font:13px/1.35 "Segoe UI", "Microsoft YaHei", sans-serif; color:#eeeeef; }
+      :host { font:13px/1.35 "Segoe UI", "Microsoft YaHei", sans-serif; color-scheme:dark; color:#fff;
+        --line:#414141; --muted:#b3b3b3; --hover:#363636; --pressed:#454545; --icon:#e0e0e0; --liked:#ff7489; }
+      :host([data-scheme="light"]) { color-scheme:light; color:#172026;
+        --line:#d8dfe4; --muted:#516069; --hover:#edf1f3; --pressed:#dfe6ea; --icon:#35434c; --liked:#c92a48; }
       * { box-sizing:border-box; }
       #panel {
         position:${popup ? "relative" : "absolute"};
         right:${popup ? "auto" : "8px"}; bottom:${popup ? "auto" : "8px"};
-        width:${popup ? "100%" : "min(212px, calc(100% - 16px))"};
+        width:${popup ? "100%" : "min(168px, calc(100% - 16px))"};
         min-height:${popup ? "100%" : "0"}; padding:5px; pointer-events:auto;
-        border:1px solid #3b3b40; border-radius:9px; background:#252529;
+        border:1px solid var(--line); border-radius:7px; background:${background(state)};
         box-shadow:${popup ? "none" : "0 8px 22px rgba(0,0,0,.28)"}; }
       #song-title { height:26px; padding:0 8px; overflow:hidden; white-space:nowrap;
-        text-overflow:ellipsis; line-height:26px; color:#b8b8bd;
+        text-overflow:ellipsis; line-height:26px; color:var(--muted);
         user-select:none; -webkit-user-select:none; }
-      .divider { height:1px; margin:4px 3px; background:#3b3b40; }
+      .divider { height:1px; margin:4px 3px; background:var(--line); }
       #menu:focus { outline:none; }
       button { display:flex; align-items:center; gap:10px; width:100%; height:30px;
         padding:0 8px; border:0; border-radius:5px; color:inherit; background:transparent;
         font:inherit; text-align:left; cursor:pointer; }
-      button:hover,button:focus-visible { outline:none; background:#38383e; }
-      button:active { background:#44444b; }
-      button svg { flex:none; width:16px; height:16px; color:#d0d0d5; }
-      button[aria-checked="true"] svg { color:#ed6778; fill:currentColor; }
+      button:hover,button:focus-visible { outline:none; background:var(--hover); }
+      button:active { background:var(--pressed); }
+      button svg { flex:none; width:16px; height:16px; color:var(--icon); }
+      button[aria-checked="true"] svg { color:var(--liked); fill:currentColor; }
     </style>
     <section id="panel">
       <div id="song-title"></div>
       <div class="divider" aria-hidden="true"></div>
       <div id="menu" role="menu" aria-label="网易云音乐托盘菜单" tabindex="-1">
+        ${menuItem("open", "open", "显示主窗口")}
         ${menuItem("previous", "previous", "上一首")}
         ${menuItem("toggle", state.playing ? "pause" : "play", state.playing ? "暂停" : "播放")}
         ${menuItem("next", "next", "下一首")}
@@ -98,12 +106,25 @@
     return close;
   }
 
+  // Align the lower-left corner with the click. Flip only the axis that does not fit.
+  function positionPopup(bounds, point) {
+    bounds.topmost = true;
+    if (!point) return;
+    const gap = Math.round(3 * bounds.factor);
+    const { width, height } = bounds;
+    const { left, top, right, bottom } = point.work;
+    const x = point.x + width <= right ? point.x : point.x - width;
+    const y = point.y - gap - height >= top ? point.y - gap - height : point.y + gap;
+    bounds.x = Math.round(Math.max(left, Math.min(x, right - width)));
+    bounds.y = Math.round(Math.max(top, Math.min(y, bottom - height)));
+  }
+
   function start() {
     if (!namespace._trayMenuToken || !root.document.body) return;
     var token = namespace._trayMenuToken, state;
     try { state = JSON.parse(root.localStorage.getItem(stateKey)); } catch (_) {}
     if (!state || state.token !== token) { root.close(); return; }
-    root.document.body.style.cssText = "margin:0;height:100vh;background:#252529;overflow:hidden;";
+    root.document.body.style.cssText = "margin:0;height:100vh;background:" + background(state) + ";overflow:hidden;";
     var host = root.document.createElement("div");
     root.document.body.appendChild(host);
     var closing = false;
@@ -132,6 +153,7 @@
         !Number.isFinite(bounds.factor) || bounds.width <= 0 || bounds.height <= 0 || bounds.factor <= 0) {
       close(); return;
     }
+    positionPopup(bounds, root.__NiceNCMTrayPoint);
     function isCurrent() {
       return !closing && JSON.parse(root.localStorage.getItem(stateKey))?.token === token;
     }
@@ -147,6 +169,8 @@
       // This channel belongs to the popup, even when its owner is hidden in the tray.
       root.addEventListener("blur", close, { once: true });
       await native.callArgs("winhelper.showWindow", ["show"]);
+      if (!isCurrent()) return close();
+      native.callArgs("winhelper.bringWindowToTop", []).catch(function () {});
       while (isCurrent()) {
         // CEF can report a visible document while Windows still hides its window.
         var info = await native.callArgs("winhelper.getWindowInfo", ["status"]);
@@ -164,6 +188,6 @@
     show().catch(close);
   }
 
-  namespace._trayMenuUi = Object.freeze({ showFallback: showFallback });
+  namespace._trayMenuUi = Object.freeze({ showFallback, positionPopup, background });
   namespace._startTrayMenu = start;
 })(window);

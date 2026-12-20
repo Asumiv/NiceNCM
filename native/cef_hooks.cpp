@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <mutex>
 #include <string>
-#include <string_view>
 #include <unordered_map>
 
 #include "MinHook.h"
@@ -99,18 +98,31 @@ bool prepareRuntime() {
     return true;
 }
 
-std::uint64_t bindWindow(cef_browser_t* browser, std::wstring_view url) {
-    // The tray is an independent CEF window that also uses app.html.
-    if (!browser || url.find(L"nicencm-tray=") != std::wstring_view::npos ||
+HWND browserHandle(cef_browser_t* browser, bool tray) {
+    if (!browser ||
         browser->base.size < offsetof(cef_browser_t, is_popup) + sizeof(browser->is_popup) ||
-        !browser->is_popup || browser->is_popup(browser) || !browser->get_host) return 0;
+        (!tray && (!browser->is_popup || browser->is_popup(browser))) || !browser->get_host) return 0;
     auto* host = browser->get_host(browser);
     if (!host) return 0;
     HWND window{};
     if (host->base.size >= offsetof(cef_browser_host_t, get_window_handle) + sizeof(host->get_window_handle) &&
         host->get_window_handle) window = host->get_window_handle(host);
     if (host->base.release) host->base.release(&host->base);
-    return window_frame::bind(window);
+    return window;
+}
+
+// Capture the pointer and its monitor before the popup document starts loading.
+std::wstring trayPlacement() {
+    POINT point{};
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetCursorPos(&point) ||
+        !GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor)) return {};
+    const auto& work = monitor.rcWork;
+    return L"window.__NiceNCMTrayPoint={x:" + std::to_wstring(point.x) +
+           L",y:" + std::to_wstring(point.y) + L",work:{left:" + std::to_wstring(work.left) +
+           L",top:" + std::to_wstring(work.top) + L",right:" + std::to_wstring(work.right) +
+           L",bottom:" + std::to_wstring(work.bottom) + L"}};\n";
 }
 
 void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
@@ -131,7 +143,10 @@ void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
     if (!isTargetPage(urlText) || g_runtime.empty()) return;
 
     std::wstring source;
-    if (const auto page = bindWindow(browser, urlText))
+    if (urlText.find(L"nicencm-tray=") != std::wstring::npos) {
+        window_frame::watchTray(browserHandle(browser, true));
+        source = trayPlacement() + g_runtime;
+    } else if (const auto page = window_frame::bind(browserHandle(browser, false)))
         source = L"window.__NiceNCMWindowPage=\"" + std::to_wstring(page) + L"\";\n" + g_runtime;
     const auto& code = source.empty() ? g_runtime : source;
     cef_string_t script{};

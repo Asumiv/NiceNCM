@@ -64,19 +64,16 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     button { all:unset; display:flex; align-items:center; cursor:pointer; border-radius:7px }
     .icon { justify-content:center; color:var(--dim); width:26px; height:26px; border-radius:50% }
     #close { margin-left:auto }
-    #back { margin-left:-5px }
-    .icon:hover, #open:hover { background:#9198a51f; color:var(--accent) }
+    .icon:hover { background:#9198a51f; color:var(--accent) }
     :focus { outline:none; }
     .row { justify-content:space-between; color:var(--dim) }
     .row + .row { margin-top:10px }
     .status { gap:7px }
     .status:before { content:""; width:7px; height:7px; border-radius:50%; background:#21ba81 }
-    #music-error { display:block; margin-top:8px; color:var(--accent) }
+    #music-error, #cc-message { display:block; margin-top:8px; color:var(--accent) }
     footer { justify-content:space-between; border-top:1px solid var(--line); margin-top:14px; padding-top:8px }
-    #center-open { flex:1; gap:9px; margin-left:-8px; padding:8px; font-weight:600 }
-    #center-open:hover { background:#9198a51f; color:var(--accent) }
-    #open { padding:8px; color:var(--dim); margin-right:-8px }
-    #open svg:last-child { display:none }
+    #center-open { flex:1; gap:9px; margin:0 -8px; padding:8px; font-weight:600 }
+    #center-open:hover, #center-open:focus-visible { background:#9198a51f; color:var(--accent) }
     .themes { display:flex; padding:3px; margin:9px 0 12px; border-radius:10px; background:var(--track) }
     label { flex:1; position:relative; cursor:pointer }
     input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
@@ -112,12 +109,6 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   <section role="dialog" aria-label="NiceNCM">
     <header>
       <div class="title" id="brand"><div class="logo">${wave}</div><strong>NiceNCM</strong><small></small></div>
-      <div class="title" id="settings-title" hidden>
-        <button class="icon" id="back" aria-label="返回状态面板"><svg width="18" height="18" viewBox="0 0 20 20"
-          fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M9 4l-6 6 6 6M3 10h14"/></svg></button>
-        <strong>插件设置</strong>
-      </div>
       <button class="icon" id="close" type="button" aria-label="关闭"><svg width="16" height="16" viewBox="0 0 16 16"
         stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l10 10M3 13L13 3"/></svg></button>
     </header>
@@ -127,58 +118,22 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       <button type="button" id="update-available" hidden></button>
       <small id="music-error" role="alert" hidden></small>
       <footer>
-        <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)" hidden>
+        <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="12" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/></svg>控制中心
         </button>
-        <button id="open" title="插件设置" aria-label="插件设置"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
-          <path d="M10 2h4l.6 2.5 2.1.9L19 4l2.8 4-2 1.7v4.6l2 1.7-2.8 4-2.3-1.4-2.1.9L14 22h-4l-.6-2.5-2.1-.9L5 20l-2.8-4 2-1.7V9.7L2.2 8 5 4l2.3 1.4 2.1-.9Z"/>
-          <circle cx="12" cy="12" r="3.4"/></svg>
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-            stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>
-        </button>
       </footer>
-    </div>
-    <div id="settings" hidden>
-      <div id="panel-options"><div id="theme-label">面板主题</div>
-      <div class="themes" role="radiogroup" aria-labelledby="theme-label">
-        <label><input type="radio" name="theme" value="auto"><span title="跟随网易云音乐">
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14v3M6 17h8"/></svg>跟随</span></label>
-        <label><input type="radio" name="theme" value="light"><span>
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-            <circle cx="10" cy="10" r="4"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3M4 4l2 2m8 8 2 2M4 16l2-2m8-8 2-2"/></svg>浅色</span></label>
-        <label><input type="radio" name="theme" value="dark"><span>
-          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
-            stroke-linejoin="round"><path d="M17.5 12A7.8 7.8 0 018 2.5 7.8 7.8 0 1017.5 12Z"/></svg>深色</span></label>
-      </div>
-      <button role="switch" id="highlight">高亮顶栏声波图标</button>
-      <small role="status" id="save-status" hidden></small>
-      </div>
-      <div class="update">
-        <div class="row"><span>当前版本 <b id="update-version"></b></span>
-          <button type="button" id="check-update" aria-describedby="update-status">检查更新</button>
-        </div>
-        <small id="update-status" role="status">启动时与运行期间每小时检查，不会自动安装。</small>
-        <small id="update-checked" hidden></small>
-        <details id="update-notes" hidden><summary>更新日志</summary><pre></pre></details>
-        <small id="update-guide" hidden>请到 GitHub 发布页查看更新内容并下载安装器。</small>
-        <button type="button" id="download-update" hidden>下载安装器</button>
-        <button type="button" id="release-link" hidden>查看 GitHub 发布页 ↗</button>
-        <small id="release-open-error" role="status" hidden>未能打开浏览器，可复制下方链接。</small>
-        <input id="release-address" type="text" aria-label="GitHub 链接" readonly hidden>
-      </div>
     </div>
   </section>`;
   shadow.querySelector('#brand small').textContent = 'v' + manifest.version;
   const panel = shadow.querySelector('section');
-  const musicError = shadow.getElementById('music-error');
+
   let modeSwitching = false;
   function showError(message) {
-    musicError.hidden = !message;
-    musicError.textContent = message || '';
+    for (const error of shadow.querySelectorAll('#music-error, #cc-message')) {
+      error.hidden = !message;
+      error.textContent = message || '';
+    }
   }
-  showError(ui?.lastError);
   async function switchMode(next) {
     if (!ui || modeSwitching || trigger.disabled || !['original', 'spotify'].includes(next) ||
         next === (inSpotify ? 'spotify' : 'original')) return;
@@ -190,28 +145,27 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       return;
     }
     modeSwitching = true;
-    center?.setSwitching(true);
+    center.setSwitching(true);
     try { await ui.setMode(next); }
     catch (error) {
       showError(error.message);
       modeSwitching = false;
-      center?.setSwitching(false);
+      center.setSwitching(false);
     }
   }
-  const settingsPage = shadow.getElementById('settings');
-  const openButton = shadow.getElementById('open');
-  const backButton = shadow.getElementById('back');
   const closeButton = shadow.getElementById('close');
+  const center = window.NiceNCM._createControlCenter({
+    shadow, manifest, ui, wave, close: () => closeButton.click(), readUpdates, switchMode
+  });
+  showError(ui?.lastError);
   const themes = shadow.querySelectorAll('input[name=theme]');
   const highlight = shadow.getElementById('highlight');
 
-  const createCenter = window.NiceNCM?._createControlCenter;
-  let center;
   function applyPreferences() {
     const rgb = getComputedStyle(host).color.match(/\d+/g);
     panel.classList.toggle('dark', preferences.theme === 'dark' ||
       (preferences.theme === 'auto' && Number(rgb?.[1]) > 160));
-    center?.setDark(panel.classList.contains('dark'));
+    center.setDark(panel.classList.contains('dark'));
     trigger.classList.toggle('highlight', preferences.highlight);
     for (const input of themes) input.checked = input.value === preferences.theme;
     highlight.setAttribute('aria-checked', preferences.highlight);
@@ -280,7 +234,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     badge.hidden = !newest || newest.tag === seenTag;
     trigger.title = badge.hidden ? triggerTitle : 'NiceNCM：发现新版本 ' + displayVersion(newest.tag);
     updateHint.hidden = !newest;
-    center?.notify(!badge.hidden);
+    center.notify(!badge.hidden);
     if (newest) updateHint.textContent = '发现新版本 ' + displayVersion(newest.tag) + ' →';
   }
 
@@ -359,7 +313,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     try {
       const result = await updateCheck.check(manifest.version, { manual: true });
       rememberUpdate(result);
-      if ((!settingsPage.hidden || center?.updatesVisible()) && popup.isConnected && result.status === 'update') markSeen();
+      if (center.updatesVisible() && popup.isConnected && result.status === 'update') markSeen();
       renderUpdate(result);
     } catch (_) {
       const result = { status: 'unavailable', releaseUrl: updateCheck.releases };
@@ -368,62 +322,38 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     } finally { checkUpdate.disabled = false; }
   };
 
-  updateHint.onclick = () => { if (createCenter) openCenter('updates'); else openButton.click(); };
+  updateHint.onclick = () => openCenter('updates');
   updateCheck?.start?.(manifest.version, result => {
     if (checkUpdate.disabled) return;
     rememberUpdate(result);
     if (result.status === 'update' && result.tag !== seenTag) revealUpdate();
-    else if (popup.isConnected && (!settingsPage.hidden || center?.updatesVisible())) readUpdates();
+    else if (popup.isConnected && center.updatesVisible()) readUpdates();
   });
   window.addEventListener('storage', event => {
     if (event.key === seenKey) { seenTag = seenForLaunch(event.newValue); paintBadge(); }
   });
 
-  function showSettings(show) {
-    settingsPage.hidden = !show;
-    shadow.getElementById('settings-title').hidden = !show;
-    shadow.getElementById('overview').hidden = show;
-    shadow.getElementById('brand').hidden = show;
-    panel.setAttribute('aria-label', show ? 'NiceNCM 插件设置' : 'NiceNCM');
-    panel.scrollTop = 0;
-    if (show) readUpdates();
-  }
-  openButton.onclick = () => {
-    showSettings(true);
-    backButton.focus();
-  };
-  backButton.onclick = () => {
-    showSettings(false);
-    openButton.focus();
-  };
-
   function openCenter(page) {
     if (!popup.isConnected) trigger.click();
     if (!popup.isConnected) return;
     try {
-      if (!center) center = createCenter({
-        shadow, manifest, ui, wave, close: () => closeButton.click(), readUpdates, switchMode
-      });
       center.setSwitching(modeSwitching);
       center.open(panel.classList.contains('dark'), !badge.hidden, page);
-    } catch (_) { showError('暂时无法打开控制中心，可先使用插件设置。'); }
+    } catch (_) { showError('暂时无法打开控制中心，请重试。'); }
   }
   const centerButton = shadow.getElementById('center-open');
-  if (createCenter) {
-    centerButton.hidden = false;
-    centerButton.onclick = () => openCenter('themes');
-    window.addEventListener('keydown', event => {
-      if (event.code !== 'KeyP' || !event.ctrlKey || !event.shiftKey || event.altKey ||
-          event.repeat || !host.isConnected || trigger.disabled || document.fullscreenElement) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (center?.visible()) closeButton.click();
-      else centerButton.click();
-    }, true);
-  }
-  function resized() { if (!center?.visible()) close(); }
+  centerButton.onclick = () => openCenter('themes');
+  window.addEventListener('keydown', event => {
+    if (event.code !== 'KeyP' || !event.ctrlKey || !event.shiftKey || event.altKey ||
+        event.repeat || !host.isConnected || trigger.disabled || document.fullscreenElement) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (center.visible()) closeButton.click();
+    else centerButton.click();
+  }, true);
+  function resized() { if (!center.visible()) close(); }
   function close() {
-    center?.hide();
+    center.hide();
     popup.remove();
     trigger.setAttribute('aria-expanded', 'false');
     document.removeEventListener('pointerdown', outside, true);
@@ -433,17 +363,16 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
 
   function outside(event) {
-    if (center?.visible()) return;
+    if (center.visible()) return;
     const path = event.composedPath();
     if (!path.includes(host) && !path.includes(popup)) close();
   }
 
   function escape(event) {
     if (event.key !== 'Escape') return;
-    if (center?.visible()) return;
+    if (center.visible()) return;
     event.stopPropagation();
-    if (settingsPage.hidden) closeButton.click();
-    else backButton.click();
+    closeButton.click();
   }
 
   closeButton.onclick = () => {
@@ -454,7 +383,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     event.stopPropagation();
     if (popup.isConnected) return close();
     const rect = host.getBoundingClientRect();
-    showSettings(false);
+    panel.scrollTop = 0;
     applyPreferences();
     shadow.querySelector('#version').textContent = window.APP_CONF?.appver || '桌面版';
     document.body.append(popup);
@@ -468,24 +397,21 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     document.addEventListener('keydown', escape, true);
     window.addEventListener('resize', resized);
     window.addEventListener('hashchange', resized);
-    if (!event.detail) openButton.focus();
+    if (!event.detail) centerButton.focus();
   };
 
   function revealUpdate() {
     if (!host.isConnected || !newest || newest.tag === seenTag || checkUpdate.disabled) return;
-    if (center?.visible()) {
+    if (center.visible()) {
       if (center.updatesVisible()) { renderUpdate(newest); markSeen(); }
       return;
     }
-    if (createCenter) { openCenter('updates'); return; }
-    if (!popup.isConnected) trigger.click();
-    showSettings(true);
-    panel.scrollTop = panel.scrollHeight;
+    openCenter('updates');
   }
 
   function mount() {
     if (host.isConnected && anchor?.isConnected) return;
-    if (!center?.visible()) close();
+    if (!center.visible()) close();
     const settings = document.querySelector(settingsSelector);
     if (!settings) return;
     // 3.1 wraps the icon in a badge. Insert beside that wrapper, not inside it.

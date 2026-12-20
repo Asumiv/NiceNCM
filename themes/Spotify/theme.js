@@ -886,7 +886,7 @@
     shadow.host.style.cssText = "position:fixed;inset:0;z-index:2147483646;";
     shadow.innerHTML = '<style>' + namespace._musicStyles + '</style>' + `
       <div class="app">
-        <header class="window-bar" data-window-drag><span id="shell-status" role="status" aria-live="polite"></span><div class="window-actions"><button class="icon-button" id="settings" title="NiceNCM 设置" aria-label="NiceNCM 设置">${icon("settings")}</button><button class="icon-button" id="refresh" title="刷新界面" aria-label="刷新界面">${icon("refresh")}</button><button id="plugin-entry" aria-label="NiceNCM" title="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button></div><div class="window-buttons"><button id="window-minimize" class="window-button" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><button id="window-maximize" class="window-button" aria-label="最大化" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/></svg></button><button id="window-close" class="window-button" aria-label="关闭网易云音乐" title="退出网易云音乐">${icon("close")}</button></div></header>
+        <header class="window-bar" data-window-drag><span id="shell-status" role="status" aria-live="polite"></span><div class="window-actions"><button class="icon-button" id="settings" title="NiceNCM 设置" aria-label="NiceNCM 设置">${icon("settings")}</button><button class="icon-button" id="refresh" title="刷新界面" aria-label="刷新界面">${icon("refresh")}</button><button id="plugin-entry" aria-label="NiceNCM" title="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button></div><div class="window-buttons"><button id="window-minimize" class="window-button" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><button id="window-maximize" class="window-button" aria-label="最大化" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/></svg></button><button id="window-close" class="window-button" aria-label="最小化到系统托盘" title="最小化到系统托盘">${icon("close")}</button></div></header>
         <div class="resize-handles" aria-hidden="true"><div data-resize="topleft"></div><div data-resize="topright"></div><div data-resize="bottomleft"></div><div data-resize="bottomright"></div><div data-resize="right"></div></div>
         <aside class="sidebar" aria-label="音乐导航">
           <div class="brand"><span class="brand-icon">${icon("music")}</span><span>NiceNCM</span></div>
@@ -1361,6 +1361,9 @@
       if (listening) { listening.update(recording ? player.getState() : null); drawReport(); }
       var view = $("#lyrics-view");
       prefs = values;
+      const closeButton = $("#window-close");
+      closeButton.title = values.closeBehavior === "exit" ? "退出网易云音乐" : "最小化到系统托盘";
+      closeButton.setAttribute("aria-label", closeButton.title);
       appearance();
       displayAux(values.lyricsDisplay || "translation");
       drawSidebarPlaylists();
@@ -2660,7 +2663,7 @@
     $("#plugin-entry").addEventListener("nicencm-return-original", returnToOriginal);
     $("#window-minimize").onclick = function () { windowAction(windowControls.minimize); };
     $("#window-maximize").onclick = function () { windowAction(toggleMaximize); };
-    $("#window-close").onclick = function () { navigate(windowControls.close); };
+    $("#window-close").onclick = function () { if (!leaving) windowAction(() => music.close()); };
     var windowBar = $(".window-bar");
     function interactive(event) { return !!event.target.closest("button,input,label,a,[contenteditable]"); }
     windowBar.addEventListener("mousedown", function (event) {

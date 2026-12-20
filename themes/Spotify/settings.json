@@ -5,6 +5,7 @@
   "sidebarWidth": {"type":"range","label":"侧栏宽度","default":260,"min":200,"max":340,"step":10,"unit":"px"},
   "radius": {"type":"range","label":"面板圆角","default":8,"min":0,"max":24,"step":2,"unit":"px"},
   "tint": {"type":"range","label":"主页色彩浓度","default":12,"min":0,"max":40,"step":2,"unit":"%"},
+  "closeBehavior": {"type":"select","label":"点击关闭按钮时","default":"tray","options":{"tray":"最小化到系统托盘","exit":"退出网易云音乐"}},
   "playlistOrder": {"type":"select","label":"侧栏歌单排序","default":"original","options":{"original":"默认","name":"按名称","count":"按歌曲数"}},
   "recordTime": {"type":"boolean","label":"在本机记录听歌时长","default":true},
   "libraryFirst": {"type":"boolean","label":"主页优先展示我的歌单","default":false},

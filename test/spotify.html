@@ -118,7 +118,9 @@
     setLiked:async (song,id,value)=>{ votes++; if(failVote) throw new Error("模拟失败"); return value; }
   };
   const library = NiceNCM._createLibrarySession(sdk, player, noop, noop, fail);
+  let closeRequests = 0;
   const music = {
+    close: async () => { closeRequests++; },
     library, player, volume: () => .7, initialized: library.initialize(), ready: Promise.resolve(),
     play: async (song, options) => plays.push({ song, ...options }), onError: () => noop,
     lyrics: { setExternalEnabled() { throw Error("外部歌词不应由旧设置控制"); }, subscribe(fn) { onLyrics = fn; return noop; }, setVisible(open) {
@@ -191,6 +193,12 @@
   async function run() {
     await settle();
     if (location.hash === "#window-corners") {
+      check($("#window-close").title === "最小化到系统托盘", "关闭默认隐藏到托盘");
+      await click("#window-close");
+      settings.set("closeBehavior", "exit");
+      check($("#window-close").getAttribute("aria-label") === "退出网易云音乐", "关闭提示跟随设置");
+      await click("#window-close");
+      check(closeRequests === 2, "关闭按钮交由音乐会话处理");
       const grips = $(".resize-handles"), header = $(".window-bar");
       const corners = ["topleft", "topright", "bottomleft", "bottomright", "right"];
       check(frameStates.join() === "true" && !grips.hidden, "普通窗口启用四角并保留缩放手柄");
@@ -693,9 +701,7 @@
     await click("#plugin-entry");
     const panel = document.getElementById("nicencm-panel").shadowRoot;
     check(!attempts && !panel.getElementById("spotify") && !panel.getElementById("center-open").hidden, "声波入口保留控制中心且不重复提供切换按钮");
-    panel.getElementById("open").click();
-    check(!panel.getElementById("settings").hidden, "打开插件设置");
-    panel.getElementById("back").click();
+    check(!panel.querySelector("#open, #settings"), "声波菜单不再提供独立插件设置");
     panel.getElementById("center-open").click();
     check(panel.getElementById("control-center").open && panel.querySelector('[data-theme-mode="spotify"]').getAttribute('aria-pressed') === 'true',
       "Spotify 卡片显示正在使用");

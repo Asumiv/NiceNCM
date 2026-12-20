@@ -34,7 +34,7 @@
     }
     win.__NiceNCMLaunch = launch;
     win.APP_CONF = { appver: '3.1.44.205670' };
-    win.NiceNCM = { _updateCheck: updateCheck };
+    win.NiceNCM = { _updateCheck: updateCheck, on: () => () => {} };
     Object.defineProperty(win, 'localStorage', { get() {
       if (blocked) throw new Error('storage blocked');
       return {
@@ -43,6 +43,13 @@
         removeItem: key => data.delete(key)
       };
     } });
+    await new Promise((resolve, reject) => {
+      const center = doc.createElement('script');
+      center.src = new URL('../src/ui/control-center.js', location.href);
+      center.onload = resolve;
+      center.onerror = reject;
+      doc.body.append(center);
+    });
     if (bridgeFetch) {
       win.__NiceNCMToken = 'local-fixture';
       win.fetch = bridgeFetch;
@@ -70,27 +77,29 @@
     const click = selector => find(selector).click();
     const escape = () => doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     const outside = () => doc.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    return { frame, trigger, panel, find, click, escape, outside };
+    const open = page => { click('#center-open'); click('[data-page=' + page + ']'); };
+    return { frame, trigger, panel, find, click, escape, outside, open };
   }
 
   try {
     const key = 'NiceNCM.panel.settings';
     const data = new Map([[key, JSON.stringify({ showVersion: false, closeOutside: false })]]);
     const a = await mount(data);
-    check(!a.find('#overview').hidden && a.find('#settings').hidden && !a.find('#spotify'), '默认打开状态面板，不显示重复切换按钮');
+    check(!a.find('#overview').hidden && !a.find('#settings, #open') && !a.find('#spotify'), '默认打开状态面板，不显示重复切换按钮');
     check(!a.find('#client').hidden && a.find('#version').textContent === '3.1.44.205670', '旧设置不影响版本显示');
     a.outside();
     check(!a.panel.host.isConnected, '旧设置不影响点击外部收起');
     a.trigger.click();
-    a.click('#open');
+    check(a.panel.activeElement === a.find('#center-open'), '键盘打开后聚焦控制中心');
+    a.open('options');
     check(a.panel.querySelectorAll('[role=switch]').length === 1 && a.find('#highlight'), '只保留图标高亮开关');
-    check(a.panel.activeElement === a.find('#back'), '进入设置后聚焦返回按钮');
     a.click('[value=dark]');
     check(a.find('section.dark'), '深色立即生效');
     a.click('#highlight');
     check(Object.keys(JSON.parse(data.get(key))).sort().join(',') === 'highlight,theme', '不再写入旧开关');
-    a.escape();
-    check(!a.find('#client').hidden && a.panel.activeElement === a.find('#open'), 'Esc 返回状态页');
+    a.find('#control-center').dispatchEvent(new Event('cancel', { cancelable: true }));
+    check(!a.panel.host.isConnected, '取消控制中心后收起菜单');
+    a.trigger.click();
     a.escape();
     check(!a.panel.host.isConnected && a.trigger.matches('.highlight'), 'Esc 收起面板且保留高亮');
     a.frame.remove();
@@ -98,15 +107,16 @@
     const b = await mount(data);
     check(b.find('section.dark') && !b.find('#client').hidden && b.trigger.matches('.highlight'),
       '重新加载后恢复设置');
-    b.click('#open');
-    check(!b.find('#reset') && !b.find('#settings footer') && b.find('#save-status').hidden, '设置页不显示保存与重置栏');
-    b.click('#back');
+    b.open('options');
+    check(!b.find('#reset') && !b.find('#cc-page-options footer') && b.find('#save-status').hidden, '设置页不显示保存与重置栏');
+    b.click('#cc-close');
+    b.trigger.click();
     check(!b.find('#client').hidden, '返回后版本仍可见');
     b.outside();
     check(!b.panel.host.isConnected, '点击外部收起');
 
     const blocked = await mount(data, true);
-    blocked.click('#open');
+    blocked.open('options');
     blocked.click('[value=light]');
     check(blocked.find('#save-status').textContent.includes('仅本次'), '存储不可用时显示提示');
     blocked.frame.remove();
@@ -122,7 +132,7 @@
       },
       async openRelease(url) { opened = url; }
     });
-    updatePage.click('#open');
+    updatePage.open('updates');
     check(checks === 0 && updatePage.find('#update-version').textContent === 'v0.2.0', '设置页不会自动检查');
     updatePage.click('#check-update');
     updatePage.click('#check-update');
@@ -148,7 +158,7 @@
       }
     }, undefined, 'spotify');
     check(!spotify.find('#spotify'), 'Spotify 快捷面板没有切换按钮');
-    spotify.click('#open');
+    spotify.open('updates');
     spotify.click('#check-update');
     await new Promise(resolve => setTimeout(resolve, 0));
     spotify.click('#release-link');
@@ -162,7 +172,7 @@
     const cached = await mount(new Map(), false, {
       async check() { return { status: 'current', cached: true, checkedAt: Date.now() - 1000, releaseUrl }; }
     });
-    cached.click('#open');
+    cached.open('updates');
     cached.click('#check-update');
     await new Promise(resolve => setTimeout(resolve, 0));
     check(cached.find('#update-status').textContent.includes('上次检查时') &&
@@ -192,7 +202,7 @@
     await atomRequested;
     await new Promise(resolve => setTimeout(resolve, 0));
     check(fetched.join(',') === 'check-update,update-notes' &&
-      !automatic.find('#settings').hidden && !automatic.find('#download-update').hidden, '启动时自动弹出更新设置并提供下载');
+      automatic.find('#control-center').open && !automatic.find('#cc-page-updates').hidden && !automatic.find('#download-update').hidden, '启动时自动弹出更新设置并提供下载');
     const notes = automatic.find('#update-notes pre').textContent;
     check(!automatic.find('#update-notes').hidden && notes.includes('新增中文更新 🧪') &&
       notes.includes('修复播放') && !notes.includes('不能显示') && !notes.includes('恶意脚本'),
@@ -212,8 +222,8 @@
     const restart = await mount(updateData, false, scheduler, undefined, 'spotify', 'second');
     restart.outside();
     notify(update);
-    check(restart.panel.host.isConnected && !restart.find('#settings').hidden, '重启后同一版本再次弹窗');
-    restart.outside();
+    check(restart.panel.host.isConnected && restart.find('#control-center').open && !restart.find('#cc-page-updates').hidden, '重启后同一版本再次弹窗');
+    restart.click('#cc-close');
     notify(update);
     check(!restart.panel.host.isConnected, '每小时检查同一版本不重复弹窗');
     notify({ ...update, tag: 'v0.4.3' });
@@ -234,9 +244,10 @@
       requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(); }));
     });
     for (const page of pages) page.trigger.click();
-    light.click('#open');
-    dark.click('#open');
+    dark.open('options');
     dark.click('[value=dark]');
+    dark.click('#cc-close');
+    dark.trigger.click();
     for (const page of pages) {
       page.panel.activeElement?.blur();
       const section = page.find('section');

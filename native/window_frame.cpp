@@ -152,6 +152,72 @@ bool render(const Target& target, bool round) {
     return true;
 }
 
+constexpr wchar_t kTrayIdentity[] = L"NiceNCM.Tray.Popup";
+struct TrayWatch {
+    HWND window{};
+    UINT_PTR timer{};
+    ULONGLONG deadline{}, raised{};
+};
+thread_local TrayWatch tray;
+
+void endWatch() {
+    if (!tray.timer) return;
+    KillTimer(nullptr, tray.timer);
+    if (GetPropW(tray.window, kTrayIdentity) == reinterpret_cast<HANDLE>(tray.timer))
+        RemovePropW(tray.window, kTrayIdentity);
+    tray = {};
+}
+
+// Explorer can keep the overflow flyout in a higher band even than HWND_TOPMOST.
+// Leave the click anchor intact unless the shell actually intercepts menu clicks.
+void avoidOcclusion(HWND menu) {
+    const WindowDpi scope(menu);
+    RECT box{};
+    if (!GetWindowRect(menu, &box)) return;
+    const LONG gap = MulDiv(6, scope.dpi, 96);
+    const LONG width = box.right - box.left, height = box.bottom - box.top;
+    for (LONG x : {box.left + gap, box.left + width / 2, box.right - gap}) {
+        for (LONG y : {box.bottom - gap, box.top + height / 2, box.top + gap}) {
+            HWND cover = GetAncestor(WindowFromPoint({x, y}), GA_ROOT);
+            if (!cover || cover == menu) continue;
+            RECT panel{};
+            MONITORINFO info{};
+            info.cbSize = sizeof(info);
+            if (!GetWindowRect(cover, &panel) ||
+                !GetMonitorInfoW(MonitorFromWindow(menu, MONITOR_DEFAULTTONEAREST), &info)) continue;
+            const auto& work = info.rcWork;
+            LONG left = box.left, top = box.top;
+            if (panel.top - height - gap >= work.top) top = panel.top - height - gap;
+            else if (panel.left - width - gap >= work.left) left = panel.left - width - gap;
+            else if (panel.right + width + gap <= work.right) left = panel.right + gap;
+            else if (panel.bottom + height + gap <= work.bottom) top = panel.bottom + gap;
+            else continue;
+            SetWindowPos(menu, HWND_TOPMOST, left, top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            return;
+        }
+    }
+}
+
+void CALLBACK checkTray(HWND, UINT, UINT_PTR timer, DWORD) {
+    if (timer != tray.timer) return;
+    const auto now = GetTickCount64();
+    const auto menu = tray.window;
+    if (now >= tray.deadline || GetPropW(menu, kTrayIdentity) != reinterpret_cast<HANDLE>(timer) ||
+        GetPropW(menu, kWindowIdentity)) return endWatch();
+    if (!IsWindowVisible(menu)) {
+        if (tray.raised) endWatch();
+        return;
+    }
+    if (!tray.raised) {
+        tray.raised = now;
+        SetWindowPos(menu, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOOWNERZORDER);
+        SetForegroundWindow(menu);
+    } else if (now - tray.raised >= 80) {
+        endWatch();
+        avoidOcclusion(menu);
+    }
+}
+
 bool readNumber(std::string_view& text, std::uint64_t& value) {
     const auto end = text.find(' ');
     if (end == std::string_view::npos || end == 0) return false;
@@ -163,6 +229,19 @@ bool readNumber(std::string_view& text, std::uint64_t& value) {
 }
 
 }  // namespace
+
+void watchTray(HWND browserWindow) {
+    // CEF's UI thread pumps the timer. Never promote the main music window.
+    endWatch();
+    HWND menu = browserWindow ? GetAncestor(browserWindow, GA_ROOT) : nullptr;
+    DWORD pid{};
+    if (!menu || !GetWindowThreadProcessId(menu, &pid) || pid != GetCurrentProcessId() ||
+        GetPropW(menu, kWindowIdentity)) return;
+    const auto timer = SetTimer(nullptr, 0, 20, checkTray);
+    if (!timer) return;
+    tray = {menu, timer, GetTickCount64() + 2500, 0};
+    if (!SetPropW(menu, kTrayIdentity, reinterpret_cast<HANDLE>(timer))) endWatch();
+}
 
 std::uint64_t bind(HWND browserWindow) {
     const auto window = browserWindow ? GetAncestor(browserWindow, GA_ROOT) : nullptr;

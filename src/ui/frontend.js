@@ -201,7 +201,7 @@
       }
     }
     const headings = {
-      appearance:['visual','显示'], sidebarWidth:['visual','布局'],
+      appearance:['visual','显示'], sidebarWidth:['visual','布局'], closeBehavior:['visual','窗口'],
       playlistOrder:['library','音乐库'], libraryFirst:['library','主页内容'],
       motion:['lyrics','播放背景'], wordGlow:['lyrics','歌词']
     };
@@ -374,7 +374,9 @@
     const host = document.createElement('div');
     host.id = 'nicencm-spotify';
     document.body.appendChild(host);
-    session = app.sdk.music.createSession({ whenReady: app.whenReady, persist: true });
+    session = app.sdk.music.createSession({
+      whenReady: app.whenReady, persist: true, getCloseBehavior: () => settings.get().closeBehavior
+    });
     root.addEventListener('pagehide', () => {
       clearTimeout(starting);
       try { cleanup?.(); } finally { session.dispose().catch(console.error); }
@@ -397,7 +399,10 @@
     const trayToken = params.get('nicencm-tray');
     if (trayToken) {
       app._trayMenuToken = trayToken;
-      replaceDocument();
+      // The provisional document is discarded during navigation, including its listeners.
+      await documentReady();
+      await replaceDocument();
+      await app.whenReady();
       app._startTrayMenu();
       return;
     }
@@ -438,6 +443,11 @@
     start, setMode, openSettings,
     get lastError() { return lastError; },
     get mode() { return mode(); },
+    get colorScheme() {
+      const appearance = settings.get().appearance;
+      if (appearance === 'system') return root.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      return appearance === 'light' ? 'light' : 'dark';
+    },
     get music() { return session?.view; }
   });
 })(framework, window);

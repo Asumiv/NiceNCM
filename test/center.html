@@ -74,7 +74,7 @@ button { background:none; color:inherit; border:0 }
     const panel=document.getElementById('nicencm-panel').shadowRoot;
     const $=s=>panel.querySelector(s);
     const click=s=>{ const b=$(s);check(b?.getClientRects().length && !b.disabled,s);b.click(); };
-    check(!$('#overview #spotify') && !$('[data-theme-mode]') &&
+    check(!$('#overview #spotify') && !$('section [data-theme-mode], #open, #settings') &&
       $('#overview .status').textContent==='已加载' && $('#overview #version').textContent.includes('3.1') &&
       !$('#center-open').hidden, '快捷面板保留插件状态、版本与控制中心入口，没有重复切换按钮');
     click('#center-open');
@@ -138,9 +138,11 @@ button { background:none; color:inherit; border:0 }
     check($('#control-center').open,'快捷键打开');
     $('#control-center').dispatchEvent(new Event('cancel',{cancelable:true}));
     check(!panel.host.isConnected,'取消');
-    entry.click();click('#open');
-    check(!$('#settings').hidden && !$('#update-notes').hidden,'返回快捷面板');
-    click('#back');click('#center-open');
+    entry.click();
+    check(!$('section #panel-options, section .update') && !$('#update-available').hidden,'快捷面板只保留更新提醒');
+    click('#update-available');
+    check($('#control-center').open && !$('#cc-page-updates').hidden && !$('#update-notes').hidden,'更新提醒直达控制中心并保留检查结果');
+    click('[data-page=themes]');
     const update = {status:'update',tag:'v1.2.4',notes:'自动更新提示',releaseUrl:'https://example.test'};
     notifyUpdate(update);
     check(!$('[data-screen=themes]').hidden && !$('.cc-dot').hidden, '新增更新不抢占已打开的工作页');
@@ -160,7 +162,7 @@ button { background:none; color:inherit; border:0 }
         '切换到 Spotify 仍使用原流程，等待时不会重复触发');
       resolveSwitch();
       await settle();
-      check(!$('#music-error').hidden && !$(targetSelector).hasAttribute('aria-busy') &&
+      check(!$('#cc-message').hidden && !$(targetSelector).hasAttribute('aria-busy') &&
         $(activeSelector).getAttribute('aria-pressed')==='true','切换失败后保留当前界面并允许重试');
     } else {
       await settle();

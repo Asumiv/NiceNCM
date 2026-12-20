@@ -1,4 +1,4 @@
-// Independent in-client dialog; shares the waveform menu's live controls in both modes.
+// Independent in-client dialog for both modes.
 (function (app) {
   'use strict';
   app._createControlCenter = function ({shadow, manifest, ui, wave, close, readUpdates, switchMode}) {
@@ -100,25 +100,49 @@
         <div id="cc-page-themes" data-screen="themes">
           <div class="cc-pair">${preview(false)}${preview(true)}</div>
           <div class="cc-line"><small id="cc-client"></small></div>
-          <div id="cc-message"></div>
+          <small id="cc-message" role="alert" hidden></small>
         </div>
         <div id="cc-page-plugins" data-screen="plugins" hidden>
           <p id="cc-count"></p><div id="cc-list"></div>
           <p>开关在下次启动或重新加载界面时生效。核心插件保持启用。</p>
         </div>
         <div id="cc-page-options" data-screen="options" hidden>
-          <div id="cc-options"></div>
+          <div id="panel-options"><div id="theme-label">面板主题</div>
+          <div class="themes" role="radiogroup" aria-labelledby="theme-label">
+            <label><input type="radio" name="theme" value="auto"><span title="跟随网易云音乐">
+              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14v3M6 17h8"/></svg>跟随</span></label>
+            <label><input type="radio" name="theme" value="light"><span>
+              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                <circle cx="10" cy="10" r="4"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3M4 4l2 2m8 8 2 2M4 16l2-2m8-8 2-2"/></svg>浅色</span></label>
+            <label><input type="radio" name="theme" value="dark"><span>
+              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
+                stroke-linejoin="round"><path d="M17.5 12A7.8 7.8 0 018 2.5 7.8 7.8 0 1017.5 12Z"/></svg>深色</span></label>
+          </div>
+          <button role="switch" id="highlight">高亮顶栏声波图标</button>
+          <small role="status" id="save-status" hidden></small>
+          </div>
         </div>
-        <div id="cc-page-updates" data-screen="updates" hidden></div>
+        <div id="cc-page-updates" data-screen="updates" hidden>
+          <div class="update">
+            <div class="row"><span>当前版本 <b id="update-version"></b></span>
+              <button type="button" id="check-update" aria-describedby="update-status">检查更新</button>
+            </div>
+            <small id="update-status" role="status">启动时与运行期间每小时检查，不会自动安装。</small>
+            <small id="update-checked" hidden></small>
+            <details id="update-notes" hidden><summary>更新日志</summary><pre></pre></details>
+            <small id="update-guide" hidden>请到 GitHub 发布页查看更新内容并下载安装器。</small>
+            <button type="button" id="download-update" hidden>下载安装器</button>
+            <button type="button" id="release-link" hidden>查看 GitHub 发布页 ↗</button>
+            <small id="release-open-error" role="status" hidden>未能打开浏览器，可复制下方链接。</small>
+            <input id="release-address" type="text" aria-label="GitHub 链接" readonly hidden>
+          </div>
+        </div>
         <p id="cc-error" role="alert"></p>
       </div>
     </div>`;
     shadow.appendChild(dialog);
     const $ = selector => dialog.querySelector(selector);
-    const slots = [
-      ['#music-error','#cc-message'],
-      ['#panel-options','#cc-options'], ['.update','[data-screen=updates]']
-    ].map(([selector,target]) => [panel.querySelector(selector),$(target),document.createComment(selector)]);
     let page, releases = [];
     const error = $('#cc-error');
     const names = {loaded:'已加载', failed:'加载失败', loading:'加载中', pending:'等待加载', disabled:'已停用'};
@@ -220,7 +244,6 @@
     function hide() {
       if (!panel.hidden) return;
       if (dialog.open) dialog.close();
-      for (const [node,,marker] of slots) marker.replaceWith(node);
       panel.hidden = false;
       for (const release of releases) release();
       releases = [];
@@ -231,11 +254,6 @@
       notify(tag);
       $('#cc-version').textContent = 'v' + manifest.version;
       $('#cc-client').textContent = '网易云音乐 ' + (window.APP_CONF?.appver || '桌面版');
-      // Reuse the live controls, including any in-flight update check and its result.
-      for (const [node,target,marker] of slots) {
-        node.replaceWith(marker);
-        target.appendChild(node);
-      }
       panel.hidden = true;
       try {
         dialog.showModal();

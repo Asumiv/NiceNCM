@@ -32,8 +32,8 @@ bool sendFromWorker(std::uint64_t page, int revision, const char* action) {
     return ok;
 }
 
-HWND createWindow(int width, int height) {
-    const HWND window = CreateWindowExW(0, L"STATIC", L"NiceNCM region fixture", WS_POPUP,
+HWND createWindow(int width, int height, const wchar_t* type = L"STATIC") {
+    const HWND window = CreateWindowExW(0, type, L"NiceNCM region fixture", WS_POPUP,
                                         30, 30, width, height, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     require(window != nullptr, "fixture needs a private hidden Win32 window");
     return window;
@@ -76,6 +76,31 @@ int main() {
     require(child != nullptr, "create CEF child fixture");
     const auto page = bind(child);
     require(page != 0 && !bind(nullptr), "bind CEF child to its top-level parent only");
+    nicencm::window_frame::watchTray(child);
+    require(!GetPropW(window, L"NiceNCM.Tray.Popup"), "main window cannot be promoted as a tray popup");
+    const HWND menu = createWindow(168, 236, L"BUTTON");
+    const HWND cover = createWindow(260, 210, L"BUTTON");
+    nicencm::window_frame::watchTray(menu);
+    SetWindowPos(menu, HWND_TOP, 320, 150, 0, 0, SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOACTIVATE);
+    auto pump = [](int ms) {
+        const auto until = GetTickCount64() + ms;
+        while (GetTickCount64() < until) {
+            MSG msg{};
+            while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+            Sleep(2);
+        }
+    };
+    pump(55);
+    require(GetWindowLongPtrW(menu, GWL_EXSTYLE) & WS_EX_TOPMOST, "visible menu is promoted");
+    SetWindowPos(cover, HWND_TOPMOST, 240, 300, 0, 0, SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOACTIVATE);
+    require(WindowFromPoint({340, 330}) == cover, "fixture must intercept menu clicks");
+    pump(150);
+    RECT popupRect{}, coverRect{}, overlap{};
+    GetWindowRect(menu, &popupRect);
+    GetWindowRect(cover, &coverRect);
+    require(!IntersectRect(&overlap, &popupRect, &coverRect), "higher topmost flyout cannot intercept menu clicks");
+    DestroyWindow(cover);
+    DestroyWindow(menu);
     require(!setCorners("12 1 arbitrary") && !setCorners("1 1 round 640 800") &&
             !setCorners("0 1 round") && !send(page + 1, 1, "round"), "reject arbitrary payloads and other pages");
     require(send(page, 1, "restore"), "original startup leaves native frame unchanged");

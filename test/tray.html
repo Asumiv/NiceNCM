@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>NiceNCM 托盘窗口测试</title>
+<output>运行中</output>
+<script>
+  const token = new URL(location.href).searchParams.get('nicencm-tray');
+  const result = document.querySelector('output');
+  const spotifySettings = {};
+  const framework = window.NiceNCM = {
+    sdk: { themeSettings: { create: () => ({}) } },
+    whenReady: async () => {},
+    _native: { async callArgs(name, args) {
+      if (name === 'winhelper.setWindowPosition') window.position = args[0];
+      if (name === 'winhelper.bringWindowToTop') window.raised = true;
+      if (name === 'winhelper.getWindowInfo') return { visible:true };
+      if (name === 'winhelper.destroyWindow') window.destroyed = true;
+    } }
+  };
+  if (token) {
+    const work = {left:-1920, top:0, right:0, bottom:1040};
+    if (token === 'above') window.__NiceNCMTrayPoint = {x:-280, y:920, work};
+    if (token === 'edge') window.__NiceNCMTrayPoint = {x:-25, y:120, work};
+    const values = new Map([['nicencm.trayMenu.state.v1', JSON.stringify({
+      token, light:token === 'edge', title:'示例歌曲', playing:true, canLike:true, liked:false,
+      bounds:{x:0, y:0, width:168, height:236, factor:1}
+    })]]);
+    Object.defineProperty(window, 'localStorage', { value:{
+      getItem: key => values.get(key), setItem: (key,value) => values.set(key,value)
+    } });
+  }
+</script>
+<script src="../src/ui/tray.js"></script>
+<script src="../src/ui/frontend.js"></script>
+<script>
+  async function run() {
+    if (token) return framework.ui.start();
+    for (const scenario of ['above','edge','normal']) await checkMenu(scenario);
+    result.textContent = 'PASS';
+  }
+  async function checkMenu(scenario) {
+    const frame = document.createElement('iframe');
+    frame.width = 168;
+    frame.height = 236;
+    frame.src = '?nicencm-tray=' + scenario;
+    document.body.appendChild(frame);
+    const child = frame.contentWindow;
+    for (let i = 0; i < 100; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      if (child.localStorage.getItem('nicencm.trayMenu.ready.v1') === scenario) break;
+    }
+    const shadow = child.document.body.firstElementChild?.shadowRoot;
+    if (!shadow || child.destroyed) throw Error('托盘菜单未显示');
+    const light = scenario === 'edge';
+    const style = child.getComputedStyle(shadow.getElementById('panel'));
+    if (style.backgroundColor !== (light ? 'rgb(255, 255, 255)' : 'rgb(33, 33, 33)') ||
+        style.backgroundColor !== child.getComputedStyle(child.document.body).backgroundColor ||
+        style.color !== (light ? 'rgb(23, 32, 38)' : 'rgb(255, 255, 255)')) throw Error('托盘配色不一致');
+    const pos = child.position;
+    if (!pos.topmost || !child.raised) throw Error('菜单未置顶');
+    if (scenario === 'above' && (pos.y + pos.height !== 917 || pos.x !== -280)) throw Error('菜单左下角未对齐图标');
+    if (scenario === 'edge' && (pos.x + pos.width !== -25 || pos.y !== 123)) throw Error('右上角空间不足时未向左下展开');
+    if (scenario === 'normal' && (pos.x || pos.y)) throw Error('普通托盘图标不应偏移');
+    const buttons = Array.from(shadow.querySelectorAll('button'));
+    if (buttons.map(b => b.textContent.trim()).join() !== '显示主窗口,上一首,暂停,下一首,喜欢当前歌曲,退出网易云音乐')
+      throw Error('菜单项目不完整');
+    if (buttons.at(-1).getBoundingClientRect().bottom > child.innerHeight) throw Error('退出被截断');
+    buttons[0].click();
+    const data = JSON.parse(child.localStorage.getItem('nicencm.trayMenu.action.v1'));
+    if (data.token !== scenario || data.action !== 'open' || !child.destroyed) throw Error('恢复窗口消息或关闭失败');
+    frame.remove();
+  }
+  run().catch(error => { result.textContent = 'FAIL ' + error.message; });
+</script>

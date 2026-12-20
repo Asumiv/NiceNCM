@@ -313,7 +313,9 @@
       if (closed || event.key !== trayActionKey || !event.newValue) return;
       try {
         var message = JSON.parse(event.newValue);
-        if (message.token === trayToken) trayAction(message.action);
+        if (!trayToken || message.token !== trayToken) return;
+        trayToken = null;
+        trayAction(message.action);
       } catch (_) {}
     }
     if (root.addEventListener) root.addEventListener("storage", trayStorage);
@@ -345,6 +347,7 @@
       var likeState = {};
       try { likeState = shellAction("getLikeState") || {}; } catch (_) {}
       var state = { token: String(Date.now()) + "-" + Math.random().toString(36).slice(2),
+        light: namespace.ui.colorScheme === "light",
         playing: !!(desired && desired.status === 0),
         title: desired && desired.info.songName || "网易云音乐",
         liked: !!likeState.liked, canLike: !!likeState.canLike };
@@ -362,20 +365,18 @@
           width: root.screen.availWidth, height: root.screen.availHeight };
         var ratio = root.devicePixelRatio || 1;
         // Match the tray menu's title, two dividers, and 30px action rows.
-        var width = Math.round(212 * ratio), height = Math.round((state.canLike ? 206 : 176) * ratio);
-        var inset = Math.round(8 * ratio);
-        var x = anchor ? anchor.x - width / 2 : area.x + area.width - width - inset;
-        var y = anchor ? anchor.y - height - inset : area.y + area.height - height - inset;
-        var bounds = { x: Math.round(Math.max(area.x + inset,
-            Math.min(x, area.x + area.width - width - inset))),
-          y: Math.round(Math.max(area.y + inset,
-            Math.min(y, area.y + area.height - height - inset))),
-          width: width, height: height, factor: ratio };
+        var bounds = { width: Math.round(168 * ratio), height: Math.round((state.canLike ? 236 : 206) * ratio),
+          factor: ratio };
+        var right = area.x + area.width, bottom = area.y + area.height;
+        namespace._trayMenuUi.positionPopup(bounds, {
+          x: anchor ? anchor.x : right, y: anchor ? anchor.y : bottom,
+          work: { left: area.x, top: area.y, right, bottom }
+        });
         state.bounds = bounds;
         root.localStorage.setItem(trayStateKey, JSON.stringify(state));
         return command("winhelper.launchWindow", ["orpheus://orpheus/pub/app.html?nicencm-tray=" + encodeURIComponent(state.token), bounds,
           { visible: false, resizable: false, taskbarButton: false, spec_window: true,
-            bk_color: "#252529", corner_size: 9 }]);
+            bk_color: namespace._trayMenuUi.background(state), corner_size: 7 }]);
       }).then(function () {
         if (closed || trayToken !== state.token) return;
         trayCheck = root.setTimeout(function () {

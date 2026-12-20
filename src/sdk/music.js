@@ -111,8 +111,11 @@
       return leaveJob;
     }
     async function close(forceExit = false) {
-      if (!forceExit && (await sdk.shortcuts?.getPlayerControls().catch(() => null))?.closeBehavior === "tray")
-        return sdk.window.hideToTray();
+      if (!forceExit) {
+        const behavior = options.getCloseBehavior ? options.getCloseBehavior() :
+          (await sdk.shortcuts?.getPlayerControls().catch(() => null))?.closeBehavior;
+        if (behavior === "tray") return sdk.window.hideToTray();
+      }
       return leave(sdk.window.close);
     }
     async function connect() {

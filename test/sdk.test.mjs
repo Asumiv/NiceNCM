@@ -220,6 +220,73 @@ async function boot(options = {}) {
   return env;
 }
 
+test('Spotify 关闭到托盘保留播放，系统关闭读取最新设置', async () => {
+  const env = await boot();
+  let behavior = 'tray';
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist:false, getCloseBehavior: () => behavior });
+  await session.view.initialized;
+  await session.view.play(songCopy(101));
+  await session.view.close();
+  assert.ok(env.calls.some(c => c.name === 'winhelper.showWindow' && c.args[0] === 'hide'));
+  assert.equal(env.audio.stops.length, 0);
+  assert.ok(!env.calls.some(c => c.name === 'app.exit'));
+  env.emit('trayicon.onclick');
+  await waitFor(() => env.calls.some(c => c.name === 'winhelper.bringWindowToTop'));
+  behavior = 'exit';
+  env.emit('winhelper.onclose');
+  await waitFor(() => env.calls.some(c => c.name === 'app.exit'));
+  assert.equal(env.audio.stops.length, 1);
+  await session.dispose();
+});
+
+test('每次右击时托盘底色和菜单都跟随 Spotify 外观，包括系统切换', async () => {
+  const env = await boot();
+  env.window.screen = { availWidth:1920, availHeight:1040 };
+  let systemLight = true;
+  env.window.matchMedia = query => ({matches:query === '(prefers-color-scheme: light)' && systemLight});
+  const session = env.window.NiceNCM.sdk.music.createSession({persist:false});
+  await session.view.initialized;
+  const launches = () => env.calls.filter(c => c.name === 'winhelper.launchWindow');
+  async function verify(appearance, light) {
+    env.storageMap.setItem('nicencm.theme-settings.v1.spotify', JSON.stringify({appearance}));
+    const count = launches().length;
+    env.emit('trayicon.onrightclick', 1800, 1000);
+    await waitFor(() => launches().length > count);
+    assert.equal(launches().at(-1).args[2].bk_color, light ? '#ffffff' : '#212121');
+    assert.equal(JSON.parse(env.storageMap.getItem('nicencm.trayMenu.state.v1')).light, light);
+  }
+  await verify('dark', false);
+  await verify('system', true);
+  systemLight = false;
+  await verify('system', false);
+  await verify('light', true);
+  await session.dispose();
+});
+
+test('托盘右键菜单在工作区内独立打开，只接受当前菜单的一次退出操作', async () => {
+  const env = await boot();
+  env.window.screen = { availWidth:1920, availHeight:1040 };
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist:false, getCloseBehavior: () => 'tray' });
+  await session.view.initialized;
+  env.emit('trayicon.onrightclick', 1910, 1070);
+  await waitFor(() => env.calls.some(c => c.name === 'winhelper.launchWindow'));
+  const [url, bounds, flags] = env.calls.find(c => c.name === 'winhelper.launchWindow').args;
+  const token = new URL(url).searchParams.get('nicencm-tray');
+  assert.ok(token && !flags.taskbarButton && !flags.visible);
+  assert.ok(bounds.x + bounds.width <= 1920 && bounds.y + bounds.height <= 1040 && bounds.height >= 206);
+  const send = id => env.window.dispatchEvent({ type:'storage', key:'nicencm.trayMenu.action.v1',
+    newValue:JSON.stringify({token:id, action:'exit'}) });
+  send('stale');
+  await env.settle();
+  assert.ok(!env.calls.some(c => c.name === 'app.exit'));
+  send(token);
+  await waitFor(() => env.calls.some(c => c.name === 'app.exit'));
+  send(token);
+  await env.settle();
+  assert.equal(env.calls.filter(c => c.name === 'app.exit').length, 1);
+  await session.dispose();
+});
+
 test('歌手与专辑按 ID 载入，分类搜索保留分页参数，缺失专辑信息时补全曲目', async () => {
   const artist = { id: 7, name: '甲', albumSize: 2 };
   const album = { id: 8, name: '唱片', artists: [artist], picUrl: 'https://p1.music.126.net/a.jpg' };
