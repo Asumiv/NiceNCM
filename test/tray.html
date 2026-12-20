@@ -21,8 +21,9 @@
     if (token === 'above') window.__NiceNCMTrayPoint = {x:-280, y:920, work};
     if (token === 'edge') window.__NiceNCMTrayPoint = {x:-25, y:120, work};
     const values = new Map([['nicencm.trayMenu.state.v1', JSON.stringify({
-      token, light:token === 'edge', title:'示例歌曲', playing:true, canLike:true, liked:false,
-      bounds:{x:0, y:0, width:168, height:236, factor:1}
+      token, light:token === 'edge', title:token === 'normal' ? '这是一首很长的歌名，需要截断' : '晚风里的信',
+      artist:'白昼航线', playing:token !== 'edge', canLike:token !== 'normal', liked:token === 'above',
+      bounds:{x:0, y:0, width:264, height:174, factor:1}
     })]]);
     Object.defineProperty(window, 'localStorage', { value:{
       getItem: key => values.get(key), setItem: (key,value) => values.set(key,value)
@@ -34,13 +35,21 @@
 <script>
   async function run() {
     if (token) return framework.ui.start();
+    if (location.hash === '#preview') {
+      document.body.style.cssText = 'margin:0;display:flex;gap:20px;padding:24px;background:#b8c6cb';
+      result.hidden = true;
+      await checkMenu('above');
+      await checkMenu('edge');
+      return;
+    }
     for (const scenario of ['above','edge','normal']) await checkMenu(scenario);
     result.textContent = 'PASS';
   }
   async function checkMenu(scenario) {
     const frame = document.createElement('iframe');
-    frame.width = 168;
-    frame.height = 236;
+    frame.style.cssText = 'border:0;border-radius:12px;box-shadow:0 5px 15px #142f4424';
+    frame.width = 264;
+    frame.height = 174;
     frame.src = '?nicencm-tray=' + scenario;
     document.body.appendChild(frame);
     const child = frame.contentWindow;
@@ -52,7 +61,7 @@
     if (!shadow || child.destroyed) throw Error('托盘菜单未显示');
     const light = scenario === 'edge';
     const style = child.getComputedStyle(shadow.getElementById('panel'));
-    if (style.backgroundColor !== (light ? 'rgb(255, 255, 255)' : 'rgb(33, 33, 33)') ||
+    if (style.backgroundColor !== (light ? 'rgb(255, 255, 255)' : 'rgb(24, 24, 24)') ||
         style.backgroundColor !== child.getComputedStyle(child.document.body).backgroundColor ||
         style.color !== (light ? 'rgb(23, 32, 38)' : 'rgb(255, 255, 255)')) throw Error('托盘配色不一致');
     const pos = child.position;
@@ -61,12 +70,18 @@
     if (scenario === 'edge' && (pos.x + pos.width !== -25 || pos.y !== 123)) throw Error('右上角空间不足时未向左下展开');
     if (scenario === 'normal' && (pos.x || pos.y)) throw Error('普通托盘图标不应偏移');
     const buttons = Array.from(shadow.querySelectorAll('button'));
-    if (buttons.map(b => b.textContent.trim()).join() !== '显示主窗口,上一首,暂停,下一首,喜欢当前歌曲,退出网易云音乐')
+    const actions = buttons.map(b => b.dataset.action).join();
+    const expected = (scenario === 'normal' ? '' : 'like,') + 'previous,toggle,next,open,exit';
+    if (actions !== expected || shadow.querySelector('[data-action=toggle]').title !== (light ? '播放' : '暂停'))
       throw Error('菜单项目不完整');
-    if (buttons.at(-1).getBoundingClientRect().bottom > child.innerHeight) throw Error('退出被截断');
-    buttons[0].click();
+    if (shadow.getElementById('artist').textContent !== '白昼航线' ||
+        buttons.some(b => b.getBoundingClientRect().bottom > child.innerHeight ||
+          b.getBoundingClientRect().right > child.innerWidth)) throw Error('菜单内容被截断');
+    if (location.hash === '#preview') return;
+    const action = {above:'open',edge:'toggle',normal:'exit'}[scenario];
+    shadow.querySelector('[data-action=' + action + ']').click();
     const data = JSON.parse(child.localStorage.getItem('nicencm.trayMenu.action.v1'));
-    if (data.token !== scenario || data.action !== 'open' || !child.destroyed) throw Error('恢复窗口消息或关闭失败');
+    if (data.token !== scenario || data.action !== action || !child.destroyed) throw Error('菜单消息或关闭失败');
     frame.remove();
   }
   run().catch(error => { result.textContent = 'FAIL ' + error.message; });

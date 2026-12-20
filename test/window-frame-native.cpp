@@ -133,7 +133,12 @@ int main() {
     const RECT screen = monitor.rcMonitor;
     require(SetWindowPos(window, nullptr, screen.left, screen.top, screen.right - screen.left, screen.bottom - screen.top,
                          SWP_NOZORDER | SWP_NOACTIVATE), "simulate full screen on a hidden fixture");
+    require(SetWindowRgn(window, CreateRoundRectRgn(0, 0, 500, 300, 8, 8), FALSE),
+            "simulate CEF keeping the normal window clip during fullscreen");
     require(send(page, 6, "round"), "fullscreen geometry independently blocks rounding");
+    corners(window, 0, 0, false);
+    require(SetWindowRgn(window, CreateRectRgn(0, 0, 500, 300), FALSE), "late host clip");
+    nicencm::window_frame::refreshFullscreen(window);
     corners(window, 0, 0, false);
     require(SetWindowPos(window, nullptr, original.left, original.top, 500, 300,
                          SWP_NOZORDER | SWP_NOACTIVATE), "restore from full screen");

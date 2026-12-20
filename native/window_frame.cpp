@@ -113,16 +113,28 @@ bool viewportCoversMonitor(HWND window, const RECT& bounds) {
            bounds.right >= screen.right && bounds.bottom >= screen.bottom;
 }
 
+// CEF can retain the host's normal-size clip when the browser expands to the
+// monitor. Restoring that clip verbatim would still hide the right and bottom.
+bool unclipFullscreen(HWND window, const RECT& bounds) {
+    if (!restore()) return false;
+    RECT clip{};
+    if (GetWindowRgnBox(window, &clip) == ERROR) return true;
+    if (clip.left <= 0 && clip.top <= 0 && clip.right >= bounds.right - bounds.left &&
+        clip.bottom >= bounds.bottom - bounds.top) return true;
+    return SetWindowRgn(window, nullptr, TRUE) != 0;
+}
+
 bool render(const Target& target, bool round) {
     if (g_shape.applied && !same(target, g_shape.target) && !restore()) return false;
     if (!valid(target)) return false;
     const auto window = target.window;
     const WindowDpi dpiScope(window);
-    if (!round || IsZoomed(window) || IsIconic(window)) return restore();
+    if (IsIconic(window)) return restore();
 
     RECT bounds{};
     if (!GetWindowRect(window, &bounds)) return false;
-    if (viewportCoversMonitor(window, bounds)) return restore();  // Includes native fullscreen.
+    if (viewportCoversMonitor(window, bounds)) return unclipFullscreen(window, bounds);
+    if (!round || IsZoomed(window)) return restore();
 
     const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
     const int diameter = MulDiv(kRadius * 2, dpiScope.dpi, 96);
@@ -229,6 +241,18 @@ bool readNumber(std::string_view& text, std::uint64_t& value) {
 }
 
 }  // namespace
+
+void refreshFullscreen(HWND window) {
+    std::lock_guard shapeLock(g_shapeMutex);
+    {
+        std::lock_guard bindingLock(g_bindingMutex);
+        if (window != g_binding.target.window || !valid(g_binding.target)) return;
+    }
+    const WindowDpi dpiScope(window);
+    RECT bounds{};
+    if (GetWindowRect(window, &bounds) && viewportCoversMonitor(window, bounds))
+        unclipFullscreen(window, bounds);
+}
 
 void watchTray(HWND browserWindow) {
     // CEF's UI thread pumps the timer. Never promote the main music window.

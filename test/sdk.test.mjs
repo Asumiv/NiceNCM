@@ -246,14 +246,19 @@ test('每次右击时托盘底色和菜单都跟随 Spotify 外观，包括系�
   env.window.matchMedia = query => ({matches:query === '(prefers-color-scheme: light)' && systemLight});
   const session = env.window.NiceNCM.sdk.music.createSession({persist:false});
   await session.view.initialized;
+  await session.view.play(songCopy(101));
   const launches = () => env.calls.filter(c => c.name === 'winhelper.launchWindow');
   async function verify(appearance, light) {
     env.storageMap.setItem('nicencm.theme-settings.v1.spotify', JSON.stringify({appearance}));
     const count = launches().length;
     env.emit('trayicon.onrightclick', 1800, 1000);
     await waitFor(() => launches().length > count);
-    assert.equal(launches().at(-1).args[2].bk_color, light ? '#ffffff' : '#212121');
-    assert.equal(JSON.parse(env.storageMap.getItem('nicencm.trayMenu.state.v1')).light, light);
+    assert.equal(launches().at(-1).args[2].bk_color, light ? '#ffffff' : '#181818');
+    const menu = JSON.parse(env.storageMap.getItem('nicencm.trayMenu.state.v1'));
+    assert.equal(menu.light, light);
+    assert.equal(menu.artist, '歌手甲');
+    assert.equal(menu.title, SONG_101.name);
+    assert.ok(menu.cover.startsWith('orpheus://cache?https://p1.music.126.net/a.jpg'));
   }
   await verify('dark', false);
   await verify('system', true);
@@ -273,7 +278,7 @@ test('托盘右键菜单在工作区内独立打开，只接受当前菜单的�
   const [url, bounds, flags] = env.calls.find(c => c.name === 'winhelper.launchWindow').args;
   const token = new URL(url).searchParams.get('nicencm-tray');
   assert.ok(token && !flags.taskbarButton && !flags.visible);
-  assert.ok(bounds.x + bounds.width <= 1920 && bounds.y + bounds.height <= 1040 && bounds.height >= 206);
+  assert.ok(bounds.x + bounds.width <= 1920 && bounds.y + bounds.height <= 1040 && bounds.width === 264 && bounds.height === 174);
   const send = id => env.window.dispatchEvent({ type:'storage', key:'nicencm.trayMenu.action.v1',
     newValue:JSON.stringify({token:id, action:'exit'}) });
   send('stale');

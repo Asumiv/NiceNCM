@@ -350,6 +350,8 @@
         light: namespace.ui.colorScheme === "light",
         playing: !!(desired && desired.status === 0),
         title: desired && desired.info.songName || "网易云音乐",
+        artist: desired?.info.artistName || "",
+        cover: desired?.cover?.startsWith("orpheus://localmusic/pic?") ? desired.cover : artwork.getUrl(desired?.cover, 48),
         liked: !!likeState.liked, canLike: !!likeState.canLike };
       trayToken = state.token;
       if (trayCheck) root.clearTimeout(trayCheck);
@@ -364,8 +366,8 @@
         if (!validPosition(area)) area = { x: root.screen.availLeft || 0, y: root.screen.availTop || 0,
           width: root.screen.availWidth, height: root.screen.availHeight };
         var ratio = root.devicePixelRatio || 1;
-        // Match the tray menu's title, two dividers, and 30px action rows.
-        var bounds = { width: Math.round(168 * ratio), height: Math.round((state.canLike ? 236 : 206) * ratio),
+        const size = namespace._trayMenuUi.size;
+        var bounds = { width: Math.round(size.width * ratio), height: Math.round(size.height * ratio),
           factor: ratio };
         var right = area.x + area.width, bottom = area.y + area.height;
         namespace._trayMenuUi.positionPopup(bounds, {
@@ -376,7 +378,7 @@
         root.localStorage.setItem(trayStateKey, JSON.stringify(state));
         return command("winhelper.launchWindow", ["orpheus://orpheus/pub/app.html?nicencm-tray=" + encodeURIComponent(state.token), bounds,
           { visible: false, resizable: false, taskbarButton: false, spec_window: true,
-            bk_color: namespace._trayMenuUi.background(state), corner_size: 7 }]);
+            bk_color: namespace._trayMenuUi.background(state), corner_size: size.radius }]);
       }).then(function () {
         if (closed || trayToken !== state.token) return;
         trayCheck = root.setTimeout(function () {

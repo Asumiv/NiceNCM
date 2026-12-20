@@ -6,6 +6,7 @@
   var actionKey = "nicencm.trayMenu.action.v1";
   var readyKey = "nicencm.trayMenu.ready.v1";
   var currentFallback = null;
+  const size = Object.freeze({ width:264, height:174, radius:12 });
   var icons = {
     open: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/>',
     previous: '<path d="M5 5v14m14-14L8 12l11 7z"/>',
@@ -18,13 +19,13 @@
 
   function menuItem(action, icon, label, checked) {
     var role = checked === undefined ? 'role="menuitem"' : 'role="menuitemcheckbox" aria-checked="' + checked + '"';
-    return `<button type="button" ${role} data-action="${action}">
+    return `<button type="button" ${role} data-action="${action}" title="${label}" aria-label="${label}">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75"
         stroke-linecap="round" stroke-linejoin="round">${icons[icon]}</svg><span>${label}</span>
     </button>`;
   }
 
-  function background(state) { return state.light ? "#ffffff" : "#212121"; }
+  function background(state) { return state.light ? "#ffffff" : "#181818"; }
 
   function paint(host, state, onAction, popup) {
     var shadow = host.attachShadow({ mode: "open" });
@@ -32,46 +33,78 @@
     host.style.cssText = popup ? "display:block;width:100%;height:100%;" :
       "position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
     shadow.innerHTML = `<style>
-      :host { font:13px/1.35 "Segoe UI", "Microsoft YaHei", sans-serif; color-scheme:dark; color:#fff;
-        --line:#414141; --muted:#b3b3b3; --hover:#363636; --pressed:#454545; --icon:#e0e0e0; --liked:#ff7489; }
+      :host { font:13px/1.35 "Segoe UI","Microsoft YaHei UI",sans-serif; color-scheme:dark; color:#fff;
+        --line:#ffffff1c; --muted:#b3b3b3; --hover:#ffffff14; --liked:#1ed760; }
       :host([data-scheme="light"]) { color-scheme:light; color:#172026;
-        --line:#d8dfe4; --muted:#516069; --hover:#edf1f3; --pressed:#dfe6ea; --icon:#35434c; --liked:#c92a48; }
+        --line:#142f441c; --muted:#516069; --hover:#142f4410; --liked:#087743; }
       * { box-sizing:border-box; }
       #panel {
         position:${popup ? "relative" : "absolute"};
         right:${popup ? "auto" : "8px"}; bottom:${popup ? "auto" : "8px"};
-        width:${popup ? "100%" : "min(168px, calc(100% - 16px))"};
-        min-height:${popup ? "100%" : "0"}; padding:5px; pointer-events:auto;
-        border:1px solid var(--line); border-radius:7px; background:${background(state)};
+        width:${popup ? "100%" : "min(" + size.width + "px, calc(100% - 16px))"};
+        height:${popup ? "100%" : size.height + "px"}; pointer-events:auto; user-select:none;
+        border:1px solid var(--line); border-radius:${size.radius}px; background:${background(state)};
         box-shadow:${popup ? "none" : "0 8px 22px rgba(0,0,0,.28)"}; }
-      #song-title { height:26px; padding:0 8px; overflow:hidden; white-space:nowrap;
-        text-overflow:ellipsis; line-height:26px; color:var(--muted);
-        user-select:none; -webkit-user-select:none; }
-      .divider { height:1px; margin:4px 3px; background:var(--line); }
-      #menu:focus { outline:none; }
-      button { display:flex; align-items:center; gap:10px; width:100%; height:30px;
-        padding:0 8px; border:0; border-radius:5px; color:inherit; background:transparent;
-        font:inherit; text-align:left; cursor:pointer; }
-      button:hover,button:focus-visible { outline:none; background:var(--hover); }
-      button:active { background:var(--pressed); }
-      button svg { flex:none; width:16px; height:16px; color:var(--icon); }
-      button[aria-checked="true"] svg { color:var(--liked); fill:currentColor; }
+      #menu { height:100%; display:grid; grid-template-rows:66px 1fr 44px; outline:none; }
+      .track,.transport,footer,button { display:flex; align-items:center; }
+      .track { gap:12px; padding:10px 12px 0 16px; min-width:0; }
+      .art { flex:none; width:48px; height:48px; border-radius:6px; overflow:hidden;
+        background:radial-gradient(circle,#141414 2px,#1ed760 2.5px 7px,transparent 7.5px),
+          radial-gradient(circle,#181818 8px,#353535 9px,#141414 10px,#303030 12px,#141414 13px,#323232 15px,#141414 16px 19px,transparent 19.5px),
+          linear-gradient(145deg,#4ca880,#16372e); box-shadow:0 2px 7px #0002; }
+      .art img { display:block; width:100%; height:100%; object-fit:cover; }
+      .meta { flex:1; min-width:0; }
+      .meta div { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+      #song-title { font-size:15px; font-weight:650; }
+      #artist { color:var(--muted); font-size:12px; margin-top:4px; }
+      button { flex:none; justify-content:center; gap:7px; width:34px; height:34px; padding:0;
+        border:0; border-radius:50%; color:inherit; background:transparent; font:inherit; cursor:pointer; }
+      button:hover { background:var(--hover); }
+      button:focus-visible { outline:2px solid var(--liked); outline-offset:1px; }
+      button svg { width:19px; height:19px; }
+      .track button { color:var(--muted); }
+      button[aria-checked="true"] { color:var(--liked); }
+      button[aria-checked="true"] svg, .transport svg { fill:currentColor; }
+      .track button span,.transport span { display:none; }
+      .transport { justify-content:center; gap:20px; padding-bottom:4px; }
+      .transport button:hover { transform:scale(1.06); }
+      [data-action="toggle"] { width:42px; height:42px; color:#101010; background:#1ed760; }
+      [data-action="toggle"]:hover { background:#3be477; }
+      [data-action="toggle"] svg { width:22px; height:22px; stroke-width:2.5; }
+      button:active,.transport button:active { transform:scale(.96); }
+      footer { border-top:1px solid var(--line); margin:0 10px; gap:4px; }
+      footer button { flex:1; height:32px; color:var(--muted); border-radius:6px; font-size:12px; }
+      footer button:hover { color:inherit; }
+      footer svg { width:15px; height:15px; }
     </style>
     <section id="panel">
-      <div id="song-title"></div>
-      <div class="divider" aria-hidden="true"></div>
       <div id="menu" role="menu" aria-label="网易云音乐托盘菜单" tabindex="-1">
-        ${menuItem("open", "open", "显示主窗口")}
-        ${menuItem("previous", "previous", "上一首")}
-        ${menuItem("toggle", state.playing ? "pause" : "play", state.playing ? "暂停" : "播放")}
-        ${menuItem("next", "next", "下一首")}
-        ${state.canLike ? menuItem("like", "like", state.liked ? "取消喜欢" : "喜欢当前歌曲", !!state.liked) : ""}
-        <div class="divider" role="separator"></div>
-        ${menuItem("exit", "exit", "退出网易云音乐")}
+        <div class="track">
+          <div class="art" aria-hidden="true"></div>
+          <div class="meta"><div id="song-title"></div><div id="artist"></div></div>
+          ${state.canLike ? menuItem("like", "like", state.liked ? "取消喜欢" : "喜欢当前歌曲", !!state.liked) : ""}
+        </div>
+        <div class="transport">
+          ${menuItem("previous", "previous", "上一首")}
+          ${menuItem("toggle", state.playing ? "pause" : "play", state.playing ? "暂停" : "播放")}
+          ${menuItem("next", "next", "下一首")}
+        </div>
+        <footer>
+          ${menuItem("open", "open", "显示主窗口")}
+          ${menuItem("exit", "exit", "退出网易云音乐")}
+        </footer>
       </div>
     </section>`;
-    var songTitle = shadow.getElementById("song-title");
-    songTitle.textContent = songTitle.title = state.title || "网易云音乐";
+    const title = shadow.getElementById("song-title"), artist = shadow.getElementById("artist");
+    title.textContent = title.title = state.title || "网易云音乐";
+    artist.textContent = artist.title = state.artist || (state.playing ? "正在播放" : "NiceNCM");
+    if (state.cover?.startsWith("orpheus://cache?") || state.cover?.startsWith("orpheus://localmusic/pic?")) {
+      const image = root.document.createElement("img");
+      image.alt = "";
+      image.onerror = () => image.remove();
+      image.src = state.cover;
+      shadow.querySelector(".art").appendChild(image);
+    }
     var menu = shadow.getElementById("menu");
     var items = Array.from(menu.querySelectorAll("[data-action]"));
     shadow.addEventListener("click", function (event) {
@@ -80,11 +113,12 @@
     });
     menu.addEventListener("keydown", function (event) {
       if (event.key === "Escape") { event.preventDefault(); onAction("dismiss"); return; }
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      const step = { ArrowUp:-1, ArrowLeft:-1, ArrowDown:1, ArrowRight:1 }[event.key];
+      if (!step) return;
       event.preventDefault();
       var index = items.indexOf(shadow.activeElement);
-      if (index < 0) index = event.key === "ArrowUp" ? 0 : -1;
-      items[(index + (event.key === "ArrowUp" ? -1 : 1) + items.length) % items.length].focus();
+      if (index < 0) index = step < 0 ? 0 : -1;
+      items[(index + step + items.length) % items.length].focus();
     });
     return menu;
   }
@@ -188,6 +222,6 @@
     show().catch(close);
   }
 
-  namespace._trayMenuUi = Object.freeze({ showFallback, positionPopup, background });
+  namespace._trayMenuUi = Object.freeze({ showFallback, positionPopup, background, size });
   namespace._startTrayMenu = start;
 })(window);

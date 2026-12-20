@@ -1097,6 +1097,8 @@ bool fullscreenFrame(bool enter) {
     const auto& screen = info.rcMonitor;
     if (abs(bounds.left-screen.left)>16 || abs(bounds.top-screen.top)>16 ||
         abs(bounds.right-screen.right)>16 || abs(bounds.bottom-screen.bottom)>16) return false;
+    // Recheck after CEF's resize even if the earlier corner request arrived too soon.
+    window_frame::refreshFullscreen(window);
     if (saved.window == window) return true;
     saved = {};
     saved.window = window;
