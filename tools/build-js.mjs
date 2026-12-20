@@ -18,12 +18,12 @@ function renderMusic(root) {
   const modules = [
     'startup', 'preferences', 'theme-settings', 'bridge', 'network', 'update-check', 'client-log-crypto',
     'play-history', 'play-report', 'lyrics', 'local-music', 'audio-source',
-    'now-playing-transport', 'now-playing', 'playback', 'smtc', 'cloud-lyrics', 'original-media', 'desktop', 'shortcuts', 'cache',
+    'now-playing-transport', 'now-playing', 'playback', 'smtc', 'cloud-lyrics', 'mini-player', 'original-media', 'desktop', 'shortcuts', 'cache',
     'playlist-sync', 'player', 'persistence', 'listening', 'presentation', 'cloud', 'library', 'music', 'comments', 'api'
   ];
   const scripts = [
     'third_party/amll/ttml.js', ...modules.map(name => 'src/sdk/' + name + '.js'),
-    'src/ui/local-files.js', 'src/ui/tray.js', 'src/ui/control-center.js', 'src/ui/frontend.js',
+    'src/ui/local-files.js', 'src/ui/tray.js', 'src/ui/mini-player.js', 'src/ui/control-center.js', 'src/ui/frontend.js',
     'themes/Spotify/comments.js', 'themes/Spotify/theme.js'
   ];
   const fields = JSON.parse(readUtf8(join(root, 'themes/Spotify/settings.json')));

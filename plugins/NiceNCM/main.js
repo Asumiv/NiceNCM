@@ -72,8 +72,9 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     .status:before { content:""; width:7px; height:7px; border-radius:50%; background:#21ba81 }
     #music-error, #cc-message { display:block; margin-top:8px; color:var(--accent) }
     footer { justify-content:space-between; border-top:1px solid var(--line); margin-top:14px; padding-top:8px }
-    #center-open { flex:1; gap:9px; margin:0 -8px; padding:8px; font-weight:600 }
-    #center-open:hover, #center-open:focus-visible { background:#9198a51f; color:var(--accent) }
+    footer button { flex:1; justify-content:center; gap:6px; white-space:nowrap; padding:8px; font-weight:600 }
+    footer button:only-child { justify-content:flex-start; gap:9px; margin:0 -8px }
+    footer button:hover, footer button:focus-visible, #mini-open[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
     .themes { display:flex; padding:3px; margin:9px 0 12px; border-radius:10px; background:var(--track) }
     label { flex:1; position:relative; cursor:pointer }
     input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
@@ -118,6 +119,9 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       <button type="button" id="update-available" hidden></button>
       <small id="music-error" role="alert" hidden></small>
       <footer>
+        ${inSpotify ? '' : `<button id="mini-open" type="button" title="迷你播放器 (Ctrl+Shift+M)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/></svg>迷你播放器
+        </button>`}
         <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="12" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/></svg>控制中心
         </button>
@@ -340,6 +344,14 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       center.setSwitching(modeSwitching);
       center.open(panel.classList.contains('dark'), !badge.hidden, page);
     } catch (_) { showError('暂时无法打开控制中心，请重试。'); }
+  }
+  const miniButton = shadow.getElementById('mini-open');
+  if (miniButton) {
+    window.NiceNCM._mini?.subscribe(active => {
+      miniButton.setAttribute('aria-pressed', active);
+      miniButton.title = (active ? '关闭' : '打开') + '迷你播放器 (Ctrl+Shift+M)';
+    });
+    miniButton.onclick = () => { close(); window.NiceNCM._mini.toggle(); };
   }
   const centerButton = shadow.getElementById('center-open');
   centerButton.onclick = () => openCenter('themes');

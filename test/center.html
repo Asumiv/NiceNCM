@@ -43,6 +43,7 @@ button { background:none; color:inherit; border:0 }
 <script>
   app.sdk={themeSettings:app._themeSettings,settings:{getNowPlaying:()=>({})},nowPlaying:{getState:()=>({})}};
 </script>
+<script src="../src/sdk/mini-player.js"></script>
 <script src="../src/ui/frontend.js"></script>
 <script src="../src/ui/control-center.js"></script>
 <script src="../plugins/NiceNCM/main.js"></script>
@@ -76,7 +77,8 @@ button { background:none; color:inherit; border:0 }
     const click=s=>{ const b=$(s);check(b?.getClientRects().length && !b.disabled,s);b.click(); };
     check(!$('#overview #spotify') && !$('section [data-theme-mode], #open, #settings') &&
       $('#overview .status').textContent==='已加载' && $('#overview #version').textContent.includes('3.1') &&
-      !$('#center-open').hidden, '快捷面板保留插件状态、版本与控制中心入口，没有重复切换按钮');
+      (original ? $('#mini-open') && !$('#mini-open').hidden : !$('#mini-open')) && !$('#center-open').hidden,
+      '快捷面板保留插件状态、版本与控制中心入口，仅在原版界面显示迷你播放器，没有重复切换按钮');
     click('#center-open');
     check($('#control-center').open && !$('[data-screen=themes]').hidden,'打开主题页');
     const activeMode = original ? 'original' : 'spotify';
@@ -119,8 +121,10 @@ button { background:none; color:inherit; border:0 }
     click('[data-page=options]');
     click('[value=light]');click('#highlight');
     check(!$('#control-center').classList.contains('dark') && entry.classList.contains('highlight'),'设置生效');
-    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === 1,
-      '偏好页仅保留面板主题和图标高亮');
+    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === 4,
+      '偏好页显示面板和迷你播放器设置');
+    click('#mini-compact');click('#mini-pinned');click('#mini-reset');
+    check(app._mini.settings().compact && !app._mini.settings().pinned && app._mini.settings().x === null, '迷你播放器偏好');
     originalUi.openSettings('library');
     const nested=document.body.lastElementChild.shadowRoot;
     check(nested.querySelector('dialog').open && !nested.getElementById('library').hidden,'进入音乐库设置');

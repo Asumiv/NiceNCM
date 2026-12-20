@@ -134,3 +134,49 @@ test('提交的 build/runtime.js 如存在应与当前源码构建结果一致',
   assert.equal(generated, code);
 });
 
+
+test('主窗口允许客户端包装右键回调，迷你播放器和托盘弹窗不注册原版菜单', () => {
+  const { code } = buildRuntime({ root: projectRoot, plugins: [] });
+  const tray = 'trayicon.onrightclick';
+  for (const mode of ['spotify', 'nicencm-mini', 'nicencm-tray', 'original', 'fallback']) {
+    const popup = mode.startsWith('nicencm-');
+    const page = createPage({ url: TARGET_PAGE + (popup ? '?' + mode + '=test' : ''), readyState: 'loading' });
+    const values = new Map([
+      ['NiceNCM.frontend', mode === 'original' ? 'original' : 'spotify'],
+      ['nicencm.nativeStartup.v1', JSON.stringify({ version: 1, storage: { downloadDir: 'd', cacheDir: 'c', capacity: 123 } })]
+    ]);
+    if (mode === 'fallback') values.delete('nicencm.nativeStartup.v1');
+    const rightClicks = [];
+    const channel = {
+      call() {},
+      registerCall(name, fn) {
+        assert.equal(this, channel);
+        if (name === tray) rightClicks.push(fn);
+        else fn();
+      }
+    };
+    Object.assign(page.window, {
+      channel, setTimeout: () => 1, clearTimeout() {},
+      localStorage: { getItem: key => values.get(key), setItem: (key, val) => values.set(key, val), removeItem: key => values.delete(key) }
+    });
+    // The fixture stays before DOMContentLoaded, so do not arm the mount timeout.
+    page.context.setTimeout = page.window.setTimeout;
+    vm.runInContext(code, page.context);
+    const seen = [];
+    const original = () => seen.push('original');
+    Object.defineProperty(original, '_from', { value: 'websdk' });
+    channel.registerCall(tray, original);
+    channel.registerCall('trayicon.onclick', () => seen.push('left'));
+    if (mode === 'spotify') {
+      const register = channel.registerCall;
+      channel.registerCall = function (name, callback) {
+        return register.call(this, name, (...args) => callback(...args));
+      };
+      page.window.NiceNCM._native.subscribe(tray, (x, y) => seen.push('spotify:' + x + ',' + y));
+      channel.registerCall(tray, () => seen.push('late original'));
+    }
+    rightClicks.forEach(fn => fn(100, 200));
+    assert.deepEqual(seen, popup ? ['left'] : ['left', mode === 'spotify' ? 'spotify:100,200' : 'original'], mode);
+    assert.equal(rightClicks.length, popup ? 0 : 1);
+  }
+});

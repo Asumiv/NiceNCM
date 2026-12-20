@@ -427,6 +427,9 @@
     .timeline>span { min-width:30px; color:#b3b3b3; font-size:11px; font-variant-numeric:tabular-nums; }
     #elapsed { text-align:right; }
     .player input[type="range"] { appearance:none; -webkit-appearance:none; width:100%; min-width:0; height:18px; margin:0; background:transparent; cursor:pointer; }
+    #player-mini[aria-pressed=true] { color:var(--green,#1ed760); }
+    @media(max-width:980px) { .player-tools .icon-button { width:26px; padding:4px; } }
+    @media(max-width:460px) { .player #volume { display:none; } }
     .player #volume { width:clamp(48px,6vw,96px); }
     .player input[type="range"]::-webkit-slider-runnable-track { height:4px; border-radius:2px; background:linear-gradient(to right,#fff var(--fill),#4d4d4d var(--fill)); }
     .player input[type="range"]::-webkit-slider-thumb { appearance:none; -webkit-appearance:none; width:12px; height:12px; margin-top:-4px; border-radius:50%; background:#fff; opacity:0; }
@@ -846,6 +849,7 @@
     microphone: '<circle cx="16" cy="7" r="4.5"/><path d="m11.6 7.8-8.3 9.4a2.3 2.3 0 0 0 3.5 3l8.4-8.8"/>',
     save: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
     saved: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7 12 3.2 3.2 6.8-7" stroke="#121212" stroke-width="2"/>',
+    mini: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/>',
     fullscreen: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
     exitFullscreen: '<path d="M4 9h5V4m6 0v5h5M9 20v-5H4m16 0h-5v5"/>',
     arrow: '<path d="m9 5 7 7-7 7"/>',
@@ -970,6 +974,7 @@
             <button class="icon-button" id="comments-toggle" aria-label="歌曲评论" aria-expanded="false" aria-controls="comments-panel" title="歌曲评论">${icon("comments")}</button>
             <button class="icon-button" id="queue-toggle" aria-label="待播清单" aria-expanded="false" aria-controls="queue-panel" title="待播清单">${icon("queue")}</button>
             <button class="icon-button" id="mute" aria-label="静音" aria-pressed="false">${icon("volume")}</button><input id="volume" type="range" min="0" max="1" value="0.7" step="0.01" aria-label="音量">
+            <button class="icon-button" id="player-mini" title="打开迷你播放器" aria-label="迷你播放器" aria-pressed="false">${icon("mini")}</button>
             <button class="icon-button" id="player-fullscreen" aria-label="全屏歌词" aria-pressed="false" aria-controls="lyrics-view" title="全屏歌词">${icon("fullscreen")}</button>
           </div>
         </footer>
@@ -2618,6 +2623,12 @@
     $("#now-favorite").onclick = function () { if (state.current) toggleLiked(state.current); };
     $("#lyrics-toggle").onclick = $("#cover-toggle").onclick = function () { toggleLyrics(!lyricsOpen); };
     $("#lyrics-close").onclick = function () { toggleLyrics(false); $("#lyrics-toggle").focus(); };
+    const miniButton = $("#player-mini");
+    miniButton.onclick = () => namespace._mini.toggle();
+    const releaseMini = namespace._mini?.subscribe(active => {
+      miniButton.setAttribute("aria-pressed", active);
+      miniButton.title = (active ? "关闭" : "打开") + "迷你播放器 (Ctrl+Shift+M)";
+    });
     $("#lyrics-fullscreen").onclick = $("#player-fullscreen").onclick = toggleLyricsFullscreen;
     doc.addEventListener("fullscreenchange", fullscreenChanged);
     app.addEventListener("pointermove", revealFullscreenControls);
@@ -2781,6 +2792,7 @@
       ++playVersion; ++lyricsColorVersion;
       root.removeEventListener("nicencm:localmusic", localMusicOpened);
       root.removeEventListener("keydown", returnShortcut, true);
+      releaseMini?.();
       unsubscribe();
       root.removeEventListener("mouseup", endWindowDrag);
       root.removeEventListener("blur", endWindowDrag);

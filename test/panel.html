@@ -85,14 +85,15 @@
     const key = 'NiceNCM.panel.settings';
     const data = new Map([[key, JSON.stringify({ showVersion: false, closeOutside: false })]]);
     const a = await mount(data);
-    check(!a.find('#overview').hidden && !a.find('#settings, #open') && !a.find('#spotify'), '默认打开状态面板，不显示重复切换按钮');
+    check(!a.find('#overview').hidden && !a.find('#settings, #open') && !a.find('#spotify') &&
+      a.find('#mini-open') && !a.find('#mini-open').hidden, '默认打开状态面板，原版显示迷你播放器，不显示重复切换按钮');
     check(!a.find('#client').hidden && a.find('#version').textContent === '3.1.44.205670', '旧设置不影响版本显示');
     a.outside();
     check(!a.panel.host.isConnected, '旧设置不影响点击外部收起');
     a.trigger.click();
     check(a.panel.activeElement === a.find('#center-open'), '键盘打开后聚焦控制中心');
     a.open('options');
-    check(a.panel.querySelectorAll('[role=switch]').length === 1 && a.find('#highlight'), '只保留图标高亮开关');
+    check(Array.from(a.panel.querySelectorAll('[role=switch]'), el => el.id).sort().join(',') === 'highlight,mini-compact,mini-pinned', '只保留图标高亮和迷你播放器开关');
     a.click('[value=dark]');
     check(a.find('section.dark'), '深色立即生效');
     a.click('#highlight');
@@ -157,7 +158,7 @@
         throw new Error('browser unavailable');
       }
     }, undefined, 'spotify');
-    check(!spotify.find('#spotify'), 'Spotify 快捷面板没有切换按钮');
+    check(!spotify.find('#spotify') && !spotify.find('#mini-open'), 'Spotify 快捷面板没有切换按钮和迷你播放器入口');
     spotify.open('updates');
     spotify.click('#check-update');
     await new Promise(resolve => setTimeout(resolve, 0));

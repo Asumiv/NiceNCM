@@ -8,7 +8,14 @@
     let info = {}, state = { status: 'paused', current: 0, duration: 0 };
     let resource, restoreTimer, deferredSeek, lastSave = 0;
     const resumeKey = 'NiceNCM.original.timeline';
-    const smtc = app._smtc.create(control);
+    const smtc = app._smtc.available() ? app._smtc.create(control) : { update() {} };
+    let volume;
+    app._mini?.attach(() => ({ ...state, volume, id: info.playId, title: info.songName,
+      artist: info.artistName, cover: info.url }), (action, value) => {
+      if (action === 'volume') return app._native.callArgs('audioplayer.setVolume', ['', '', value]);
+      if (action === 'toggle') action = state.status === 'playing' ? 'pause' : 'play';
+      return control(action, value);
+    });
     function remember() {
       if (!info.playId || !state.duration || !playId || state.status === 'loading') return;
       try {
@@ -50,7 +57,9 @@
       publish();
     }
     function publish() {
-      if (stopped || !info.songName) return;
+      if (stopped) return;
+      app._mini?.publish();
+      if (!info.songName) return;
       smtc.update(info, state);
       if (Date.now() - lastSave > 5000) remember();
     }
@@ -81,7 +90,7 @@
       const [value, data] = args;
       switch (name) {
         case 'player.setInfo': {
-          if (!value?.songName) { smtc.update(null, null); info = {}; return; }
+          if (!value?.songName) { smtc.update(null, null); info = {}; state = { status: "paused", current: 0, duration: 0 }; publish(); return; }
           const id = String(value.playId || value.songName);
           if (info.playId !== id && id !== resource) {
             state.current = 0;
@@ -109,6 +118,9 @@
           if (playId != null && playId !== value) return;
           playId = value;
           state.status = name === 'audioplayer.play' ? 'playing' : 'paused';
+          break;
+        case 'audioplayer.setVolume':
+          if (Number.isFinite(args[2])) volume = args[2];
           break;
         case 'audioplayer.setSpeed':
           if (Number(data) > 0) state.rate = Number(data);

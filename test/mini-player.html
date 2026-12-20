@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>迷你播放器测试</title>
+<style>body{margin:0;background:#bac2cc}iframe{border:0;display:block;margin:16px;border-radius:16px}</style>
+<body><output></output>
+<script>
+const child = location.search;
+const logs = window.messages = [];
+let prefs = JSON.stringify({compact: child === '?compact'});
+Object.defineProperty(window, 'localStorage', { value: {
+  getItem: () => prefs, setItem: (_, value) => { prefs = value; }
+}});
+window.NiceNCM = {
+  log: console.error,
+  _native: {async callArgs(name, args) {
+    if (name === 'winhelper.setWindowPosition') {
+      frameElement.width = args[0].width;
+      frameElement.height = args[0].height;
+      window.pos = args[0];
+    }
+    if (name === 'winhelper.destroyWindow') window.closedMini = true;
+  }}
+};
+window.BroadcastChannel = class {
+  postMessage(data) {
+    logs.push(data);
+    if(data.action === 'hello') this.onmessage({data:{action:'show'}});
+    if(data.action === 'ready') this.onmessage({data:{action:'state', state:{
+      id: 42, title:'夜曲', artist:'周杰伦', current:83, duration:226, status:'playing'
+    }}});
+  }
+  close() {}
+};
+</script>
+<script src="../src/sdk/mini-player.js"></script>
+<script src="../src/ui/mini-player.js"></script>
+<script>
+const wait = () => new Promise(resolve => setTimeout(resolve, 50));
+async function run() {
+  if(child) return NiceNCM._startMiniPlayer('fixture');
+  for(const mode of ['standard','compact']) {
+    const frame = document.createElement('iframe');
+    frame.src = '?' + mode;
+    document.body.appendChild(frame);
+    await new Promise(resolve => frame.onload = resolve);
+    await wait();
+    const win = frame.contentWindow, doc = frame.contentDocument;
+    const get = id => doc.querySelector(id);
+    const width = mode === 'compact' ? 300 : 360;
+    if (win.innerWidth !== width || get('#title').textContent !== '夜曲' || get('#toggle').title !== '暂停') throw Error(mode);
+    for(const el of doc.querySelectorAll('button,input,#art,#meta')) {
+      const rect = el.getBoundingClientRect();
+      if (rect.right > win.innerWidth || rect.bottom > win.innerHeight) throw Error('overflow ' + el.id);
+    }
+    if(location.hash === '#preview') continue;
+    get('#toggle').click();
+    get('input').value = 45;
+    get('input').dispatchEvent(new Event('change'));
+    if(!(win.messages.some(x=>x.action==="toggle") && win.messages.some(x=>x.action==="seek" && x.value===45))) throw Error('controls');
+    if (mode === 'compact') {
+      doc.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+      const tools = get('#tools').getBoundingClientRect();
+      if (!tools.width || tools.right > get('#controls').getBoundingClientRect().left)
+        throw Error('compact tools');
+    }
+    get('#pin').click();
+    await wait();
+    if(win.pos.topmost) throw Error('pin');
+    get('#mode').click();
+    await wait();
+    if(win.innerWidth === width) throw Error('resize');
+    get('#close').click();
+    if(!win.closedMini) throw Error('close');
+  }
+  if (!location.hash) document.querySelector('output').textContent = 'PASS';
+}
+run().catch(error => document.querySelector('output').textContent = 'FAIL ' + error);
+</script>

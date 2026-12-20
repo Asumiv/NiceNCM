@@ -71,7 +71,7 @@
     if (scenario === 'normal' && (pos.x || pos.y)) throw Error('普通托盘图标不应偏移');
     const buttons = Array.from(shadow.querySelectorAll('button'));
     const actions = buttons.map(b => b.dataset.action).join();
-    const expected = (scenario === 'normal' ? '' : 'like,') + 'previous,toggle,next,open,exit';
+    const expected = (scenario === 'normal' ? '' : 'like,') + 'previous,toggle,next,mini,open,exit';
     if (actions !== expected || shadow.querySelector('[data-action=toggle]').title !== (light ? '播放' : '暂停'))
       throw Error('菜单项目不完整');
     if (shadow.getElementById('artist').textContent !== '白昼航线' ||

@@ -268,6 +268,32 @@ test('每次右击时托盘底色和菜单都跟随 Spotify 外观，包括系�
   await session.dispose();
 });
 
+test('原版和 Spotify 共用一个托盘右键回调，反复右击每次只启动一个 Spotify 菜单', async t => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  const channel = env.window.channel;
+  const event = 'trayicon.onrightclick';
+  env.window.screen = { availWidth: 1920, availHeight: 1040 };
+  const launches = () => env.calls.filter(c => c.name === 'winhelper.launchWindow');
+  let original = 0;
+  const openOriginal = () => { original++; };
+  app._native.routeSpotifyTray();
+  channel.registerCall(event, openOriginal);
+  env.emit(event);
+  assert.equal(original, 1, 'Spotify 接管之前仍有可用菜单');
+  const session = app.sdk.music.createSession({ persist: false });
+  t.after(() => session.dispose());
+  await session.view.initialized;
+  channel.registerCall(event, openOriginal);
+  for (let i = 1; i <= 3; i++) {
+    env.emit(event, 1800, 1000);
+    await waitFor(() => launches().length >= i);
+    assert.equal(launches().length, i);
+    assert.match(launches().at(-1).args[0], /[?]nicencm-tray=/);
+    assert.equal(original, 1);
+  }
+});
+
 test('托盘右键菜单在工作区内独立打开，只接受当前菜单的一次退出操作', async () => {
   const env = await boot();
   env.window.screen = { availWidth:1920, availHeight:1040 };
@@ -1169,4 +1195,98 @@ test('Spotify 对服务端降级重试无损，保留实际音质，登录失效
     await assert.rejects(play(songCopy(103)),err=>err.code===301);
     assert.deepEqual(levels,['hires','lossless','hires','lossless','hires']);
   } finally { await session.dispose(); }
+});
+
+async function openMini(env) {
+  const { window, calls } = env;
+  window.BroadcastChannel = BroadcastChannel;
+  window.screen = { availWidth: 1280, availHeight: 760 };
+  const mini = window.NiceNCM._mini;
+  await mini.toggle();
+  const [url, rect] = calls.find(c => c.name === 'winhelper.launchWindow').args;
+  const token = new URL(url).searchParams.get('nicencm-mini');
+  assert.ok(token);
+  const bus = new BroadcastChannel('NiceNCM.mini.' + token);
+  bus.unref();
+  const messages = [];
+  bus.onmessage = event => messages.push(event.data);
+  bus.postMessage({ action: 'hello' });
+  await waitFor(() => messages[0]?.action === 'show');
+  bus.postMessage({ action: 'ready' });
+  await waitFor(() => messages[1]?.action === 'state');
+  return { bus, rect, messages, mini };
+}
+
+test('原版迷你播放器同步媒体，限制过期指令，关闭不停止播放', async t => {
+  const env = await boot();
+  const { channel } = env.window;
+  const actions = [];
+  channel.registerCall('player.onaction', action => actions.push(action));
+  channel.registerCall('audioplayer.onLoad', () => {});
+  channel.call('player.setInfo', () => {}, [{ playId: '42', songName: '月光', artistName: '乐队' }]);
+  channel.call('player.setMiniPlayerState', () => {}, [{ playstate: 0 }]);
+  env.emit('audioplayer.onLoad', 'handle', { duration: 180, code: 0 });
+  const { rect, messages, mini, bus } = await openMini(env);
+  t.after(() => { bus.close(); env.window.dispatchEvent({ type: 'pagehide' }); });
+  assert.equal(rect.width, 360);
+  assert.equal(rect.height, 124);
+  assert.equal(messages[1].state.title, '月光');
+  bus.postMessage({ action: 'next', id: '41' });
+  bus.postMessage({ action: 'toggle', id: '42' });
+  bus.postMessage({ action: 'seek', id: '42', value: 181 });
+  bus.postMessage({ action: 'seek', id: '42', value: 10 });
+  await waitFor(() => env.audio.seeks.length);
+  assert.deepEqual(actions, ['pause']);
+  assert.equal(env.audio.seeks[0][2], 10);
+  await mini.toggle();
+  await waitFor(() => messages.at(-1).action === 'close');
+  assert.equal(mini.active, false);
+  assert.equal(env.audio.stops.length, 0);
+});
+
+test('Spotify 极简播放器在主窗口隐藏后继续控制播放并修正屏幕外位置', async t => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  const session = app.sdk.music.createSession({ persist: false });
+  await session.view.initialized;
+  app._mini.spotify(session.view.player, session.view);
+  await session.view.play(songCopy(101));
+  app._mini.configure({ compact: true, pinned: false, x: -600, y: 900 });
+  await app.sdk.window.hideToTray();
+  assert.ok(env.calls.some(c => c.name === 'winhelper.showWindow' && c.args[0] === 'hide'));
+  const { rect, messages, bus } = await openMini(env);
+  t.after(async () => { bus.close(); env.window.dispatchEvent({ type: 'pagehide' }); await session.dispose(); });
+  assert.deepEqual([rect.width, rect.height, rect.x, rect.y, rect.topmost], [300, 60, 0, 700, false]);
+  const state = messages[1].state;
+  assert.equal(state.title, songCopy(101).name);
+  bus.postMessage({ action: 'toggle', id: state.id });
+  await waitFor(() => messages.some(m => m.state?.status === 'paused'));
+  bus.postMessage({ action: 'closed' });
+  await waitFor(() => !app._mini.active);
+  assert.equal(env.audio.pauses.length, 1);
+});
+
+test('托盘弹窗启动失败且主窗口无焦点时，恢复主窗口并显示可操作的备用菜单', async t => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  const channel = env.window.channel;
+  env.window.screen = { availWidth: 1920, availHeight: 1040 };
+  env.document.hasFocus = () => false;
+  const session = app.sdk.music.createSession({ persist: false });
+  t.after(() => session.dispose());
+  await session.view.initialized;
+  const call = channel.call;
+  channel.call = function(name, ...args) {
+    if (name === 'winhelper.launchWindow') throw new Error('launch failed');
+    return call.call(this, name, ...args);
+  };
+  let menu;
+  app._trayMenuUi = { ...app._trayMenuUi, showFallback: action => { menu = action; } };
+  env.emit('trayicon.onrightclick', 1800, 1000);
+  await waitFor(() => menu);
+  assert.ok(env.calls.some(c => c.name === 'winhelper.showWindow' && c.args[0] === 'show'));
+  assert.equal(env.storageMap.getItem('nicencm.trayMenu.state.v1'), null);
+  menu('open');
+  menu('open');
+  await waitFor(() => env.calls.filter(c => c.name === 'winhelper.bringWindowToTop').length === 2);
 });

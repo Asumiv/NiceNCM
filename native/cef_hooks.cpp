@@ -146,8 +146,11 @@ void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
     if (urlText.find(L"nicencm-tray=") != std::wstring::npos) {
         window_frame::watchTray(browserHandle(browser, true));
         source = trayPlacement() + g_runtime;
-    } else if (const auto page = window_frame::bind(browserHandle(browser, false)))
-        source = L"window.__NiceNCMWindowPage=\"" + std::to_wstring(page) + L"\";\n" + g_runtime;
+    } else if (urlText.find(L"nicencm-mini=") == std::wstring::npos) {
+        // A secondary player must never replace the main window frame binding.
+        if (const auto page = window_frame::bind(browserHandle(browser, false)))
+            source = L"window.__NiceNCMWindowPage=\"" + std::to_wstring(page) + L"\";\n" + g_runtime;
+    }
     const auto& code = source.empty() ? g_runtime : source;
     cef_string_t script{};
     script.str = const_cast<wchar_t*>(code.data());

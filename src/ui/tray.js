@@ -8,6 +8,7 @@
   var currentFallback = null;
   const size = Object.freeze({ width:264, height:174, radius:12 });
   var icons = {
+    mini: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/>',
     open: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/>',
     previous: '<path d="M5 5v14m14-14L8 12l11 7z"/>',
     play: '<path d="m8 5 12 7-12 7z"/>',
@@ -76,6 +77,9 @@
       footer button { flex:1; height:32px; color:var(--muted); border-radius:6px; font-size:12px; }
       footer button:hover { color:inherit; }
       footer svg { width:15px; height:15px; }
+      footer [data-action="mini"] { flex:0 0 30px; }
+      footer [data-action="mini"] span { display:none; }
+      footer button { gap:3px; white-space:nowrap; }
     </style>
     <section id="panel">
       <div id="menu" role="menu" aria-label="网易云音乐托盘菜单" tabindex="-1">
@@ -90,6 +94,7 @@
           ${menuItem("next", "next", "下一首")}
         </div>
         <footer>
+          ${menuItem("mini", "mini", state.mini ? "关闭迷你播放器" : "打开迷你播放器")}
           ${menuItem("open", "open", "显示主窗口")}
           ${menuItem("exit", "exit", "退出网易云音乐")}
         </footer>
@@ -178,8 +183,8 @@
       close();
     }, true);
     root.addEventListener("storage", function (event) {
-      if (event.key === stateKey && event.newValue) try {
-        if (JSON.parse(event.newValue).token !== token) close();
+      if (event.key === stateKey) try {
+        if (JSON.parse(event.newValue)?.token !== token) close();
       } catch (_) {}
     });
     var bounds = state.bounds;

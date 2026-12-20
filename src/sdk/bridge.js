@@ -32,6 +32,39 @@
   // Native registerCall has no unregister counterpart. Keep one bridge callback
   // per event and remove only our JS listeners when a playback session ends.
   var events = Object.create(null);
+  const trayEvent = "trayicon.onrightclick";
+  let trayChannel;
+
+  // Both frontends can load in one CEF context. Native may retain every
+  // registration and has no unregister. Use the first registration for both
+  // frontends and choose the handler when the click actually arrives.
+  function routeSpotifyTray() {
+    const channel = root.channel;
+    if (typeof channel?.registerCall !== "function") return false;
+    if (trayChannel === channel) return true;
+    const register = channel.registerCall;
+    let bound = false, result, original;
+    function dispatch(...args) {
+      if (channel !== trayChannel) return;
+      const listeners = events[trayEvent];
+      if (!listeners?.size) return original?.apply(this, args);
+      listeners.forEach(fn => {
+        try { fn(...args); } catch (error) { namespace.log?.(error.message); }
+      });
+    }
+    Object.defineProperty(dispatch, "_from", { value: "websdk" });
+    channel.registerCall = function (event, callback, ...extra) {
+      if (event !== trayEvent || typeof callback !== "function")
+        return Reflect.apply(register, this, arguments);
+      if (bound) return result;
+      if (!events[trayEvent]) original = callback;
+      result = register.call(this, event, dispatch, ...extra);
+      bound = true;
+      return result;
+    };
+    trayChannel = channel;
+    return true;
+  }
   function subscribe(event, listener) {
     if (!/^audioplayer\.on(Load|PlayState|PlayProgress|End|Buffering|Seek|Volume)$/.test(event) &&
         !["player.onaction", "player.onthumbnailaction", "trayicon.onclick", "trayicon.onrightclick",
@@ -49,14 +82,15 @@
       };
       // The desktop frontend marks its registerCall callbacks as websdk.
       Object.defineProperty(callback, "_from", { value: "websdk" });
-      root.channel.registerCall(event, callback);
       events[event] = listeners;
+      try { root.channel.registerCall(event, callback); }
+      catch (error) { delete events[event]; throw error; }
     }
     events[event].add(listener);
     return function () { events[event].delete(listener); };
   }
 
   Object.defineProperty(namespace, "_native", {
-    value: Object.freeze({ ready: ready, call: call, callArgs: callArgs, subscribe: subscribe }), configurable: false
+    value: Object.freeze({ ready, call, callArgs, subscribe, routeSpotifyTray }), configurable: false
   });
 })(window);

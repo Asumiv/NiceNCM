@@ -120,6 +120,9 @@
                 stroke-linejoin="round"><path d="M17.5 12A7.8 7.8 0 018 2.5 7.8 7.8 0 1017.5 12Z"/></svg>深色</span></label>
           </div>
           <button role="switch" id="highlight">高亮顶栏声波图标</button>
+          <button role="switch" id="mini-compact">迷你播放器使用极简模式</button>
+          <button role="switch" id="mini-pinned">迷你播放器始终置顶</button>
+          <button id="mini-reset">重置迷你播放器位置</button>
           <small role="status" id="save-status" hidden></small>
           </div>
         </div>
@@ -143,6 +146,22 @@
     </div>`;
     shadow.appendChild(dialog);
     const $ = selector => dialog.querySelector(selector);
+    function refreshMini() {
+      if (!app._mini) return;
+      const data = app._mini.settings();
+      for (const name of ['compact', 'pinned'])
+        $('#mini-' + name).setAttribute('aria-checked', data[name]);
+    }
+    for (const name of ['compact', 'pinned']) {
+      $('#mini-' + name).onclick = () => {
+        app._mini.configure({ [name]: !app._mini.settings()[name] });
+        refreshMini();
+      };
+    }
+    $('#mini-reset').onclick = () => app._mini.configure({ x: null, y: null });
+    window.addEventListener('storage', event => {
+      if (dialog.open && event.key === 'NiceNCM.mini.v1') refreshMini();
+    });
     let page, releases = [];
     const error = $('#cc-error');
     const names = {loaded:'已加载', failed:'加载失败', loading:'加载中', pending:'等待加载', disabled:'已停用'};
@@ -249,6 +268,7 @@
       releases = [];
     }
     function open(dark, tag, initialPage = 'themes') {
+      refreshMini();
       if (dialog.open) { navigate(initialPage); return; }
       setDark(dark);
       notify(tag);

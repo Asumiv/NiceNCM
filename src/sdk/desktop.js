@@ -303,7 +303,8 @@
     var releaseTrayClick = bridge.subscribe("trayicon.onclick", function () { if (!closed) shellAction("open"); });
     function trayAction(action) {
       if (closed) return;
-      if (action === "open" || action === "exit") shellAction(action);
+      if (action === "mini") namespace._mini.toggle();
+      else if (action === "open" || action === "exit") shellAction(action);
       else if (action === "previous") onAction("prev", "tray");
       else if (action === "next") onAction("next", "tray");
       else if (action === "toggle") onAction(desired && desired.status === 0 ? "pause" : "play", "tray");
@@ -319,11 +320,27 @@
       } catch (_) {}
     }
     if (root.addEventListener) root.addEventListener("storage", trayStorage);
-    function fallbackTray(state, error) {
+    async function fallbackTray(state, error) {
       if (closed || trayToken !== state.token) return;
+      // A launch callback may time out even though the popup became visible.
+      // Invalidate an unready popup so a late load cannot show a second menu.
+      try {
+        if (root.localStorage.getItem(trayReadyKey) === state.token) return;
+        if (JSON.parse(root.localStorage.getItem(trayStateKey))?.token === state.token)
+          root.localStorage.removeItem(trayStateKey);
+      } catch (_) {}
       if (namespace.log && error) namespace.log("Tray popup: " + (error.code || error.message));
-      if (namespace._trayMenuUi && root.document && root.document.hasFocus())
-        namespace._trayMenuUi.showFallback(trayAction, state);
+      if (!namespace._trayMenuUi || !root.document) return;
+      // Explorer usually owns focus on right-click, even with a visible player.
+      if (!root.document.hasFocus?.()) {
+        try { await windowControls.activate(); } catch (_) {}
+      }
+      if (closed || trayToken !== state.token) return;
+      namespace._trayMenuUi.showFallback(function (action) {
+        if (closed || trayToken !== state.token) return;
+        trayToken = null;
+        trayAction(action);
+      }, state);
     }
     function rightClickPosition(eventPoint, eventY) {
       var point, nativePoint = false;
@@ -347,7 +364,7 @@
       var likeState = {};
       try { likeState = shellAction("getLikeState") || {}; } catch (_) {}
       var state = { token: String(Date.now()) + "-" + Math.random().toString(36).slice(2),
-        light: namespace.ui.colorScheme === "light",
+        mini: namespace._mini.active, light: namespace.ui.colorScheme === "light",
         playing: !!(desired && desired.status === 0),
         title: desired && desired.info.songName || "网易云音乐",
         artist: desired?.info.artistName || "",

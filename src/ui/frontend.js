@@ -331,6 +331,21 @@
     return new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   }
 
+  // Auxiliary app.html documents can bootstrap CloudMusic before replacement.
+  // Keep their right-click listeners off the shared tray.
+  async function preparePopup() {
+    const channel = root.channel;
+    if (typeof channel?.registerCall === 'function') {
+      const register = channel.registerCall;
+      channel.registerCall = function (event) {
+        if (event !== 'trayicon.onrightclick') return Reflect.apply(register, this, arguments);
+      };
+    }
+    await documentReady();
+    await replaceDocument();
+    await app.whenReady();
+  }
+
   function recover(error) {
     if (failed) return;
     failed = true;
@@ -353,12 +368,21 @@
 
   async function mount(storage) {
     app._entry = Object.freeze({ active: true, storage });
+    const routeTray = app._native.routeSpotifyTray;
+    let retry;
+    if (!routeTray()) {
+      retry = root.setInterval(() => { if (routeTray()) root.clearInterval(retry); }, 10);
+    }
     starting = setTimeout(() => recover(new Error('启动超时')), 15000);
     // The runtime is injected from CEF's on_load_start callback, while the
     // document is only a provisional empty shell. Wait until CEF commits the
     // real document, then replace that document before mounting our UI.
-    await documentReady();
-    await replaceDocument();
+    try {
+      await documentReady();
+      await replaceDocument();
+    } finally {
+      if (retry != null) root.clearInterval(retry);
+    }
     root.addEventListener('keydown', event => {
       // Until the theme mounts there is no player to stop. Afterwards its shortcut
       // uses exactly the same progress and retry handling as its return button.
@@ -368,6 +392,7 @@
       }
     }, true);
     await app.whenReady();
+    routeTray();
     const files = app._localFiles.attach();
     await app.sdk.window.initialize();
     if (failed) return;
@@ -387,6 +412,7 @@
     });
     if (failed) return;
     try { root.document.title = renderer.name + ' · NiceNCM'; } catch (_) {}
+    app._mini.spotify(session.view.player, session.view);
     app._globalHotkeys.start(app.sdk.player.getActiveSession());
     files.activate().catch(console.error);
     root.localStorage.removeItem(pending);
@@ -396,13 +422,16 @@
 
   async function start() {
     const params = new URL(root.location.href).searchParams;
+    const miniToken = params.get('nicencm-mini');
+    if (miniToken) {
+      await preparePopup();
+      return app._startMiniPlayer(miniToken);
+    }
     const trayToken = params.get('nicencm-tray');
     if (trayToken) {
       app._trayMenuToken = trayToken;
       // The provisional document is discarded during navigation, including its listeners.
-      await documentReady();
-      await replaceDocument();
-      await app.whenReady();
+      await preparePopup();
       app._startTrayMenu();
       return;
     }
@@ -434,7 +463,7 @@
     app.sdk.window.setWindowCorners(false);
     app._observeOriginalLyrics();
     app._observeCloudLyrics();
-    if (app._smtc.available()) app._observeOriginalMedia();
+    if (root.addEventListener) app._observeOriginalMedia();
     if (root.setInterval && root.localStorage) app._startup.observeOriginal();
     return app.start();
   }
