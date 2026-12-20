@@ -1,5 +1,16 @@
 # 更新日志
 
+## [v0.7.2](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.2)
+
+### 修复
+- **切回原版及热键注销崩溃**：修复迷你播放器与托盘右键菜单弹窗在加载 `app.html` 竞态窗口内可能调用 `winhelper.initMainWindow`，导致网易云全局 `HotkeyManager` 持有的 `BrowserHost` 观察者指针在弹窗关闭后悬空并引发原生崩溃的问题；现已在弹窗替换文档前屏蔽原版通道调用，并在弹窗生命周期内永久拦截主窗口初始化与全局热键调用。
+- **SMTC 退出保护**：为原生 `smtc.cpp` 会话关闭时的 WinRT 事件注销补上异常捕获，防止退出阶段触发未捕获异常。
+
+### 安装与更新
+下载 `NiceNCM-v0.7.2-Installer.exe`（Windows x64）并运行，即可安装或覆盖更新。安装时会尝试关闭正在运行的网易云音乐，请先保存进度。
+
+[与 v0.7.1 的完整变更](https://github.com/Asumiv/NiceNCM/compare/v0.7.1...v0.7.2)
+
 ## [v0.7.1](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.1)
 
 ### 修复
