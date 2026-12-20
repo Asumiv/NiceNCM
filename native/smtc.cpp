@@ -93,8 +93,8 @@ struct Session {
 
     void close() noexcept {
         if (controls) {
-            controls.ButtonPressed(buttons);
-            controls.PlaybackPositionChangeRequested(seek);
+            try { controls.ButtonPressed(buttons); } catch (...) {}
+            try { controls.PlaybackPositionChangeRequested(seek); } catch (...) {}
             try { controls.PlaybackStatus(Status::Closed); controls.IsEnabled(false); } catch (...) {}
             controls = nullptr;
         }

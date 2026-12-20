@@ -147,8 +147,9 @@ test('主窗口允许客户端包装右键回调，迷你播放器和托盘弹�
     ]);
     if (mode === 'fallback') values.delete('nicencm.nativeStartup.v1');
     const rightClicks = [];
+    const called = [];
     const channel = {
-      call() {},
+      call(name) { called.push(name); },
       registerCall(name, fn) {
         assert.equal(this, channel);
         if (name === tray) rightClicks.push(fn);
@@ -162,6 +163,8 @@ test('主窗口允许客户端包装右键回调，迷你播放器和托盘弹�
     // The fixture stays before DOMContentLoaded, so do not arm the mount timeout.
     page.context.setTimeout = page.window.setTimeout;
     vm.runInContext(code, page.context);
+    channel.call('winhelper.initMainWindow', () => {}, []);
+    assert.equal(called.includes('winhelper.initMainWindow'), !popup, mode + ' popup must never call initMainWindow');
     const seen = [];
     const original = () => seen.push('original');
     Object.defineProperty(original, '_from', { value: 'websdk' });

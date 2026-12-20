@@ -334,15 +334,52 @@
   // Auxiliary app.html documents can bootstrap CloudMusic before replacement.
   // Keep their right-click listeners off the shared tray.
   async function preparePopup() {
-    const channel = root.channel;
-    if (typeof channel?.registerCall === 'function') {
-      const register = channel.registerCall;
-      channel.registerCall = function (event) {
-        if (event !== 'trayicon.onrightclick') return Reflect.apply(register, this, arguments);
-      };
+    const blockedCalls = new Set([
+      'winhelper.initMainWindow',
+      'winhelper.finishLoadMainWindow',
+      'app.appStartUpEnd',
+      'winhelper.registerHotkey',
+      'winhelper.unregisterHotkey'
+    ]);
+    let replacing = true;
+    let guardedChannel;
+    function guardChannel() {
+      const channel = root.channel;
+      if (!channel) return false;
+      if (guardedChannel === channel) return true;
+      guardedChannel = channel;
+      if (typeof channel.registerCall === 'function') {
+        const register = channel.registerCall;
+        channel.registerCall = function (event) {
+          if (event !== 'trayicon.onrightclick') return Reflect.apply(register, this, arguments);
+        };
+      }
+      if (typeof channel.call === 'function') {
+        const call = channel.call;
+        channel.call = function (command) {
+          // Popup windows load app.html before replacement. CloudMusic's native
+          // HotkeyManager stores a raw BrowserHost* overwritten by initMainWindow
+          // and never cleared on popup destruction, causing UAF on later hotkey calls.
+          if (replacing || blockedCalls.has(command)) return;
+          return Reflect.apply(call, this, arguments);
+        };
+      }
+      return true;
     }
-    await documentReady();
-    await replaceDocument();
+    let retry;
+    if (!guardChannel() && typeof root.setInterval === 'function') {
+      retry = root.setInterval(() => {
+        if (guardChannel()) root.clearInterval(retry);
+      }, 1);
+    }
+    try {
+      await documentReady();
+      await replaceDocument();
+      guardChannel();
+    } finally {
+      if (retry != null) root.clearInterval(retry);
+      replacing = false;
+    }
     await app.whenReady();
   }
 
