@@ -1,10 +1,8 @@
 # 第三方与参考实现说明
 
-## EnhanceNCM SDK 17
+## BetterNCM
 
-标注 “Adapted from EnhanceNCM SDK 17” 的音乐 SDK、前端接管代码和 Spotify 主题使用
-EnhanceNCM SDK 17 作为参考；原发布包没有随附统一的源代码许可证声明。NiceNCM 对这些
-部分做了适配，不包含参考包的原生 `msimg32.dll`。
+NiceNCM 在 CEF 页面加载时注入插件框架的方式，参考了 [BetterNCM 的实现](https://github.com/std-microblock/chromatic/tree/v2)。
 
 ## CryptoJS
 
