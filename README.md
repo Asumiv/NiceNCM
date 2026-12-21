@@ -6,7 +6,7 @@
 
 [安装与切换](#安装与切换) · [播放与歌词](#播放与歌词) · [音乐库与评论](#音乐库与评论) · [听歌报告](#听歌报告) · [从源码构建](#从源码构建) · [开发指南](docs/development.md) · [更新日志](CHANGELOG.md)
 
-![NiceNCM 深色首页，左侧是音乐库，右侧是快捷播放和推荐歌单](docs/screenshots/home.png)
+![NiceNCM 深色首页，左侧是音乐库，右侧是快捷播放和推荐歌单](docs/screenshots/home.jpg)
 
 ## 安装与切换
 
@@ -50,11 +50,11 @@ NiceNCM 启动时会扫描 **网易云音乐安装目录下的 `NiceNCM/Plugins`
 
 | 窗口歌词 | 界面设置 |
 | :---: | :---: |
-| [![窗口歌词页，左侧显示封面，右侧高亮当前歌词](docs/screenshots/lyrics.png)](docs/screenshots/lyrics.png) | [![界面设置，可调整主题、强调色、字体与布局](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+| [![窗口歌词页，左侧显示封面，右侧高亮当前歌词](docs/screenshots/lyrics.jpg)](docs/screenshots/lyrics.jpg) | [![界面设置，可调整主题、强调色、字体与布局](docs/screenshots/settings.jpg)](docs/screenshots/settings.jpg) |
 
 **全屏听歌**　点击歌词页右上角或播放栏最右侧的全屏按钮。进入全屏后，播放栏会自动收起，鼠标移到屏幕底边即可唤出。拖动进度或音量时会保持显示。按 `Esc` 退出全屏，窗口模式下播放栏和全屏按钮始终可见。
 
-![全屏歌词，隐藏侧栏和播放控件后，封面与同步歌词铺满屏幕](docs/screenshots/fullscreen.png)
+![全屏歌词，隐藏侧栏和播放控件后，封面与同步歌词铺满屏幕](docs/screenshots/fullscreen.jpg)
 
 **调整外观**　在「控制中心 → 主题界面」点击 Spotify 卡片上的「主题设置」，可选深色、浅色或跟随系统，调整强调色、字体、侧栏宽度和圆角。在「音乐库与主页」里可以隐藏不常用的模块，或把自己的歌单排在推荐之前。「播放页与歌词」里可以调整歌词大小和动态背景。
 
