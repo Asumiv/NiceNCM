@@ -1,5 +1,24 @@
 # 更新日志
 
+## [v0.9.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.9.0)
+
+### 插件导入与热重载
+- 将插件文件夹、`.zip` 或 ZIP 格式的 `.plugin` 放入网易云音乐安装目录下的 `NiceNCM/Plugins`，在「控制中心 → 插件管理」点击「重新扫描」，无需重启客户端。
+- 开发时可打开「自动重载变更」。新增或修改插件时只加载有变化的部分，移除插件时会调用清理回调。压缩包直接在内存中解压。
+
+### 插件设置与权限
+- 支持在插件卡片中打开专属设置面板。插件可保存配置、订阅加载完成事件，并调用其他插件导出的接口。
+- 文件和原生接口权限默认关闭。插件需在清单中声明权限，用户可在插件管理中逐项授权或撤销。插件与客户端共享页面环境，请只安装可信插件。
+
+### 开发接口与示例
+- 新增插件数据目录的文本与二进制读写、目录监听、重命名和删除接口。原生接口支持查询系统运行时间和主屏幕尺寸。
+- 新增 DOM 创建、条件等待和防抖工具。参阅[插件开发指南](https://github.com/Asumiv/NiceNCM/blob/v0.9.0/plugins/README.md)和[插件自检示例 ApiDemo](https://github.com/Asumiv/NiceNCM/tree/v0.9.0/examples/ApiDemo)。示例需单独安装。
+
+### 安装与更新
+保存进度并完全退出网易云音乐，运行 [NiceNCM-v0.9.0-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v0.9.0/NiceNCM-v0.9.0-Installer.exe)（Windows x64）即可安装或覆盖更新。若其他插件使用同目录的 `msimg32.dll`，请先自行备份。
+
+[与 v0.8.0 的完整变更](https://github.com/Asumiv/NiceNCM/compare/v0.8.0...v0.9.0)
+
 ## [v0.8.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.8.0)
 
 ### Spotify 切歌快捷键

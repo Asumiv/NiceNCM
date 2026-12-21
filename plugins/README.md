@@ -6,7 +6,7 @@
 
 ## 第一个插件
 
-使用包含本地插件加载器的构建。以 `cloudmusic.exe` 所在目录为起点，新建下面两个 UTF-8 文件。无需 Node.js 或重新打包 DLL。
+请使用 NiceNCM v0.9.0 或更高版本。以 `cloudmusic.exe` 所在目录为起点，新建下面两个 UTF-8 文件。无需 Node.js 或重新打包 DLL。
 
 ```text
 cloudmusic.exe
@@ -50,7 +50,7 @@ plugin.onLoad(({ manifest, sdk, ui }) => {
 });
 ```
 
-使用当前源码构建，按 `Ctrl + Shift + P` 打开「插件管理」，点击「重新扫描」，应看到「曲目日志」已加载。在 Spotify 模式下切歌，页面控制台会输出歌名和 ID。原版只输出启动信息。已发布的 v0.8.0 不含本文新增的热重载、设置和权限接口。
+按 `Ctrl + Shift + P` 打开「插件管理」，点击「重新扫描」，应看到「曲目日志」已加载。在 Spotify 模式下切歌，页面控制台会输出歌名和 ID。原版只输出启动信息。
 
 ## 加载规则与排错
 
@@ -112,7 +112,7 @@ plugin.onLoad(async ({ fs, native_plugin }) => {
 
 ## 设置、工具与插件间调用
 
-以下接口参考 [Chromatic 插件结构](https://github.com/std-microblock/chromatic/wiki/插件的基本结构) 和 [JavaScript API](https://github.com/std-microblock/chromatic/wiki/JavaScript-API)。请使用包含这些改动的源码构建。已发布的 v0.8.0 尚未包含本节新增接口。
+以下接口参考 [Chromatic 插件结构](https://github.com/std-microblock/chromatic/wiki/插件的基本结构) 和 [JavaScript API](https://github.com/std-microblock/chromatic/wiki/JavaScript-API)。这些接口从 v0.9.0 起可用。
 
 将第一个示例的 `main.js` 换成下列代码。进入「插件管理 → 曲目日志 → 插件设置」，勾选后收起再展开，选项会保留。
 

@@ -1,6 +1,6 @@
 # 插件自检
 
-将本目录复制到网易云音乐安装目录的 `NiceNCM/Plugins/ApiDemo`，或只打包 `manifest.json` 和 `main.js` 为 ZIP，扩展名可用 `.zip` 或 `.plugin`。只保留一份。需要含本地插件权限接口的 NiceNCM 构建。
+将本目录复制到网易云音乐安装目录的 `NiceNCM/Plugins/ApiDemo`，或只打包 `manifest.json` 和 `main.js` 为 ZIP，扩展名可用 `.zip` 或 `.plugin`。只保留一份。请使用 NiceNCM v0.9.0 或更高版本。
 
 1. 按 `Ctrl + Shift + P` 进入「插件管理」，点击「重新扫描」。
 2. 找到「插件自检」，点「插件设置」。面板显示插件版本、持久化加载次数和当前界面模式。
