@@ -106,6 +106,44 @@ test('本地插件按清单顺序运行，隔离导入和脚本错误，支持�
   assert.deepEqual([...page.window.order], [1, 2]);
 });
 
+test('本地插件工具、设置、跨插件导出和加载完成回调', async () => {
+  const page = createPage();
+  const store = new Map();
+  page.window.localStorage = { getItem: k => store.get(k) ?? null, setItem: (k,v) => store.set(k,v) };
+  page.window.APP_CONF = { appver: '3.1.44.205670' };
+  const local = [
+    ['A', `
+      plugin.onLoad(() => betterncm.app.writeConfig('key', false));
+      plugin.onConfig(() => dom('span', { class: ['one','two'] }, plugin.getConfig('key', true)));
+      plugin.onAllPluginsLoaded(() => { window.result = loadedPlugins.B.build(); });
+    `],
+    ['B', `
+      plugin.onLoad(function () {
+        this.mainPlugin.build = betterncm.ncm.getNCMBuild;
+        plugin.setConfig('key', 2);
+      });
+    `]
+  ].map(([slug, code]) => [slug, JSON.stringify({ ...fixturePlugin('').manifest, slug }), [['main.js', code]]]);
+  page.document.createElement = tag => ({ tag, append(value) { this.child = value; } });
+  const { code } = buildRuntime({ plugins: [] });
+  vm.runInContext(code.replace('/*__NICENCM_LOCAL_PLUGINS__*/', () => JSON.stringify(local).slice(1,-1)), page.context);
+  const app = page.window.NiceNCM;
+  await app.start();
+  assert.equal(page.window.result, '205670');
+  const el = app.getPlugin('A').renderConfig();
+  assert.equal(el.child, false);
+  assert.equal(el.className, 'one two');
+  assert.equal(app.getPlugin('B').getConfig('key'), 2);
+  const calls = [];
+  const push = app.utils.debounce(value => calls.push(value), 1);
+  push(1); push(2);
+  await app.utils.delay(10);
+  assert.deepEqual(calls, [2]);
+  page.document.querySelector = selector => selector === '#ok' ? el : null;
+  assert.equal(await app.utils.waitForElement('#ok'), el);
+  assert.equal(await app.utils.waitForFunction(() => false, 1, 0), null);
+});
+
 test('注入脚本只在目标主页面执行一次，并等待 DOM 就绪后加载插件', async () => {
   const { code } = buildRuntime({
     root: projectRoot,

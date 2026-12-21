@@ -1,0 +1,242 @@
+// Bundled after fflate in a private module scope. Only the main page starts polling.
+const app = framework;
+const unzipSync = module.exports.unzipSync;
+const bytesOf = data => Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
+function encode(bytes) {
+  if (bytes.length > 256 * 1024) throw new RangeError('文件超过 256 KiB');
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
+}
+
+async function request(op, args = {}) {
+  if (!window.__NiceNCMToken) throw new Error('本地插件服务不可用');
+  const response = await fetch('http://127.0.0.1:9863/nicencm/plugins', {
+    method: 'POST', credentials: 'omit', redirect: 'error',
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'X-NiceNCM-Token': window.__NiceNCMToken },
+    body: JSON.stringify({ ...args, op })
+  });
+  if (!response.ok) throw new Error('插件服务请求失败 ' + response.status);
+  const result = await response.json();
+  if (result.error) throw new Error(result.error);
+  return result.value;
+}
+
+const permissionKey = (slug, name) => 'NiceNCM.permission.' + JSON.stringify([slug, name]);
+app.hasPermission = (slug, name) => {
+  try { return window.localStorage.getItem(permissionKey(slug, name)) === '1'; }
+  catch (_) { return false; }
+};
+app.grantPermission = (slug, name, enabled) => {
+  const key = permissionKey(slug, name);
+  if (enabled) window.localStorage.setItem(key, '1');
+  else window.localStorage.removeItem(key);
+};
+
+app._attachPluginAPI = (plugin, entry) => {
+  const { slug } = entry;
+  const cleanups = new Set();
+  let disposed = false;
+  plugin.onUnload = fn => {
+    if (typeof fn !== 'function' || disposed) throw new Error('无法注册清理函数');
+    cleanups.add(fn);
+    return plugin;
+  };
+  entry.dispose = async () => {
+    disposed = true;
+    for (const fn of [...cleanups].reverse()) {
+      cleanups.delete(fn);
+      try { await fn.call(plugin); } catch (error) { app._report('error', slug, error); }
+    }
+  };
+  async function invoke(permission, op, args) {
+    if (disposed) throw new Error('插件已卸载');
+    if (!plugin.manifest.permissions?.includes(permission) || !app.hasPermission(slug, permission))
+      throw new Error('请在插件清单声明并在插件管理中授权 ' + permission);
+    return request(op, { ...args, slug });
+  }
+  const file = (op, path, extra) => invoke('fs', op, { path, ...extra });
+  const list = (path = '') => file('list', path);
+  const read = async path => bytesOf(await file('read', path));
+  plugin.fs = Object.freeze({
+    readDir: async path => (await list(path)).map(item => item.name),
+    exists: path => file('exists', path),
+    mkdir: path => file('mkdir', path),
+    rename: (path, to) => file('rename', path, { to }),
+    remove: path => file('remove', path),
+    readFile: async path => new Blob([await read(path)]),
+    readFileText: async path => new TextDecoder('utf-8', { fatal: true }).decode(await read(path)),
+    writeFileText: async (path, text) => file('write', path, { data: encode(new TextEncoder().encode(text)) }),
+    async writeFile(path, data) {
+      if (typeof data === 'string') return plugin.fs.writeFileText(path, data);
+      if (data instanceof Blob) data = await data.arrayBuffer();
+      if (!(data instanceof ArrayBuffer || data instanceof Uint8Array)) throw new TypeError('需要二进制数据');
+      return file('write', path, { data: encode(new Uint8Array(data)) });
+    },
+    async watchDirectory(path, listener) {
+      if (typeof listener !== 'function') throw new TypeError('缺少目录监听函数');
+      let previous = JSON.stringify(await list(path));
+      let timer, active = true;
+      const stop = () => { active = false; clearTimeout(timer); cleanups.delete(stop); };
+      async function poll() {
+        try {
+          const items = await list(path);
+          const current = JSON.stringify(items);
+          if (active && current !== previous) {
+            previous = current;
+            await listener(items);
+          }
+        } catch (error) { stop(); app._report('error', slug, error); }
+        if (active) timer = setTimeout(poll, 1000);
+      }
+      plugin.onUnload(stop);
+      timer = setTimeout(poll, 1000);
+      return stop;
+    }
+  });
+  plugin.native_plugin = Object.freeze({
+    getRegisteredAPIs: () => invoke('native', 'apis'),
+    call: name => invoke('native', 'call', { name })
+  });
+};
+
+function unpack(data, budget) {
+  const seen = new Set();
+  const entries = unzipSync(bytesOf(data), { filter(item) {
+    const name = item.name;
+    const key = name.toLowerCase();
+    budget.bytes -= item.originalSize;
+    if (budget.bytes < 0 || seen.size >= 256) throw new Error('压缩包超过解压限制');
+    if (/^\/|[\\:\0]|(^|\/)\.{1,2}(\/|$)/.test(name) || seen.has(key))
+      throw new Error('压缩包路径非法或重复');
+    seen.add(key);
+    return /(^|\/)manifest\.json$|\.js$/i.test(name);
+  } });
+  const names = Object.keys(entries);
+  const manifests = names.filter(name => /(^|\/)manifest\.json$/.test(name));
+  if (manifests.length !== 1 || manifests[0].split('/').length > 2)
+    throw new Error('压缩包需要在根目录或一级子目录中包含一个 manifest.json');
+  const prefix = manifests[0].slice(0, -'manifest.json'.length);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return [decoder.decode(entries[manifests[0]]), names.filter(name =>
+    name.startsWith(prefix) && /^[^/]+\.js$/i.test(name.slice(prefix.length)))
+    .map(name => [name.slice(prefix.length), decoder.decode(entries[name])])];
+}
+
+function parse([folder, raw, files], budget) {
+  if (raw === null && typeof files === 'string') {
+    [raw, files] = unpack(files, budget);
+    folder = folder.replace(/\.(zip|plugin)$/i, '');
+  }
+  if (!files) throw new Error('读取失败，请检查文件权限、UTF-8 编码和插件大小');
+  const manifest = JSON.parse(raw);
+  if (manifest?.manifest_version !== 1 ||
+      !['name', 'version'].every(key => typeof manifest[key] === 'string' && manifest[key].trim()) ||
+      (manifest.description != null && typeof manifest.description !== 'string'))
+    throw new Error('请检查 manifest_version、name、version 和 description');
+  if (manifest.permissions !== undefined && (!Array.isArray(manifest.permissions) ||
+      manifest.permissions.some(name => !['fs', 'native'].includes(name))))
+    throw new Error('permissions 仅支持 fs 和 native');
+  const slug = manifest.slug ?? folder;
+  if (typeof slug !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug))
+    throw new Error('无效的 slug');
+  manifest.slug = slug;
+  const main = manifest.injects?.Main;
+  if (!Array.isArray(main) || !main.length) throw new Error('缺少 injects.Main');
+  const sources = new Map(files);
+  const scripts = main.map(item => {
+    if (!sources.has(item?.file)) throw new Error('找不到入口脚本 ' + item?.file);
+    return sources.get(item.file);
+  });
+  return { manifest, factory(plugin) {
+    const run = scripts.map((source, index) =>
+      new Function('plugin', 'dom', 'loadedPlugins', 'betterncm',
+        '"use strict";\n{\n' + source + '\n}\n//# sourceURL=nicencm://plugins/' + slug + '/' + index + '.js'));
+    const compat = { utils: plugin.utils, app: plugin.app, ncm: plugin.ncm, fs: plugin.fs, native_plugin: plugin.native_plugin };
+    for (const script of run) script(plugin, plugin.utils.dom, plugin.loadedPlugins, compat);
+  } };
+}
+
+let locals = new Map();
+function inspect(rows) {
+  const next = new Map();
+  const budget = { bytes: 16 * 1024 * 1024 };
+  app.importErrors = [];
+  for (const row of rows.sort(([a], [b]) => a.localeCompare(b))) {
+    const folder = row[0];
+    try {
+      const definition = parse(row, budget);
+      const slug = definition.manifest.slug;
+      if (next.has(slug) || (!locals.has(slug) && app.getStatus(slug))) throw new Error('插件 slug 重复: ' + slug);
+      next.set(slug, { folder, definition, snapshot: JSON.stringify(row) });
+    } catch (error) {
+      app.importErrors.push(folder + ' · ' + error.message);
+      for (const [slug, old] of locals) if (old.folder === folder && !next.has(slug)) next.set(slug, old);
+    }
+  }
+  return next;
+}
+
+app._installLocal = rows => {
+  locals = inspect(rows);
+  for (const item of locals.values()) app.register(item.definition);
+};
+
+let job;
+async function refresh() {
+  if (!app.ready) throw new Error('插件尚未完成启动');
+  const next = inspect(await request('scan'));
+  if ([...locals.keys()].some(slug => app.getStatus(slug)?.status === 'loading'))
+    throw new Error('插件正在加载，请稍后重试');
+  const pending = [];
+  for (const [slug, old] of locals) {
+    if (next.get(slug)?.snapshot === old.snapshot) continue;
+    const entry = app._entryBySlug.get(slug);
+    await entry.dispose?.();
+    app._entries.splice(app._entries.indexOf(entry), 1);
+    app._entryBySlug.delete(slug);
+    delete app.loadedPlugins[slug];
+  }
+  for (const [slug, item] of next) {
+    if (app.getStatus(slug)) continue;
+    app._register(item.definition);
+    const entry = app._entryBySlug.get(slug);
+    if (app.pluginEnabled(slug)) pending.push(entry);
+    else entry.status = 'disabled';
+  }
+  locals = next;
+  for (const entry of pending) await app._load(entry, true);
+  for (const entry of pending) if (entry.status === 'loaded') await app._notifyLoaded(entry);
+  app._emit('plugins:refreshed', app.getStatuses());
+}
+app.reloadPlugins = () => job || (job = refresh().finally(() => { job = null; }));
+
+let timer, lastStamp;
+app.autoReload = () => {
+  try { return window.localStorage.getItem('NiceNCM.autoReload') === '1'; }
+  catch (_) { return false; }
+};
+async function poll() {
+  try {
+    const current = await request('stamp');
+    if (current !== lastStamp && app.autoReload()) {
+      await app.reloadPlugins();
+      lastStamp = current;
+    }
+  } catch (error) { app._report('error', '插件自动刷新失败', error); }
+  clearTimeout(timer);
+  if (app.autoReload()) timer = setTimeout(poll, 1500);
+}
+app.setAutoReload = enabled => {
+  window.localStorage.setItem('NiceNCM.autoReload', enabled ? '1' : '0');
+  clearTimeout(timer);
+  if (enabled) poll();
+};
+app.on('ready', () => {
+  if (app.autoReload()) poll();
+});
+window.addEventListener?.('pagehide', () => {
+  clearTimeout(timer);
+  for (const slug of locals.keys()) app._entryBySlug.get(slug)?.dispose?.();
+}, { once: true });

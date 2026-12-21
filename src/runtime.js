@@ -66,37 +66,7 @@
   /*__NICENCM_MUSIC__*/
   /*__NICENCM_PLUGINS__*/
 
-  // The DLL supplies a startup snapshot. Never splice untrusted source into the bootstrap.
-  const local = [/*__NICENCM_LOCAL_PLUGINS__*/];
-  framework.importErrors = [];
-  for (const [folder, raw, files] of local.sort(([a], [b]) => a.localeCompare(b))) {
-    try {
-      if (!files) throw new Error('读取失败，请检查文件权限、UTF-8 编码和插件大小');
-      const manifest = JSON.parse(raw);
-      if (manifest?.manifest_version !== 1 ||
-          !['name', 'version'].every(key => typeof manifest[key] === 'string' && manifest[key].trim()) ||
-          (manifest.description != null && typeof manifest.description !== 'string'))
-        throw new Error('请检查 manifest_version、name、version 和 description');
-      const slug = manifest.slug ?? folder;
-      if (typeof slug !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug))
-        throw new Error('无效的 slug');
-      manifest.slug = slug;
-      const main = manifest.injects?.Main;
-      if (!Array.isArray(main) || !main.length) throw new Error('缺少 injects.Main');
-      const sources = new Map(files);
-      const scripts = main.map(item => {
-        if (!sources.has(item?.file)) throw new Error('找不到入口脚本 ' + item?.file);
-        return sources.get(item.file);
-      });
-      framework.register({ manifest, factory(plugin) {
-        const run = scripts.map((source, index) =>
-          new Function('plugin', '"use strict";\n' + source + '\n//# sourceURL=nicencm://plugins/' + slug + '/' + index + '.js'));
-        for (const script of run) script(plugin);
-      } });
-    } catch (error) {
-      framework.importErrors.push(folder + ' · ' + error.message);
-    }
-  }
+  framework._installLocal([/*__NICENCM_LOCAL_PLUGINS__*/]);
 
   framework.ui.start().catch(function (error) {
     console.error('[NiceNCM] 插件框架启动失败', error);

@@ -1,0 +1,48 @@
+#include <windows.h>
+#include <shlobj.h>
+#include <cassert>
+#include <iostream>
+#include <string>
+
+// Route the native data root to an isolated fixture directory.
+static HRESULT fixtureFolder(HWND, int, HANDLE, DWORD, wchar_t* folder) {
+    const auto n = GetTempPathW(MAX_PATH, folder);
+    if (!n || n >= MAX_PATH) return E_FAIL;
+    const auto name = std::wstring(folder) + L"NiceNCM-fixture-" + std::to_wstring(GetCurrentProcessId());
+    if (wcscpy_s(folder, MAX_PATH, name.c_str())) return E_FAIL;
+    CreateDirectoryW(folder, nullptr);
+    return S_OK;
+}
+#define SHGetFolderPathW fixtureFolder
+#include "../native/plugins.cpp"
+#undef SHGetFolderPathW
+
+int main() {
+    using namespace nicencm::plugins;
+    auto query = [](std::string params) {
+        return dispatch("{\"slug\":\"Demo\"," + params + "}");
+    };
+    const auto success = R"({"value":true})";
+    const auto rejected = [](const auto& value) { return value.starts_with("{\"error\""); };
+    assert(query(R"("op":"mkdir","path":"sub")") == success);
+    assert(query(R"("op":"write","path":"sub/test","data":"AAH/")") == success);
+    assert(query(R"("op":"read","path":"sub/test")") == R"({"value":"AAH/"})");
+    assert(query(R"("op":"rename","path":"sub/test","to":"sub/ok")") == success);
+    assert(query(R"("op":"list","path":"sub")").find("\"name\":\"ok\"") != std::string::npos);
+    assert(query(R"("op":"exists","path":"sub/ok")") == success);
+    assert(rejected(query(R"("op":"rename","path":"sub/ok","to":"../bad")")));
+    assert(rejected(query(R"("op":"write","path":"C:/bad","data":"AA==")")));
+    assert(rejected(query(R"("op":"write","path":"../bad","data":"AA==")")));
+    assert(rejected(query(R"("op":"remove","path":".")")));
+    assert(rejected(query(R"("op":"call","name":"unknown")")));
+    assert(!rejected(query(R"("op":"call","name":"system.uptime")")));
+    assert(!rejected(query(R"("op":"call","name":"display.primary")")));
+    assert(query(R"("op":"remove","path":"sub/ok")") == success);
+    assert(query(R"("op":"remove","path":"sub")") == success);
+    auto path = dataRoot(L"Demo");
+    for (int i = 0; i < 4; ++i) {
+        fs::remove(path);
+        path = path.parent_path();
+    }
+    std::cout << "Plugin native checks passed\n";
+}

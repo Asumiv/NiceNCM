@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { buildRuntime } from '../tools/build-js.mjs';
+import { createPage } from '../test-utils/page.mjs';
+
+const zip = {};
+vm.runInNewContext(readFileSync(new URL('../third_party/fflate/umd/index.js', import.meta.url), 'utf8'),
+  { module: zip, exports: {}, TextEncoder, TextDecoder, Uint8Array });
+function pack(version, extra = {}) {
+  const raw = { manifest_version:1, name:'Demo', slug:'Demo', version, permissions:['fs','native'],
+    injects:{ Main:[{file:'main.js'}] } };
+  const bytes = zip.exports.zipSync({
+    'Demo/manifest.json': new TextEncoder().encode(JSON.stringify(raw)),
+    'Demo/main.js': new TextEncoder().encode(
+      "plugin.onLoad(() => window.events.push(plugin.manifest.version));" +
+      "plugin.onUnload(() => window.events.push('bye'));"),
+    ...extra
+  });
+  return ['Demo.plugin', null, Buffer.from(bytes).toString('base64')];
+}
+
+async function fixture() {
+  const page = createPage();
+  const storage = new Map();
+  const calls = [];
+  const state = { rows: [pack('1')] };
+  Object.assign(page.window, { events: [], __NiceNCMToken:'fixture', localStorage:{
+    getItem: key => storage.get(key) ?? null, setItem: (key,v) => storage.set(key,v), removeItem: key => storage.delete(key)
+  } });
+  Object.assign(page.context, { atob, btoa, TextDecoder, TextEncoder, Blob,
+    async fetch(url, options) {
+      assert.equal(url, 'http://127.0.0.1:9863/nicencm/plugins');
+      assert.equal(options.headers['X-NiceNCM-Token'], 'fixture');
+      const item = JSON.parse(options.body);
+      calls.push(item);
+      if (item.op === 'write') state.data = item.data;
+      const values = { scan: state.rows, apis:['system.uptime'], call:123, list:state.list || [], read:state.data, write:true };
+      return { ok:true, json:async () => ({ value: values[item.op] }) };
+    }
+  });
+  const { code } = buildRuntime({ plugins:[] });
+  vm.runInContext(code.replace('/*__NICENCM_LOCAL_PLUGINS__*/', () => JSON.stringify(state.rows[0])), page.context);
+  const app = page.window.NiceNCM;
+  await app.start();
+  assert.deepEqual(app.importErrors.length, 0, app.importErrors.join(','));
+  return { app, state, calls, events:page.window.events };
+}
+
+test('压缩包热重载仅重建变更项，拒绝目录穿越，移除时清理', async () => {
+  const { app, state, events } = await fixture();
+  await app.reloadPlugins();
+  assert.deepEqual(events,['1']);
+  state.rows = [pack('bad', {'../evil.js':new Uint8Array(0)})];
+  await app.reloadPlugins();
+  assert.match(app.importErrors[0], /路径/);
+  assert.deepEqual(events,['1']);
+  state.rows = [pack('2')];
+  await Promise.all([app.reloadPlugins(), app.reloadPlugins()]);
+  assert.deepEqual(events,['1','bye','2']);
+  state.rows = [];
+  await app.reloadPlugins();
+  assert.deepEqual(events,['1','bye','2','bye']);
+  assert.equal(app.getPlugin('Demo'), undefined);
+});
+
+test('插件权限、文本往返、目录监听取消与原生调用', async () => {
+  const { app, calls, state } = await fixture();
+  const { fs, native_plugin } = app.getPlugin('Demo');
+  await assert.rejects(fs.readFileText('data'), /授权/);
+  await assert.rejects(native_plugin.call('system.uptime'), /授权/);
+  assert.equal(calls.length, 0);
+  app.grantPermission('Demo', 'fs', true);
+  app.grantPermission('Demo', 'native', true);
+  await fs.writeFileText('data','音乐🎵');
+  assert.equal(calls[0].slug,'Demo');
+  assert.equal(await fs.readFileText('data'),'音乐🎵');
+  assert.deepEqual(await native_plugin.getRegisteredAPIs(),['system.uptime']);
+  assert.equal(await native_plugin.call('system.uptime'),123);
+  const changes = [];
+  const stop = await fs.watchDirectory('', items => changes.push(items.length));
+  state.list = [{name:'data'}];
+  await app.utils.delay(1150);
+  stop();
+  assert.deepEqual(changes,[1]);
+  app.grantPermission('Demo', 'fs', false);
+  await assert.rejects(fs.readDir(''), /授权/);
+});

@@ -44,19 +44,57 @@ plugin.onLoad(({ manifest, sdk, ui }) => {
   }
   show(player.getState());
   const unsubscribe = player.subscribe(show);
-  window.addEventListener('pagehide', unsubscribe, { once: true });
+  plugin.onUnload(unsubscribe);
 });
 ```
 
-从托盘退出并重启客户端。按 `Ctrl + Shift + P` 打开「插件管理」，应看到「曲目日志」已加载。在 Spotify 模式下切歌，页面控制台会输出歌名和 ID。原版只输出启动信息。
+使用当前源码构建，按 `Ctrl + Shift + P` 打开「插件管理」，点击「重新扫描」，应看到「曲目日志」已加载。在 Spotify 模式下切歌，页面控制台会输出歌名和 ID。原版只输出启动信息。已发布的 v0.8.0 不含本文新增的热重载、设置和权限接口。
 
 ## 加载规则与排错
 
-- 每个插件占一个直接子目录。扫描器跳过缺少清单的目录和符号链接、目录联接。所有插件的清单和同层 `.js` 文件合计最多 16 MiB。请只安装可信代码，插件与页面共享权限。
+- 每个插件占一个直接子目录或一个压缩包。扫描器跳过缺少清单的目录和符号链接、目录联接。压缩包文件、目录内清单和同层 `.js` 文件的读取预算合计 16 MiB。请只安装可信代码，插件与页面共享权限。
 - `manifest_version` 固定为数字 1。`name` 和 `version` 为非空字符串，`description` 可选。`slug` 默认取目录名，须以英文字母或数字开头，后续可包含英文、数字、点、下划线和短横线。保持唯一且稳定，启用状态依赖它。核心标识 `NiceNCM` 已占用。
 - `injects.Main` 是非空数组，按顺序列出同层脚本的文件名，大小写须一致。各脚本有独立作用域，共享 `plugin`，使用普通 JavaScript，不能直接写模块导入。至少同步注册一个 `plugin.onLoad` 回调。
 - 内置插件先注册，本地插件按目录名排序。DOM 就绪后依次执行已启用插件，逐个等待回调返回的 Promise。避免在回调中等待 `NiceNCM.start()` 或 `ready`，否则启动会卡住。
-- 清单、重名和入口文件错误显示为「导入失败」。脚本异常显示为加载失败。重试沿用本次启动读取的代码，修改文件或移除目录后须完全重启。开关在下次页面加载时生效。
+- 清单、重名和入口文件错误显示为「导入失败」。脚本异常显示为加载失败。重试沿用已读入的代码。改动文件后请重新扫描。普通启用开关在下次页面加载时生效。
+
+## 压缩包与热重载
+
+把 `TrackLog.zip` 或 ZIP 格式的 `TrackLog.plugin` 直接放进 `NiceNCM/Plugins/`。清单可以位于包根目录或一级子目录，入口脚本与清单同层。每包只允许一个清单，最多 256 个条目，所有包声明的解压大小合计最多 16 MiB。运行时在内存里解压，不写回安装目录。不要同时保留同 slug 的文件夹和压缩包。
+
+点击「重新扫描」或调用 `await window.NiceNCM.reloadPlugins()`。勾选「自动重载变更」后约每 1.5 秒检查一次。新增插件会加载，删除时会清理，内容相同的插件保持运行。更新时清单解析失败会保留同来源的旧实例，脚本执行失败则显示错误。
+
+用 `plugin.onUnload(fn)` 注册清理操作，例如取消订阅、移除 DOM 或停止定时器。重试、替换、移除时按注册的相反顺序执行并等待回调。旧插件留下的任意全局副作用无法自动撤销。页面关闭时异步清理不保证完成。
+
+## 文件系统和原生接口
+
+在清单中按需添加 `"permissions": ["fs", "native"]`。两个权限默认关闭。在插件管理卡片中勾选「读写插件数据」或「调用原生接口」。启动时因权限不足而失败的插件，授权后点击「重新加载」。权限按 slug 保存，撤销后新的 SDK 请求会被拒绝。插件同页运行，开关只约束 SDK 调用，无法作为恶意脚本的安全沙箱。
+
+```js
+plugin.onLoad(async ({ fs, native_plugin }) => {
+  await fs.mkdir('cache');
+  await fs.writeFileText('cache/status.txt', '已加载');
+  console.log(await fs.readFileText('cache/status.txt'));
+  const stop = await fs.watchDirectory('cache', entries => console.log(entries));
+  // 卸载时自动停止监听，也可以提前调用 stop()。
+  const names = await native_plugin.getRegisteredAPIs();
+  if (names.includes('display.primary')) {
+    console.log(await native_plugin.call('display.primary'));
+  }
+});
+```
+
+文件方法从 `plugin.fs` 或 `betterncm.fs` 调用，均返回 Promise。路径相对于 `%LOCALAPPDATA%/NiceNCM/PluginData/<slug 的十六进制编码>/`，空字符串表示根目录。slug 最长 96 个字符，单个文件最多 256 KiB。拒绝绝对路径、上级目录和重解析点。写入前先创建父目录。
+
+| 方法 | 结果 |
+| --- | --- |
+| `readDir(path)`、`exists(path)` | 直接子项名称数组、是否存在 |
+| `mkdir(path)`、`rename(from, to)`、`remove(path)` | 递归建目录、移动到未占用的目标、移除单个文件或空目录。返回布尔值 |
+| `readFileText(path)`、`writeFileText(path, text)` | UTF-8 字符串读写，写入会覆盖 |
+| `readFile(path)`、`writeFile(path, data)` | 读出 Blob，写入接受 Blob、ArrayBuffer、Uint8Array 或字符串 |
+| `watchDirectory(path, fn)` | 约每秒比较一次直接子项，变更后回调收到含 name、directory、size、modified 的列表。返回取消函数，可能合并短时间内的多次变化 |
+
+从 `plugin.native_plugin` 或 `betterncm.native_plugin` 调用 `getRegisteredAPIs()` 获取名称列表，用 `call(name)` 调用。两者均返回 Promise。当前 `system.uptime` 返回系统启动以来的毫秒数，`display.primary` 返回主屏幕的 `{ width, height }`。未知名称、无权限或文件操作失败会拒绝 Promise。没有任意 DLL 加载或命令执行入口。
 
 ## 框架接口
 
@@ -69,6 +107,47 @@ plugin.onLoad(({ manifest, sdk, ui }) => {
 | `window.NiceNCM.on(event, fn)` | 返回取消订阅函数。可监听 `plugin:loading`、`plugin:loaded`、`plugin:error`、`plugin:retry`（含 slug）和 `ready`（含 plugins） |
 | `window.NiceNCM.pluginEnabled(slug)`、`setPluginEnabled(slug, enabled)` | 查询或设置下次加载开关，核心始终启用 |
 | `window.NiceNCM.retry(slug)` | 重新执行插件，返回 `Promise<boolean>`，停用或加载中会拒绝 |
+
+## 设置、工具与插件间调用
+
+以下接口参考 [Chromatic 插件结构](https://github.com/std-microblock/chromatic/wiki/插件的基本结构) 和 [JavaScript API](https://github.com/std-microblock/chromatic/wiki/JavaScript-API)。请使用包含这些改动的源码构建。已发布的 v0.8.0 尚未包含本节新增接口。
+
+将第一个示例的 `main.js` 换成下列代码。进入「插件管理 → 曲目日志 → 插件设置」，勾选后收起再展开，选项会保留。
+
+```js
+plugin.onLoad(function () {
+  this.mainPlugin.isEnabled = () => plugin.getConfig('enabled', true);
+});
+
+plugin.onConfig(() => {
+  const input = dom('input', { type: 'checkbox', checked: plugin.mainPlugin.isEnabled() });
+  input.onchange = () => plugin.setConfig('enabled', input.checked);
+  return dom('label', {}, input, ' 允许记录曲目');
+});
+```
+
+其他插件可以在自己的 `main.js` 中读取这个开关。每个插件仍须注册 `onLoad`。
+
+```js
+plugin.onLoad(() => console.log('等待其他插件'));
+plugin.onAllPluginsLoaded(() => {
+  console.log('曲目日志开关', loadedPlugins.TrackLog?.isEnabled());
+});
+```
+
+| 接口 | NiceNCM 的行为 |
+| --- | --- |
+| `plugin.onConfig(fn)` | 每次展开设置时调用，传入当前插件，返回 HTML 元素或解析为元素的 Promise |
+| `plugin.getConfig(key, fallback)`、`plugin.setConfig(key, value)` | 按 slug 区分的 localStorage 配置，支持 JSON 值。读取缺失时返回默认值，写入失败抛出异常。共享页面内不要存放密钥 |
+| `plugin.onAllPluginsLoaded(fn)` | 全部插件尝试加载后执行。重试时只执行重试插件的新回调。通过 `plugin.loadedPlugins[slug]` 读取成功插件的 `mainPlugin` |
+| `plugin.utils.dom(tag, settings, ...children)` | 创建元素，支持 class 数组、style 对象、DOM 属性和子节点 |
+| `plugin.utils.waitForElement(selector, interval, timeout)`、`waitForFunction(fn, interval, timeout)` | 默认每 100 ms 检查一次，10 秒未满足返回 null。选择器只查询当前 document，不穿透 Shadow DOM |
+| `plugin.utils.delay(ms)`、`debounce(fn, ms)` | 延时 Promise、末次触发的防抖函数 |
+| `plugin.app.readConfig`、`writeConfig` | 对应当前插件的 getConfig、setConfig |
+| `plugin.app.getVersion()`、`isLightTheme()`、`setRoundedCorner(enabled)` | NiceNCM 核心版本、界面浅色偏好、请求设置窗口圆角。圆角依赖桌面桥接，窗口状态变化可能覆盖设置 |
+| `plugin.ncm.getNCMFullVersion()`、`getNCMVersion()`、`getNCMBuild()` | 从客户端 APP_CONF.appver 读取完整版本、前三段版本、第四段构建号，缺失时返回空字符串 |
+
+本地脚本可直接使用 `dom`、`loadedPlugins` 和 `betterncm`，仅在脚本作用域内提供。只支持本文列出的成员。依赖全局 `window.betterncm_native`、任意路径访问或截屏的插件需要适配。
 
 ## 音乐接口（SDK 17）
 

@@ -18,9 +18,73 @@
     return location.protocol + '//' + location.host + location.pathname;
   }
 
-  function createPluginFacade(manifest, callbacks) {
+  function createTools(document) {
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+    async function waitForFunction(fn, interval = 100, timeout = 10000) {
+      const end = Date.now() + timeout;
+      for (;;) {
+        const result = await fn();
+        if (result) return result;
+        const left = end - Date.now();
+        if (left <= 0) return null;
+        await delay(Math.min(interval, left));
+      }
+    }
+    return Object.freeze({
+      delay, waitForFunction,
+      waitForElement(selector, interval, timeout) {
+        return waitForFunction(() => document.querySelector(selector), interval, timeout);
+      },
+      debounce(fn, ms) {
+        let timer;
+        return function (...args) {
+          clearTimeout(timer);
+          timer = setTimeout(() => fn.apply(this, args), ms);
+        };
+      },
+      dom(tag, settings, ...children) {
+        const element = document.createElement(tag);
+        for (const [key, value] of Object.entries(settings || {})) {
+          if (key === 'class') element.className = Array.isArray(value) ? value.join(' ') : value;
+          else if (key === 'style' && typeof value === 'object') Object.assign(element.style, value);
+          else if (key in element) element[key] = value;
+          else element.setAttribute(key, value);
+        }
+        element.append(...children);
+        return element;
+      }
+    });
+  }
+
+  function createPluginFacade(app, entry, callbacks) {
+    const keyFor = key => 'NiceNCM.config.' + JSON.stringify([entry.slug, key]);
     var plugin = {
-      manifest: manifest,
+      manifest: entry.manifest,
+      mainPlugin: Object.create(null),
+      loadedPlugins: app.loadedPlugins,
+      utils: app.utils,
+      getConfig(key, fallback) {
+        try {
+          const raw = app.window.localStorage.getItem(keyFor(key));
+          return raw === null ? fallback : JSON.parse(raw);
+        } catch (_) { return fallback; }
+      },
+      setConfig(key, value) {
+        const raw = JSON.stringify(value);
+        if (raw === undefined) throw new TypeError('配置必须能序列化为 JSON');
+        app.window.localStorage.setItem(keyFor(key), raw);
+        return true;
+      },
+      onConfig(fn) {
+        if (typeof fn !== 'function') throw new TypeError('onConfig 需要一个函数');
+        plugin.renderConfig = () => fn.call(plugin, plugin);
+        return plugin;
+      },
+      onAllPluginsLoaded(fn) {
+        if (typeof fn !== 'function') throw new TypeError('onAllPluginsLoaded 需要一个函数');
+        entry.afterLoad.push(fn);
+        return plugin;
+      },
       onLoad: function (callback) {
         if (typeof callback !== 'function') {
           throw new TypeError('plugin.onLoad 需要一个函数');
@@ -29,6 +93,18 @@
         return plugin;
       }
     };
+    plugin.app = Object.freeze({
+      readConfig: plugin.getConfig, writeConfig: plugin.setConfig,
+      getVersion: () => app.getStatus('NiceNCM')?.manifest.version,
+      isLightTheme: () => app.ui?.colorScheme === 'light',
+      setRoundedCorner: (enabled = true) => app.sdk.window.setWindowCorners(enabled)
+    });
+    const version = () => app.window.APP_CONF?.appver || '';
+    plugin.ncm = Object.freeze({
+      getNCMFullVersion: version,
+      getNCMVersion: () => version().split('.').slice(0, 3).join('.'),
+      getNCMBuild: () => version().split('.')[3] || ''
+    });
     return plugin;
   }
 
@@ -44,6 +120,8 @@
         { error: function () {} };
 
       this._entries = [];
+      this.utils = createTools(this.document);
+      this.loadedPlugins = Object.create(null);
       this._entryBySlug = new Map();
       this._listeners = new Map();
       this._startPromise = null;
@@ -63,6 +141,10 @@
       if (this._startPromise) {
         throw new Error('插件框架已经启动，不能继续注册插件');
       }
+      return this._register(definition);
+    }
+
+    _register(definition) {
       if (!definition || typeof definition !== 'object') {
         throw new TypeError('register 需要一个包含 manifest 和 factory 的对象');
       }
@@ -203,6 +285,9 @@
         if (entry.status === 'pending') await this._load(entry);
       }
       this.ready = true;
+      for (const entry of this._entries) {
+        if (entry.status === 'loaded') await this._notifyLoaded(entry);
+      }
       this._emit('ready', {
         version: this.version,
         plugins: this.getStatuses()
@@ -210,7 +295,16 @@
       return this.getStatuses();
     }
 
-    async _load(entry) {
+    async _notifyLoaded(entry) {
+      for (const fn of entry.afterLoad.splice(0)) {
+        try { await fn.call(entry.plugin, entry.plugin); }
+        catch (error) { this._report('error', '[NiceNCM] onAllPluginsLoaded ' + entry.slug, error); }
+      }
+    }
+
+    async _load(entry, deferNotification = false) {
+      delete this.loadedPlugins[entry.slug];
+      entry.afterLoad = [];
       entry.status = 'loading';
       entry.error = null;
       entry.plugin = null;
@@ -221,18 +315,21 @@
 
       try {
         var callbacks = [];
-        var plugin = createPluginFacade(entry.manifest, callbacks);
+        var plugin = createPluginFacade(this, entry, callbacks);
         plugin.sdk = this.sdk;
         plugin.ui = this.ui;
         entry.plugin = plugin;
+        this._attachPluginAPI?.(plugin, entry);
         entry.factory(plugin);
         if (callbacks.length === 0) {
           throw new Error('插件没有注册加载入口 (plugin.onLoad)');
         }
         for (var i = 0; i < callbacks.length; i += 1) {
-          await callbacks[i](plugin);
+          await callbacks[i].call(plugin, plugin);
         }
         entry.status = 'loaded';
+        this.loadedPlugins[entry.slug] = plugin.mainPlugin;
+        if (this.ready && !deferNotification) await this._notifyLoaded(entry);
         this._emit('plugin:loaded', {
           slug: entry.slug,
           manifest: entry.manifest,
@@ -263,6 +360,7 @@
       if (!this.isTargetPage()) return false;
 
       await waitForDomReady(this.document);
+      await entry.dispose?.();
       this._emit('plugin:retry', {
         slug: entry.slug,
         manifest: entry.manifest

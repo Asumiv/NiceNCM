@@ -179,7 +179,7 @@ function main() {
     `/I${buildDirectory}`
   ];
   const nativeObjects = [];
-  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'now_playing.cpp', 'smtc.cpp', 'update_check.cpp', 'window_frame.cpp', 'dllmain.cpp'];
+  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'plugins.cpp', 'now_playing.cpp', 'smtc.cpp', 'update_check.cpp', 'window_frame.cpp', 'dllmain.cpp'];
   for (const source of nativeSources) {
     const sourcePath = join(root, 'native', source);
     const objectPath = join(objDirectory, source.replace(/\.cpp$/, '.obj'));
@@ -205,6 +205,17 @@ function main() {
 
   if (!existsSync(outputDll)) throw new Error('build/msimg32.dll was not produced.');
   console.log(`[NiceNCM] Built ${outputDll} (${statSync(outputDll).size} bytes)`);
+  if (process.argv.includes('--check-plugins')) {
+    const check = join(buildDirectory, 'plugins-test.exe');
+    const obj = join(objDirectory, 'plugins-test.obj');
+    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + obj, join(root, 'test', 'plugins-native.cpp')],
+      'plugins-test'), 'compile plugin fixtures');
+    ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, obj, 'windowsapp.lib', 'shell32.lib',
+      'user32.lib', 'ole32.lib'], 'plugins-test-link'), 'link plugin fixtures');
+    const result = runTool(check, [], 'plugins-test-run');
+    ensureSuccess(result, 'plugin fixtures');
+    console.log(result.stdout.trim());
+  }
   if (process.argv.includes('--check-updates')) {
     const check = join(buildDirectory, 'update-check-test.exe');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + join(objDirectory, 'update-check-test.obj'),

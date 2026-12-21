@@ -95,15 +95,6 @@ bool prepareRuntime() {
     GetSystemTimeAsFileTime(&launch);
     g_runtime += L"window.__NiceNCMLaunch=\"" + std::to_wstring(launch.dwHighDateTime) +
                  L"-" + std::to_wstring(launch.dwLowDateTime) + L"\";\n";
-    constexpr wchar_t marker[] = L"/*__NICENCM_LOCAL_PLUGINS__*/";
-    const auto position = runtime.rfind(marker);
-    if (position != std::wstring::npos) {
-        try {
-            runtime.replace(position, ARRAYSIZE(marker) - 1, plugins::scan());
-        } catch (...) {
-            log::line(L"[NiceNCM] local plugin scan failed");
-        }
-    }
     g_runtime += runtime;
     return true;
 }
@@ -160,6 +151,14 @@ void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
         // A secondary player must never replace the main window frame binding.
         if (const auto page = window_frame::bind(browserHandle(browser, false)))
             source = L"window.__NiceNCMWindowPage=\"" + std::to_wstring(page) + L"\";\n" + g_runtime;
+        if (source.empty()) source = g_runtime;
+        constexpr wchar_t marker[] = L"/*__NICENCM_LOCAL_PLUGINS__*/";
+        const auto position = source.rfind(marker);
+        if (position != std::wstring::npos) {
+            try {
+                source.replace(position, ARRAYSIZE(marker) - 1, plugins::scan());
+            } catch (...) { log::line(L"[NiceNCM] local plugin scan failed"); }
+        }
     }
     const auto& code = source.empty() ? g_runtime : source;
     cef_string_t script{};

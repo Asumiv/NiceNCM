@@ -66,8 +66,15 @@ button { background:none; color:inherit; border:0 }
   const settle=()=>new Promise(resolve=>setTimeout(resolve,10));
   (async()=>{
     app.register({manifest:{name:'NiceNCM',slug:'NiceNCM',version:'0.5.1',description:'音乐 SDK、界面切换与控制中心'},factory:p=>p.onLoad(run)});
-    if (!location.hash.startsWith('#preview')) app.register({manifest:{slug:'extra',name:'测试插件',version:'1.0'},factory:p=>p.onLoad(()=>{
+    let rescanned=false, watched=false, granted=false;
+    app.reloadPlugins=async()=>{rescanned=true};
+    app.autoReload=()=>watched;
+    app.setAutoReload=value=>{watched=value};
+    app.hasPermission=()=>granted;
+    app.grantPermission=(slug,name,value)=>{granted=slug==='extra' && name==='fs' && value};
+    if (!location.hash.startsWith('#preview')) app.register({manifest:{slug:'extra',name:'测试插件',version:'1.0',permissions:['fs']},factory:p=>p.onLoad(()=>{
       if(!attempts++) throw new Error("模拟加载失败");
+      p.onConfig(() => p.utils.dom('span', {class:['fixture-setting'], innerText:'测试配置'}));
     })});
     await app.start();
     const entry=original ? document.querySelector('#nicencm-entry').shadowRoot.querySelector('button') : toolbar.querySelector('button');
@@ -133,9 +140,17 @@ button { background:none; color:inherit; border:0 }
       check($('#control-center').open, '原版顶栏重绘后控制中心保持打开');
     }
     click('[data-page=plugins]');
+    click('#cc-rescan'); await settle();
+    click('#cc-watch');
+    click('#cc-list label input');
+    check(rescanned && watched && granted,'扫描、监听和授权');
     check($('#cc-list').children.length===2 && $('#cc-list').textContent.includes("模拟加载失败"),"插件状态");
     click('#cc-list .cc-action'); await settle();
-    check(app.getStatus("extra").status==="loaded" && !$('#cc-list .cc-action'),"重试");
+    check(app.getStatus("extra").status==="loaded" && $('#cc-list .cc-config'),"重试");
+    click('#cc-list .cc-config'); await settle();
+    check($('#cc-list .fixture-setting')?.textContent==='测试配置','插件设置');
+    click('#cc-list .cc-config');
+    check(!$('#cc-list .fixture-setting'),'收起插件设置');
     click('#cc-list [role=switch]');
     check(!app.pluginEnabled('extra') && app.pluginEnabled('NiceNCM'),'禁用非核心插件');
     click('[data-page=options]');

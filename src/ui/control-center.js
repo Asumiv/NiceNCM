@@ -84,6 +84,11 @@
       .cc-box .cc-line { margin:0 }
       .cc-box b { font-size:16px }
       .cc-box small { margin-left:8px }
+      #cc-rescan { margin-top:10px }
+      .cc-box > label { display:inline-flex; align-items:center; gap:5px; margin:10px 0 0 12px; cursor:pointer }
+      .cc-box > label input { accent-color:var(--accent); margin:0; width:15px; height:15px; position:static; opacity:1 }
+      .cc-box .cc-config { margin:10px 0 0 10px }
+      .cc-config-panel { margin-top:12px; padding-top:12px; border-top:1px solid var(--line) }
       #control-center .cc-action,#control-center #check-update { color:var(--accent); background:var(--tint); padding:7px 12px; font-size:13px; font-weight:600 }
       #cc-error { color:var(--accent) }
       #control-center .update { border:0; padding:0; margin:0 }
@@ -117,7 +122,9 @@
         </div>
         <div id="cc-page-plugins" data-screen="plugins" hidden>
           <div class="cc-box"><b>导入本地插件</b>
-            <p>将解压后的插件文件夹放入网易云音乐安装目录下的 <code>NiceNCM/Plugins</code>，完全退出客户端后重新启动。仅安装可信插件。</p>
+            <p>将可信插件文件夹、.zip 或 .plugin 放入网易云音乐安装目录下的 <code>NiceNCM/Plugins</code>，再点击重新扫描。</p>
+            <button type="button" class="cc-action" id="cc-rescan">重新扫描</button>
+            <label><input type="checkbox" id="cc-watch"> 自动重载变更</label>
           </div>
           <p id="cc-count"></p><div id="cc-list"></div>
           <p>开关在下次启动或重新加载界面时生效。核心插件保持启用。</p>
@@ -181,8 +188,19 @@
     let page, releases = [];
     const error = $('#cc-error');
     const names = {loaded:'已加载', failed:'加载失败', loading:'加载中', pending:'等待加载', disabled:'已停用'};
+    $('#cc-rescan').onclick = async () => {
+      $('#cc-rescan').disabled = true;
+      try { await app.reloadPlugins(); error.textContent = ''; renderPlugins(); }
+      catch (cause) { error.textContent = cause.message; }
+      finally { $('#cc-rescan').disabled = false; }
+    };
+    $('#cc-watch').onchange = event => {
+      try { app.setAutoReload(event.target.checked); }
+      catch (cause) { error.textContent = cause.message; event.target.checked = false; }
+    };
     function renderPlugins() {
       if (page !== 'plugins' || !dialog.open) return;
+      $('#cc-watch').checked = !!app.autoReload?.();
       const entries = app.getStatuses();
       $('#cc-count').textContent = '已加载 ' + entries.filter(item => item.status === 'loaded').length + ' / ' + entries.length + ' 个插件';
       const list = $('#cc-list');
@@ -226,6 +244,50 @@
             } catch (_) { error.textContent = '无法保存插件状态，请检查本机存储。'; }
           };
           card.appendChild(toggle);
+          for (const name of new Set(info.permissions || [])) {
+            const label = document.createElement('label');
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.checked = app.hasPermission(slug, name);
+            input.onchange = () => {
+              try { app.grantPermission(slug, name, input.checked); }
+              catch (cause) { input.checked = !input.checked; error.textContent = cause.message; }
+            };
+            label.append(input, name === 'fs' ? '读写插件数据' : '调用原生接口');
+            card.appendChild(label);
+          }
+          const plugin = status === 'loaded' && app.getPlugin?.(slug);
+          if (plugin?.renderConfig) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'cc-action cc-config';
+            button.textContent = '插件设置';
+            button.setAttribute('aria-expanded', 'false');
+            const settings = document.createElement('div');
+            settings.className = 'cc-config-panel';
+            settings.hidden = true;
+            button.onclick = async () => {
+              if (!settings.hidden) {
+                settings.replaceChildren();
+                settings.hidden = true;
+                button.setAttribute('aria-expanded', 'false');
+                return;
+              }
+              button.disabled = true;
+              try {
+                const element = await plugin.renderConfig();
+                if (!(element instanceof HTMLElement)) throw new Error('插件设置须返回 HTML 元素');
+                settings.replaceChildren(element);
+              } catch (cause) {
+                settings.textContent = '设置加载失败 · ' + (cause?.message || String(cause));
+              } finally {
+                settings.hidden = false;
+                button.disabled = false;
+                button.setAttribute('aria-expanded', 'true');
+              }
+            };
+            card.append(button, settings);
+          }
           if (status === 'failed' && enabled) {
             const retry = document.createElement('button');
             retry.type = 'button';
@@ -311,7 +373,7 @@
       try {
         dialog.showModal();
         navigate(initialPage);
-        releases = ['plugin:loading', 'plugin:loaded', 'plugin:error', 'ready'].map(name => app.on(name, renderPlugins));
+        releases = ['plugin:loading', 'plugin:loaded', 'plugin:error', 'plugins:refreshed', 'ready'].map(name => app.on(name, renderPlugins));
       } catch (cause) {
         hide();
         throw cause;

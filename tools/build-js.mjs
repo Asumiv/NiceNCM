@@ -163,7 +163,10 @@ export function buildRuntime({ root = projectRoot, plugins } = {}) {
   let code = template.replace(FRAMEWORK_TOKEN, () => framework);
   assert(template.includes(MUSIC_TOKEN), 'Missing music SDK entry');
   code = code.replace(MUSIC_TOKEN, () => renderMusic(root));
-  code = code.replace(PLUGINS_TOKEN, () => entries.map(renderPlugin).join('\n\n'));
+  const archive = readUtf8(join(root, 'third_party/fflate/umd/index.js'));
+  const local = readUtf8(join(root, 'src/local-plugins.js'));
+  code = code.replace(PLUGINS_TOKEN, () => entries.map(renderPlugin).join('\n\n') +
+    '\n(function(module, exports) {\n' + archive + '\n' + local + '\n})({}, {});');
   code += '\n//# sourceURL=nicencm://runtime.js\n';
   return { code, plugins: entries };
 }
