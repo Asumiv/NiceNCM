@@ -23,6 +23,8 @@
 
 ## 本地插件
 
+[插件自检示例（ApiDemo）](../examples/ApiDemo/README.md) 包含安装步骤和复测方法，可用于验证文件读写、目录监听、原生调用及热重载。
+
 主页面加载时，`native/plugins.h` 从 `cloudmusic.exe` 同级的 `NiceNCM/Plugins` 读取插件文件夹和压缩包。`src/local-plugins.js` 在内存里解压并校验清单，注册本地插件。重新扫描通过带客户端令牌的回环接口请求新快照。自动模式定期比较文件名、大小和修改时间，只在变化时重新读取内容。
 
 `native/plugins.cpp` 负责数据文件操作和原生调用白名单。扩展原生接口时同步更新 `apis`、`call` 和 `test/plugins-native.cpp`。运行 `node tools/build.mjs --check-plugins` 构建 DLL 并执行 Windows 原生测试，再运行 `npm test`。目录布局、示例和权限约定见 [插件开发 README](../plugins/README.md)。

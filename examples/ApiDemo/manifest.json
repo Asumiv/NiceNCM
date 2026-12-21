@@ -1,0 +1,9 @@
+{
+  "manifest_version": 1,
+  "slug": "ApiDemo",
+  "name": "插件自检",
+  "version": "1.0.1",
+  "description": "在插件设置中检查文件读写、目录监听和原生接口。仅使用独立的临时文件。",
+  "permissions": ["fs", "native"],
+  "injects": { "Main": [{ "file": "main.js" }] }
+}

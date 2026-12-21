@@ -2,6 +2,8 @@
 
 [项目首页](../README.md) · [音乐 SDK 与调试](../docs/development.md) · [内置插件源码](NiceNCM/main.js)
 
+想直接运行完整示例，可以从 [插件自检（ApiDemo）](../examples/ApiDemo/README.md) 开始。查看 [manifest.json](../examples/ApiDemo/manifest.json) 了解权限声明，查看 [main.js](../examples/ApiDemo/main.js) 了解如何创建设置面板、监听目录变化、调用原生接口，以及在热重载时清理资源。
+
 ## 第一个插件
 
 使用包含本地插件加载器的构建。以 `cloudmusic.exe` 所在目录为起点，新建下面两个 UTF-8 文件。无需 Node.js 或重新打包 DLL。
