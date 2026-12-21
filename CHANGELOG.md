@@ -1,5 +1,19 @@
 # 更新日志
 
+## [v0.7.3](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.3)
+
+### 界面调整
+- 使用 Spotify 时，按 **Ctrl + Shift + P** 打开「控制中心 → 主题界面」，点击 Spotify 卡片上「使用中」左侧的「主题设置」，即可调整外观、音乐库和歌词等选项。
+- 移除 Spotify 顶栏的齿轮按钮。打开主题设置会收起控制中心，当前主题保持不变。网易云原版界面不显示该按钮。
+
+### 已知问题
+- 有用户反馈，Spotify 模式下右击系统托盘图标时，原版菜单可能先于 Spotify 菜单弹出。此版本未针对该问题做改动。
+
+### 安装与更新
+下载 `NiceNCM-v0.7.3-Installer.exe`（Windows x64）并运行，即可安装或覆盖更新。安装时会尝试关闭正在运行的网易云音乐，请先保存进度。
+
+[与 v0.7.2 的完整变更](https://github.com/Asumiv/NiceNCM/compare/v0.7.2...v0.7.3)
+
 ## [v0.7.2](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.2)
 
 ### 修复
