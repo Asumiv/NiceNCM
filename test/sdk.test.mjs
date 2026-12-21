@@ -585,7 +585,7 @@ test('已启用 NowPlaying 时向本机服务推送播放器、歌曲、进度�
   assert.equal(sdk.nowPlaying.getState().transport.enabled, false);
 });
 
-test('在线非试听歌曲会按参考实现上报开始播放事件', async () => {
+test('在线非试听歌曲会上报开始播放事件', async () => {
   const env = await boot({
     settings: { playback: { reportPlayback: true } },
     cookies: { MUSIC_U: 'test-session-token', appver: '3.1.44.205670', __csrf: 'csrf-token' }

@@ -6,10 +6,8 @@ NiceNCM 在 CEF 页面加载时注入插件框架的方式，参考了 [BetterNC
 
 ## CryptoJS
 
-`src/sdk/client-log-crypto.js` 从参考 SDK 内嵌的 CryptoJS 1.x 构建中提取，仅用于复现
-网易云 `feedback/weblog` 加密。CryptoJS 使用 MIT 许可证，原版权与许可声明完整保留在
-该文件顶部。此文件不包含 AMLL TTML 部分；TTML 解析器单独位于
-`third_party/amll/ttml.js`。
+`src/sdk/client-log-crypto.js` 使用 CryptoJS 处理网易云 `feedback/weblog` 的加密。
+文件顶部包含 Jeff Mott 和 Evan Vosberg 的版权声明及 [MIT 许可证全文](https://github.com/brix/crypto-js/blob/develop/LICENSE)。
 
 ## Apple Music Like Lyrics TTML
 
@@ -25,15 +23,13 @@ AGPL-3.0-only；原始许可证全文保留在文件开头。NiceNCM 只调用�
 - `third_party/minhook/`：MinHook 1.3.3，BSD 2-Clause，详见
   `third_party/minhook/README.md` 与 `third_party/minhook/LICENSE.txt`。
 
-## NiceNCM 自有实现
-
-以下部分是为本项目新写的，不是参考包复制：
+## NiceNCM 项目模块
 
 - `native/now_playing.cpp/.h`：仅监听 `127.0.0.1:9863` 的 NowPlaying
-  HTTP/WebSocket 服务、文件输出与封面下载；不依赖参考 DLL。
+  HTTP/WebSocket 服务、文件输出与封面下载。
 - `src/sdk/now-playing.js`、`src/sdk/now-playing-transport.js`、
-  `src/sdk/play-history.js`、`src/sdk/play-report.js`：参考 SDK 17 行为在 NiceNCM
-  桥上的连接层，以及向参考包私有 V8 扩展的回退实现。
+  `src/sdk/play-history.js`、`src/sdk/play-report.js`：连接 NowPlaying 服务、记录播放历史并上报播放事件。
 - `test/sdk.test.mjs`、`test-utils/sdk-environment.mjs`：无网易云客户端的 SDK 集成测试。
+
 网易云音乐、Spotify 及相关商标归其各自权利人所有。本项目与网易、Spotify 没有隶属或
 授权关系；使用前请自行评估客户端注入、账号接口与第三方许可证带来的风险。

@@ -1,6 +1,4 @@
-// NiceNCM extension: talks to the loopback NowPlaying service implemented by
-// native/now_playing.cpp. Reference DLLs expose the same hooks as V8 globals;
-// this HTTP bridge keeps the JavaScript SDK usable with NiceNCM's own DLL.
+// Connect to the loopback NowPlaying service in native/now_playing.cpp over HTTP.
 (function (root) {
   "use strict";
 

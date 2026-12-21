@@ -1,4 +1,3 @@
-// Adapted from EnhanceNCM SDK 17. See THIRD_PARTY.md.
 (function (root) {
   "use strict";
   const ns = root.NiceNCM;

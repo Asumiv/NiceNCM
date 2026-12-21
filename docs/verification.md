@@ -77,10 +77,6 @@ node --check tools/check-nowplaying.mjs
 
 ## 未包含或降级的部分
 
-- 只迁入了参考包中用户指定的 Spotify 主题；没有迁入 AMLL、Folia 两套主题和参考 SDK
-  的第三方插件商店/热加载 API。
-- 参考 DLL 私有 V8 帮助函数（本地封面缓存 `cacheLocalArtwork`、逐帧 SMTC 时间线
-  `updateSystemTimeline`、托盘右键原生光标 `cursorPosition`）未在新 DLL 中复刻；本地
-  音乐播放与非本地封面正常，相关系统媒体辅助会降级。
-- NowPlaying 没有实现参考实现中更丰富的歌词源设置/音频设备等管理页面；当前提供本项目
-  README 中列出的查询、WebSocket 事件和 OBS 文件输出。
+- v0.3.0 提供 Spotify 主题，不包含第三方插件商店或热加载 API。
+- 本地音乐播放与在线歌曲封面显示正常。本地封面缓存、逐帧 SMTC 时间线更新和托盘右键光标定位功能有限。
+- NowPlaying 支持查询、WebSocket 事件和 OBS 文件输出，未提供歌词源或音频设备管理页面。

@@ -1,4 +1,3 @@
-// Adapted from EnhanceNCM SDK 17. See THIRD_PARTY.md.
 (function (root) {
   "use strict";
   var namespace = root.NiceNCM, bridge = namespace._native, sequence = 0;

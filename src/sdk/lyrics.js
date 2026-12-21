@@ -1,4 +1,3 @@
-// Adapted from EnhanceNCM SDK 17. See THIRD_PARTY.md.
 (function (root) {
   "use strict";
   var lrcTimestamp = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;

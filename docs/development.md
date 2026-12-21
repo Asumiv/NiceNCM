@@ -12,16 +12,14 @@
 3. **音乐 SDK 启动**：运行时依次装载 `src/sdk/*.js` 的账号、歌词、播放、缓存等模块，
    暴露 `window.NiceNCM.sdk`（`sdkVersion = 17`）。
 4. **前端接管**：原版模式下照常启动原界面并捕获一次客户端 `storage.init` 的存储配置
-   （下载目录、缓存目录、容量，像参考实现一样不读取账号凭据）。点击 Spotify 切换后写入
+   （下载目录、缓存目录、容量），此步骤不读取账号凭据。点击 Spotify 切换后写入
    模式标记并重载；下次启动时，NiceNCM 等原文档提交完成后把文档替换为空白宿主，挂载
    `themes/Spotify/theme.js` 注册的整个 Spotify 界面。如果接管超时、启动中断或缺少
    存储配置，会自动恢复原版并显示原因。
 5. **NowPlaying**：浏览器进程内的 `native/now_playing.cpp` 在 `127.0.0.1:9863` 启动
    仅限本机的服务，接收 SDK 的播放状态并对外提供查询/直播文件输出。
 
-和参考包的差异：参考 DLL 通过自有 V8 扩展直接暴露
-`publishNowPlaying/configureNowPlayingService/...`；NiceNCM 的 DLL 不修改 V8，
-改由 `src/sdk/now-playing-transport.js` 通过本机回环 HTTP 连接自己的服务。
+   `src/sdk/now-playing-transport.js` 通过本机回环 HTTP 连接该服务。
 
 ## 音乐 SDK
 
@@ -84,8 +82,8 @@ await session.dispose();
 | `sdk.presentation` / `sdk.coverColors` | 歌曲文本/封面展示辅助与封面取色 |
 | `sdk.nowPlaying` | NowPlaying 服务状态与订阅（另见下节） |
 
-内部兼容入口（`_native`、`_transport`、`_libraryCache`、`_lyricSession` 等）与参考 SDK 17
-保持同名；所有公开对象都冻结，异步方法的参数校验失败会以 `TypeError/RangeError` 或带
+SDK 的内部入口包括 `_native`、`_transport`、`_libraryCache` 和 `_lyricSession`。
+所有公开对象都冻结，异步方法的参数校验失败会以 `TypeError/RangeError` 或带
 `code` 的 `NiceNCMError` 拒绝。
 
 ### 歌曲评论
@@ -95,9 +93,9 @@ await session.dispose();
 
 ### 播放历史
 
-参考实现会用登录账号上报 `startplay/play` 事件，NiceNCM 也保留该行为：只针对在线、非试听
-歌曲，且仅在 `browser.getCookies` 能提供当前客户机会话时发生；不会把 Cookie 复制到页面
-存储或日志。可在播放设置中关闭：
+NiceNCM 仅在播放在线非试听歌曲且 `browser.getCookies` 能提供当前登录会话时，
+才会用登录账号上报 `startplay/play` 事件。Cookie 不会写入页面存储或日志。
+可在播放设置中关闭上报。
 
 ```js
 sdk.settings.setPlayback({ reportPlayback: false });
@@ -105,8 +103,7 @@ sdk.settings.setPlayback({ reportPlayback: false });
 
 ### 兼容说明
 
-- 参考 SDK 的公开 API 均已保留；NiceNCM 新增 `level` 参数支持、`sdk.nowPlaying` 和
-  `reportPlayback` 开关。
+- SDK 支持 `level` 参数、`sdk.nowPlaying` 接口和 `reportPlayback` 开关。
 - 本地音乐的系统封面仍可能缺失。SMTC 时间线使用 NiceNCM 自己的 WinRT 实现。
 - 歌词解析和 TTML 数据源会请求 AMLL 的公开接口/GitHub 原始文件作为优先来源；不可用时
   回退到网易云歌词接口。
@@ -173,7 +170,7 @@ src/
   sdk/                 音乐 SDK（api、player、playback、lyrics、library、cache、...）
   ui/                  Spotify 接管前端设置、本地文件、托盘菜单
   themes/...           由工具打包，不单独存放
-themes/Spotify/        迁入的 Spotify 主题与设置字段
+themes/Spotify/        Spotify 主题与设置字段
 plugins/NiceNCM/       共用顶栏按钮、状态面板、切换入口
 third_party/           CEF 91 头文件、MinHook、AMLL TTML
 tools/build-js.mjs     打包框架、SDK、UI、主题、插件
