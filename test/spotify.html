@@ -192,6 +192,27 @@
   }
   async function run() {
     await settle();
+    if (location.hash === "#track-shortcuts") {
+      const calls = [];
+      player.previous = async options => calls.push(options?.restartCurrent === false ? "previous" : "restart");
+      player.next = async () => calls.push("next");
+      const press = (target, key, options) => target.dispatchEvent(new KeyboardEvent("keydown",
+        { key, ctrlKey:true, bubbles:true, composed:true, cancelable:true, ...options }));
+      onPlayer({ ...current, playback: { ...current.playback, current:42 } });
+      check(!press($("#main"), "ArrowLeft"), "上一首");
+      check(!press(document.body, "ArrowRight"), "下一首");
+      check(!press($("#seek"), "ArrowRight", { repeat:true }), "长按不重复切歌");
+      for (const id of ["#search", "#comment-input"]) check(press($(id), "ArrowLeft"), "保留文本编辑快捷键");
+      check(press($("#main"), "ArrowRight", { shiftKey:true }), "忽略其他组合键");
+      onPlayer({ ...current, queue:[current.song] });
+      check(press($("#main"), "ArrowRight"), "单曲队列不切歌");
+      onPlayer(current);
+      dispose();
+      check(press(document.body, "ArrowRight"), "卸载后移除快捷键");
+      check(calls.join() === "previous,next", "每次按键只切换一首");
+      result.textContent = "PASS";
+      return;
+    }
     if (location.hash === "#playback-notice") {
       const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
       onPlaybackError(new Error());

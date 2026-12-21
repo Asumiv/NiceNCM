@@ -33,7 +33,6 @@ constexpr std::wstring_view kOrigin = L"https://github.com";
 constexpr size_t kMaxBody = 256 * 1024;
 constexpr int kMaxRetry = 7 * 24 * 60 * 60;
 constexpr int kReleaseTtl = 30 * 60;
-constexpr auto kManualCooldown = Seconds(60);
 
 struct HttpHandle {
     HINTERNET value;
@@ -62,7 +61,6 @@ struct LatestCache {
     Result result{"unavailable", "", {}, {}, 60};
     Clock::time_point expiry{};
     Clock::time_point checkedAt{};
-    Clock::time_point nextManual{};
     Clock::time_point apiBlocked{};
 };
 LatestCache g_latest;
@@ -243,7 +241,8 @@ Result pageResult(Reply reply) {
     // A JSON representation from the fixed, trusted endpoint is also usable.
     if (reply.status == 200 && !reply.body.empty())
         return {"metadata", "page", {}, std::move(reply.body), kReleaseTtl};
-    if (limited(reply)) return {"limited", "page", {}, {}, std::max(reply.retry, 15 * 60)};
+    if (limited(reply) || reply.retry > 0)
+        return {"limited", "page", {}, {}, reply.retry > 0 ? reply.retry : 15 * 60};
     if (reply.status == 200) return {"unexpected", "page", {}, {}, 10 * 60};
     return {"unavailable", "page", {}, {}, std::max(reply.retry, 60)};
 }
@@ -252,20 +251,15 @@ template <class Transport>
 Result lookup(Transport transport, Clock::time_point now, Clock::time_point& apiBlocked) {
     if (now < apiBlocked) return pageResult(transport(Channel::page));
     auto reply = transport(Channel::api);
+    const bool rateLimited = limited(reply);
+    if (rateLimited || reply.retry > 0)
+        apiBlocked = now + Seconds(reply.retry > 0 ? reply.retry : 15 * 60);
     if (reply.status == 200 && !reply.body.empty())
         return {"metadata", "api", {}, std::move(reply.body), kReleaseTtl};
     if (reply.status == 404) return {"not-found", "api", {}, {}, kReleaseTtl};
-    const bool rateLimited = limited(reply);
-    if (rateLimited || (reply.status >= 500 && reply.status <= 599) ||
-        (reply.status == 0 && !reply.timeout)) {
-        if (rateLimited || reply.retry > 0)
-            apiBlocked = now + Seconds(std::max(reply.retry, rateLimited ? 15 * 60 : 0));
-        auto result = pageResult(transport(Channel::page));
-        if (rateLimited && std::string_view(result.status) == "unavailable") {
-            result.status = "limited";
-            result.ttl = std::max(result.ttl, std::max(reply.retry, 15 * 60));
-        }
-        return result;
+    if (rateLimited || reply.retry > 0 || (reply.status >= 500 && reply.status <= 599) ||
+        reply.status == 0 || reply.timeout) {
+        return pageResult(transport(Channel::page));
     }
     return {reply.status == 200 || (reply.status >= 300 && reply.status < 400) ? "unexpected" :
         "unavailable", "api", {}, {}, std::max(reply.retry, 60)};
@@ -287,14 +281,8 @@ void appendJson(std::string& output, std::string_view value) {
     output.push_back('"');
 }
 
-bool reuseCached(const Result& result, bool manual, Clock::time_point now,
-                 Clock::time_point expiry, Clock::time_point nextManual) {
-    if (now >= expiry) return false;
-    const std::string_view status(result.status);
-    const bool refreshable = status == "release" || status == "metadata" || status == "not-found";
-    // An explicit manual refresh may replace a successful result, but cannot
-    // bypass provider backoff or repeat more often than the manual interval.
-    return !manual || !refreshable || now < nextManual;
+bool reuseCached(const Result& result, bool manual, Clock::time_point now, Clock::time_point expiry) {
+    return now < expiry && (!manual || std::string_view(result.status) == "limited");
 }
 
 std::string json(const Result& result, int ttl, bool cached = false, int age = 0) {
@@ -311,13 +299,12 @@ std::string json(const Result& result, int ttl, bool cached = false, int age = 0
 template <class Transport, class ClockNow>
 std::string checkWithCache(LatestCache& cache, bool manual, Transport transport, ClockNow clockNow) {
     const auto now = clockNow();
-    if (reuseCached(cache.result, manual, now, cache.expiry, cache.nextManual))
+    if (reuseCached(cache.result, manual, now, cache.expiry))
         return json(cache.result, static_cast<int>(std::chrono::ceil<Seconds>(cache.expiry - now).count()),
                     true, static_cast<int>(std::chrono::duration_cast<Seconds>(now - cache.checkedAt).count()));
     cache.result = lookup(transport, now, cache.apiBlocked);
     cache.checkedAt = clockNow();
     cache.expiry = cache.checkedAt + Seconds(cache.result.ttl);
-    if (manual) cache.nextManual = cache.checkedAt + kManualCooldown;
     return json(cache.result, cache.result.ttl);
 }
 

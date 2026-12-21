@@ -250,7 +250,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
 
   function renderUpdate(result) {
-    download.hidden = result.status !== 'update';
+    download.hidden = !newest;
     updateNotes.hidden = !result.notes;
     updateNotes.open = false;
     updateNotes.querySelector('pre').textContent = result.notes || '';
@@ -260,10 +260,12 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       case 'current': updateStatus.textContent = result.cached ? '上次检查时未发现新版本。' : '已是最新正式版。'; break;
       case 'ahead': updateStatus.textContent = '当前版本比最新正式版更新。'; break;
       case 'not-found': updateStatus.textContent = '没有找到公开的正式版。'; break;
-      case 'limited': updateStatus.textContent = 'GitHub 暂时限制访问，请稍后再试。'; break;
+      case 'limited': updateStatus.textContent = Number.isFinite(result.retryAt)
+        ? 'GitHub 暂时限制访问，将于 ' + new Date(result.retryAt).toLocaleString('zh-CN') + ' 后重试。'
+        : 'GitHub 暂时限制访问，请稍后再试。'; break;
       case 'busy': updateStatus.textContent = '另一个检查正在进行，请稍后再试。'; break;
       case 'unexpected': updateStatus.textContent = '暂时无法识别 GitHub 发布版本。'; break;
-      default: updateStatus.textContent = '暂时无法检查更新，请稍后再试。';
+      default: updateStatus.textContent = '检查更新失败，请检查网络连接。客户端会自动重试。';
     }
     updateChecked.hidden = !Number.isFinite(result.checkedAt);
     if (!updateChecked.hidden) {
@@ -272,7 +274,9 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       });
       updateChecked.textContent = (result.cached ? '缓存 · 上次检查 ' : '检查时间 ') + when;
     }
-    releaseUrl = result.releaseUrl;
+    if (newest && newest !== result)
+      updateStatus.textContent += ' 上次发现的版本为 ' + displayVersion(newest.tag) + '。';
+    releaseUrl = newest?.releaseUrl || result.releaseUrl;
     releaseLink.hidden = false;
     releaseOpenError.hidden = releaseAddress.hidden = true;
   }
@@ -303,10 +307,9 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
 
   function readUpdates() {
-    const active = newest || lastUpdate;
-    if (!active || checkUpdate.disabled) return;
-    renderUpdate(active);
-    if (active.status === 'update') markSeen();
+    if (!lastUpdate || checkUpdate.disabled) return;
+    renderUpdate(lastUpdate);
+    if (newest) markSeen();
   }
 
   checkUpdate.onclick = async () => {

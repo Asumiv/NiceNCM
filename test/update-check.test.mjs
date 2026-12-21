@@ -253,34 +253,71 @@ test('opening a release uses an authenticated loopback POST with only a validate
   await assert.rejects(denied.api.openRelease(releases), /default browser unavailable/);
 });
 
-test('automatic launch and hourly scheduling share one timer, cache and pagehide cleanup', async () => {
-  let boot, hourly, stopped = 0;
-  const seen = [];
-  const a = setup(async () => response(meta('v0.4.1')), {
-    globals: {
-      setTimeout(fn, ms) { if (ms === 0) boot = fn; return ms; },
-      clearTimeout() {},
-      setInterval(fn, ms) { assert.equal(ms, 3600000); assert.equal(hourly, undefined); hourly = fn; return 99; },
-      clearInterval(id) { assert.equal(id, 99); stopped++; }
-    }
-  });
+function scheduled(fetch) {
+  const timers = new Map(), seen = [];
+  let id = 0;
+  const a = setup(fetch, { globals: {
+    setTimeout(fn, ms) { timers.set(++id, {fn, ms}); return id; },
+    clearTimeout(key) { timers.delete(key); }
+  } });
+  const run = async delay => {
+    assert.equal(timers.size, 1);
+    const [[key, { fn, ms }]] = timers;
+    assert.equal(ms, delay);
+    timers.delete(key);
+    a.advance(ms);
+    await fn();
+  };
   a.api.start('0.4.1', result => seen.push(result.status));
-  a.api.start('0.4.0', result => seen.push(result.status));
-  assert.deepEqual(a.calls, []);
-  await boot();
-  assert.deepEqual(a.calls, ['check-update']);
-  assert.deepEqual(seen, ['current', 'update']);
-  a.advance(3600000);
-  await hourly();
+  return { ...a, seen, timers, run };
+}
+
+test('launch and half-hour checks share one timer and request, cleaned up on pagehide', async () => {
+  const a = scheduled(async () => response(meta('v0.4.1')));
+  a.api.start('0.4.0', result => a.seen.push(result.status));
+  await a.run(0);
+  await a.run(1800000);
   assert.deepEqual(a.calls, ['check-update', 'check-update']);
-  assert.deepEqual(seen, ['current', 'update', 'current', 'update']);
+  assert.deepEqual(a.seen, ['current', 'update', 'current', 'update']);
   a.events.get('pagehide')();
-  assert.equal(stopped, 1);
-  a.advance(3600000);
-  await hourly();
-  assert.equal(a.calls.length, 2);
+  assert.equal(a.timers.size, 0);
 });
 
+test('offline checks bypass error caches for three retries then resume the normal schedule', async () => {
+  const a = scheduled(async () => { throw new Error('offline'); });
+  for (const delay of [0, 15000, 60000, 300000, 1800000]) await a.run(delay);
+  assert.equal(a.calls.length, 5);
+  assert.deepEqual(a.seen, Array(5).fill('unavailable'));
+  await a.run(15000);
+  assert.equal(a.calls.length, 6);
+});
+
+test('manual recovery bypasses errors immediately and cancels the pending retry', async () => {
+  let offline = true;
+  const a = scheduled(async () => {
+    if (offline) throw new Error('offline');
+    return response(meta('v0.5.0'));
+  });
+  await a.run(0);
+  offline = false;
+  const fresh = await a.api.check('0.4.1', { manual:true });
+  assert.equal(fresh.status, 'update');
+  assert.equal(fresh.cached, false);
+  assert.deepEqual(a.calls, ['check-update', 'check-update/manual']);
+  await a.run(1800000);
+  assert.equal(a.calls.length, 3);
+});
+
+test('automatic checks wait for the remaining provider backoff even after a manual click', async () => {
+  const a = scheduled(async () => response({status:'limited', source:'page', ttlSeconds:900}));
+  await a.run(0);
+  a.advance(10000);
+  const cached = await a.api.check('0.4.1', {manual:true});
+  assert.equal(cached.cached, true);
+  assert.equal(a.calls.length, 1);
+  await a.run(890000);
+  assert.equal(a.calls.length, 2);
+});
 test('a new client launch refreshes unexpired metadata but respects rate limits', async () => {
   const storage = new Map();
   const client = (id, payload) => setup(async () => response(payload),

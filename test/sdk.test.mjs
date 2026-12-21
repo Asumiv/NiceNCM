@@ -1215,6 +1215,9 @@ test('Spotify 点歌、切歌与续播优先 Hi-Res，缺失时取无损并复�
     await player.resume();
     assert.deepEqual(requests.slice(-2),[[102,'hires'],[102,'lossless']]);
     assert.equal(env.audio.seeks.at(-1)[2],37);
+    await waitFor(() => player.getState().playback.current === 37);
+    await player.previous({ restartCurrent:false });
+    assert.equal(String(player.getState().song.id),'101');
   } finally { await session.dispose(); }
 });
 

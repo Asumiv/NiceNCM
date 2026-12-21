@@ -226,9 +226,14 @@
     check(restart.panel.host.isConnected && restart.find('#control-center').open && !restart.find('#cc-page-updates').hidden, '重启后同一版本再次弹窗');
     restart.click('#cc-close');
     notify(update);
-    check(!restart.panel.host.isConnected, '每小时检查同一版本不重复弹窗');
+    check(!restart.panel.host.isConnected, '定时检查同一版本不重复弹窗');
     notify({ ...update, tag: 'v0.4.3' });
-    check(restart.panel.host.isConnected, '每小时检查发现更高版本时提醒');
+    check(restart.panel.host.isConnected, '定时检查发现更高版本时提醒');
+    notify({ status:'unavailable', releaseUrl });
+    check(restart.find('#update-status').textContent.includes('检查更新失败'), '失败时不显示之前的成功结果');
+    notify({ status:'limited', cached:true, checkedAt:Date.now(), retryAt:Date.now()+900000, releaseUrl });
+    check(restart.find('#update-status').textContent.includes('后重试') &&
+      restart.find('#update-checked').textContent.includes('缓存'), '限流时显示缓存和重试时间');
     restart.frame.remove();
 
     const light = await mount();

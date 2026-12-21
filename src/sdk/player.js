@@ -216,9 +216,9 @@
       var nextIndex = (index + 1) % queue.length;
       return play(queue[nextIndex]);
     }
-    async function previous() {
+    async function previous({ restartCurrent = true } = {}) {
       check();
-      if (snapshot().playback.current > 3) return seek(0);
+      if (restartCurrent && snapshot().playback.current > 3) return seek(0);
       if (!queue.length) return snapshot();
       var index = queue.findIndex(function (item) { return song && String(item.id) === String(song.id); });
       var previousIndex = (index - 1 + queue.length) % queue.length;

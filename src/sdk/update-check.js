@@ -6,10 +6,11 @@
   const releases = 'https://github.com/Asumiv/NiceNCM/releases';
   const bridge = 'http://127.0.0.1:9863/nicencm/';
   const maxTtl = 7 * 24 * 60 * 60;
-  const interval = 60 * 60 * 1000;
+  const interval = 30 * 60 * 1000;
+  const retries = [15000, 60000, 300000];
   const accepted = ['not-found', 'limited', 'unavailable', 'unexpected', 'busy'];
   const atomNs = 'http://www.w3.org/2005/Atom';
-  let saved, pending, pendingManual = false, atomNote, firstTimer, timer, scanning = false;
+  let saved, pending, pendingManual = false, atomNote, timer, attempt = 0;
   const listeners = new Set();
 
   function version(value) {
@@ -123,7 +124,7 @@
     return { result: remember(result), cached: raw?.cached === true };
   }
 
-  const refreshable = result => result && ['release', 'not-found'].includes(result.status);
+  const refreshable = result => result && result.status !== 'limited';
 
   function getLatest(manual) {
     if (pending) {
@@ -190,10 +191,18 @@
   }
 
   async function check(currentTag, { manual = false } = {}) {
+    if (!manual) return compareRelease(currentTag, false);
+    const result = await compareRelease(currentTag, true);
+    schedule(result, 0);
+    return result;
+  }
+
+  async function compareRelease(currentTag, refresh) {
     const current = version(currentTag);
     if (!current) return { status: 'unexpected', releaseUrl: releases };
-    const { result, cached } = await getLatest(manual);
+    const { result, cached } = await getLatest(refresh);
     const details = { cached, checkedAt: Number.isFinite(result.checkedAt) ? result.checkedAt : null };
+    if (result.status === 'limited' && saved?.result === result) details.retryAt = saved.expires;
     if (result.status !== 'release') return { ...details, status: result.status, releaseUrl: releases };
     const latest = version(result.tag);
     let compare = 0;
@@ -211,23 +220,35 @@
     };
   }
 
+  function schedule(result, previous) {
+    if (!listeners.size) return;
+    root.clearTimeout(timer);
+    const failed = ['unavailable', 'unexpected', 'busy'].includes(result.status);
+    attempt = failed && previous < retries.length ? previous + 1 : 0;
+    let delay = attempt ? retries[attempt - 1] : interval;
+    if (result.retryAt) delay = Math.max(1000, result.retryAt - Date.now());
+    timer = root.setTimeout(tick, delay);
+  }
+
   async function tick() {
-    if (scanning || !listeners.size) return;
-    scanning = true;
-    try {
-      for (const item of [...listeners]) {
-        const result = await check(item.currentTag);
-        if (listeners.has(item)) {
-          try { item.notify(result); } catch (_) {}
-        }
+    const items = [...listeners];
+    if (!items.length) return;
+    // Retries must bypass both caches, including the previous network error.
+    const previous = attempt, active = timer;
+    const results = await Promise.all(items.map(item => compareRelease(item.currentTag, previous > 0)));
+    if (timer !== active) return;
+    schedule(results[0], previous);
+    items.forEach((item, i) => {
+      if (listeners.has(item)) {
+        try { item.notify(results[i]); } catch (_) {}
       }
-    } finally { scanning = false; }
+    });
   }
 
   function stop() {
-    root.clearTimeout(firstTimer);
-    root.clearInterval(timer);
-    firstTimer = timer = undefined;
+    root.clearTimeout(timer);
+    timer = undefined;
+    attempt = 0;
     listeners.clear();
   }
 
@@ -236,8 +257,7 @@
     const item = { currentTag, notify };
     listeners.add(item);
     if (timer === undefined) {
-      firstTimer = root.setTimeout(tick, 0);
-      timer = root.setInterval(tick, interval);
+      timer = root.setTimeout(tick, 0);
       root.addEventListener('pagehide', stop, { once: true });
     }
     return () => {

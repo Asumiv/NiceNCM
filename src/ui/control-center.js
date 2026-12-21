@@ -147,7 +147,7 @@
             <div class="row"><span>当前版本 <b id="update-version"></b></span>
               <button type="button" id="check-update" aria-describedby="update-status">检查更新</button>
             </div>
-            <small id="update-status" role="status">启动时与运行期间每小时检查，不会自动安装。</small>
+            <small id="update-status" role="status">启动时检查，之后每 30 分钟检查一次，不会自动安装。</small>
             <small id="update-checked" hidden></small>
             <details id="update-notes" hidden><summary>更新日志</summary><pre></pre></details>
             <small id="update-guide" hidden>请到 GitHub 发布页查看更新内容并下载安装器。</small>

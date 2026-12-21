@@ -48,9 +48,13 @@ int main() {
     assert((calls == std::vector{Channel::api, Channel::page}));
 
     api.timeout = true;
+    assert(run(start).status == "metadata"sv);
+    assert((calls == std::vector{Channel::api, Channel::page}));
+    page = {}; page.timeout = true;
     assert(run(start).status == "unavailable"sv);
-    assert((calls == std::vector{Channel::api}));
-
+    page.status = 503; page.retry = 90;
+    const auto limitedPage = run(start);
+    assert(limitedPage.status == "limited"sv && limitedPage.ttl == 90);
     api = {}; api.status = 404;
     assert(run(start).status == "not-found"sv);
     assert((calls == std::vector{Channel::api}));
@@ -81,12 +85,10 @@ int main() {
     const auto release = Result{"metadata", "api", {}, "fixture", kReleaseTtl};
     const auto backedOff = Result{"limited", "page", {}, {}, 900};
     const auto staleAt = start + Seconds(kReleaseTtl);
-    assert(reuseCached(release, false, start + Seconds(1), staleAt, {}));
-    assert(!reuseCached(release, true, start + Seconds(1), staleAt, {}));
-    assert(reuseCached(release, true, start + Seconds(59), staleAt, start + kManualCooldown));
-    assert(!reuseCached(release, true, start + Seconds(60), staleAt, start + kManualCooldown));
-    assert(reuseCached(backedOff, true, start + Seconds(1), start + Seconds(900), {}));
-    assert(!reuseCached(backedOff, true, start + Seconds(900), start + Seconds(900), {}));
+    assert(reuseCached(release, false, start + Seconds(1), staleAt));
+    assert(!reuseCached(release, true, start + Seconds(1), staleAt));
+    assert(reuseCached(backedOff, true, start + Seconds(1), start + Seconds(900)));
+    assert(!reuseCached(backedOff, true, start + Seconds(900), start + Seconds(900)));
     assert(json(release, 100, true, 25).find(R"("cached":true,"ageSeconds":25)") != std::string::npos);
 
     LatestCache warmed;
@@ -113,12 +115,12 @@ int main() {
     const auto refreshed = check(true);
     assert(refreshed.find("v0.5.0") != std::string::npos && refreshed.find(R"("cached":false)") != std::string::npos);
     assert(outbound == 2);
-    const auto throttled = check(true);
-    assert(throttled.find("v0.5.0") != std::string::npos && throttled.find(R"("cached":true)") != std::string::npos);
-    assert(outbound == 2);
-    clock += kManualCooldown;
-    const auto nextManual = check(true);
-    assert(nextManual.find(R"("cached":false)") != std::string::npos && outbound == 3);
-
+    latestTag = "v0.5.1";
+    const auto immediate = check(true);
+    assert(immediate.find("v0.5.1") != std::string::npos && outbound == 3);
+    warmed.result = {"unavailable", "page", {}, {}, 60};
+    assert(check(true).find("v0.5.1") != std::string::npos && outbound == 4);
+    warmed.result = backedOff;
+    assert(check(true).find("limited") != std::string::npos && outbound == 4);
     std::cout << "Native update channel, manual refresh, and browser URL fixtures passed\n";
 }

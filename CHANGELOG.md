@@ -1,5 +1,23 @@
 # 更新日志
 
+## [v0.8.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.8.0)
+
+### Spotify 切歌快捷键
+- 在 Spotify 窗口按 **Ctrl + ←** 切到上一首，按 **Ctrl + →** 切到下一首。即使当前歌曲已播放超过 3 秒，快捷键也会直接切到上一首。
+- 长按只切换一次。在搜索框和评论框中编辑文字时，保留原有的光标移动操作。
+
+### 检查更新
+- 手动检查会跳过普通缓存，自动检查间隔缩短至 30 分钟。GitHub API 超时时会尝试公开发布页，网络故障后自动重试。遇到限流时会显示重试时间。
+
+### 本地插件
+- 启动时自动加载网易云音乐安装目录下 `NiceNCM/Plugins` 中的插件。完全退出并重启客户端后，可在「控制中心 → 插件管理」查看加载状态。
+- 插件与客户端页面共享权限，请只安装可信插件。详见[插件开发指南](https://github.com/Asumiv/NiceNCM/blob/v0.8.0/plugins/README.md)。
+
+### 安装与更新
+下载 `NiceNCM-v0.8.0-Installer.exe`（Windows x64）并运行，即可安装或覆盖更新。安装前请保存进度并退出网易云音乐。
+
+[与 v0.7.4 的完整变更](https://github.com/Asumiv/NiceNCM/compare/v0.7.4...v0.8.0)
+
 ## [v0.7.4](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.4)
 
 ### 播放与界面

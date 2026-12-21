@@ -2515,13 +2515,24 @@
         return namespace.ui.setMode("original");
       }, true);
     }
-    function returnShortcut(event) {
+    function themeShortcut(event) {
       if (event.ctrlKey && event.shiftKey && event.code === "KeyO") {
         event.preventDefault();
         if (!event.repeat) returnToOriginal();
+        return;
       }
+      if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.isComposing ||
+          event.defaultPrevented || leaving || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      const target = event.composedPath()[0];
+      if (target.isContentEditable || target.closest?.("input:not([type=range]), textarea, select, dialog")) return;
+      const previous = event.key === "ArrowLeft";
+      if ($(previous ? "#previous" : "#next").disabled) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (previous) player.previous({ restartCurrent: false }).catch(playbackError);
+      else nextTrack(1);
     }
-    root.addEventListener("keydown", returnShortcut, true);
+    root.addEventListener("keydown", themeShortcut, true);
     async function navigate(action, switching = false) {
       if (leaving) return;
       leaving = true; ++playVersion; state.pending = false;
@@ -2791,7 +2802,7 @@
       root.removeEventListener("resize", refreshTrackWindow);
       ++playVersion; ++lyricsColorVersion;
       root.removeEventListener("nicencm:localmusic", localMusicOpened);
-      root.removeEventListener("keydown", returnShortcut, true);
+      root.removeEventListener("keydown", themeShortcut, true);
       releaseMini?.();
       unsubscribe();
       root.removeEventListener("mouseup", endWindowDrag);
