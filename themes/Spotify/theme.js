@@ -1395,8 +1395,10 @@
       renderedButtonIcons[selector] = name;
       $(selector).innerHTML = icon(name);
     }
-    var retryAction = null;
+    var retryAction = null, playbackNoticeTimer;
+    shellReleases.push(() => root.clearTimeout(playbackNoticeTimer));
     function report(message, error, retry) {
+      root.clearTimeout(playbackNoticeTimer);
       retryAction = typeof retry === "function" ? retry : null;
       var visible = !!message && !!error;
       $("#notice").hidden = !visible;
@@ -2348,6 +2350,7 @@
       } else { ++lyricsColorVersion; }
     }
     function playbackError(error) {
+      if (state.disposed) return;
       var code = error && (error.code || error.error);
       if (code === "CANCELLED") return;
       var messages = {
@@ -2358,6 +2361,7 @@
         TIMEOUT: "原生播放服务响应超时，请重试。"
       };
       report(messages[code] || "播放操作失败，请重试。" + (code ? "（" + code + "）" : ""), true);
+      if (!messages[code]) playbackNoticeTimer = root.setTimeout(() => report(""), 3000);
     }
     function syncPlayback(next) {
       if (state.disposed) return;

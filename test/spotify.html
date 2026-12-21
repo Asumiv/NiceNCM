@@ -118,11 +118,11 @@
     setLiked:async (song,id,value)=>{ votes++; if(failVote) throw new Error("模拟失败"); return value; }
   };
   const library = NiceNCM._createLibrarySession(sdk, player, noop, noop, fail);
-  let closeRequests = 0;
+  let closeRequests = 0, onPlaybackError;
   const music = {
     close: async () => { closeRequests++; },
     library, player, volume: () => .7, initialized: library.initialize(), ready: Promise.resolve(),
-    play: async (song, options) => plays.push({ song, ...options }), onError: () => noop,
+    play: async (song, options) => plays.push({ song, ...options }), onError(fn) { onPlaybackError = fn; return noop; },
     lyrics: { setExternalEnabled() { throw Error("外部歌词不应由旧设置控制"); }, subscribe(fn) { onLyrics = fn; return noop; }, setVisible(open) {
       if (open) onLyrics({ song: current.song, status: "loading", lines: [] });
     } }
@@ -192,6 +192,25 @@
   }
   async function run() {
     await settle();
+    if (location.hash === "#playback-notice") {
+      const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+      onPlaybackError(new Error());
+      check(!$("#notice").hidden && $("#notice-text").textContent.includes("播放操作失败"), "显示播放失败提示");
+      await wait(1500);
+      onPlaybackError({ code: "UNKNOWN" });
+      await wait(1700);
+      check(!$("#notice").hidden && $("#notice-text").textContent.includes("UNKNOWN"), "重复报错重新计时");
+      await wait(1400);
+      check($("#notice").hidden, "最后一次报错三秒后隐藏提示");
+      onPlaybackError(new Error());
+      onPlaybackError({ code: "PLAY_UNAVAILABLE" });
+      await wait(3100);
+      check(!$("#notice").hidden && $("#notice-text").textContent.includes("会员权限"), "旧计时器不清除其他提示");
+      dispose();
+      library.dispose();
+      result.textContent = "PASS";
+      return;
+    }
     if (location.hash === "#window-corners") {
       check($("#window-close").title === "最小化到系统托盘", "关闭默认隐藏到托盘");
       await click("#window-close");
