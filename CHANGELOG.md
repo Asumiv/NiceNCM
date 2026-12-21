@@ -1,5 +1,16 @@
 # 更新日志
 
+## [v0.7.4](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.4)
+
+### 播放与界面
+- 修复从网易云原版切换到 Spotify 后，原版音乐仍在后台播放的问题。切换时会先等待当前歌曲停止，超时则留在原版界面，可手动暂停后重试。
+- Spotify 界面中的播放操作失败提示会在 3 秒后自动消失。
+
+### 安装与更新
+下载 `NiceNCM-v0.7.4-Installer.exe`（Windows x64）并运行，即可安装或覆盖更新。安装时会尝试关闭正在运行的网易云音乐，请先保存进度。
+
+[与 v0.7.3 的完整变更](https://github.com/Asumiv/NiceNCM/compare/v0.7.3...v0.7.4)
+
 ## [v0.7.3](https://github.com/Asumiv/NiceNCM/releases/tag/v0.7.3)
 
 ### 界面调整

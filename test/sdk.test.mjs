@@ -730,6 +730,52 @@ test('原版重载未离开文档时只补一次导航，正常 pagehide 取消�
   }
 });
 
+test('原版切至 Spotify 等待当前播放停止，重复切换和旧曲结束不会提前刷新', async () => {
+  const env = await boot();
+  env.storageMap.setItem('nicencm.nativeStartup.v1', JSON.stringify({
+    version: 1, storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  }));
+  const { channel, NiceNCM: { ui } } = env.window;
+  channel.registerCall('audioplayer.onEnd', () => {});
+  channel.call('audioplayer.play', () => {}, ['current', 'request']);
+  const calls = [], call = channel.call;
+  channel.call = (name, callback, args) => {
+    if (name === 'audioplayer.stop') { calls.push(args[0]); return; }
+    return call(name, callback, args);
+  };
+  const switching = ui.setMode('spotify');
+  assert.equal(ui.setMode('spotify'), switching);
+  assert.deepEqual(calls, ['current']);
+  env.emit('audioplayer.onEnd', 'previous', { code: -1 });
+  await env.settle();
+  assert.equal(env.metrics.reloads, 0);
+  assert.equal(env.storageMap.getItem('NiceNCM.frontend'), null);
+  env.emit('audioplayer.onEnd', 'current', { code: -1 });
+  await switching;
+  assert.equal(env.metrics.reloads, 1);
+  assert.equal(env.storageMap.getItem('NiceNCM.frontend'), 'spotify');
+});
+
+test('原版停止超时保留原界面，重试收到停止回调后才切换', async () => {
+  const env = await boot();
+  env.storageMap.setItem('nicencm.nativeStartup.v1', JSON.stringify({
+    version: 1, storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  }));
+  const { channel, NiceNCM: { ui }, setTimeout: schedule } = env.window;
+  channel.registerCall('audioplayer.onPlayState', () => {});
+  env.emit('audioplayer.onPlayState', 'handle', 'request', 1);
+  const call = channel.call;
+  channel.call = (name, ...args) => name === 'audioplayer.stop' ? undefined : call(name, ...args);
+  env.window.setTimeout = (fn, ms) => ms === 1500 ? setTimeout(fn, 1) : schedule(fn, ms);
+  await assert.rejects(ui.setMode('spotify'), /停止超时/);
+  assert.equal(env.metrics.reloads, 0);
+  assert.equal(env.storageMap.getItem('NiceNCM.frontend'), null);
+  channel.call = call;
+  await ui.setMode('spotify');
+  assert.deepEqual(env.audio.stops, ['handle']);
+  assert.equal(env.metrics.reloads, 1);
+});
+
 test('界面切换先确认已捕获原生启动配置，缺配置时不会卡在接管模式', async () => {
   const env = await boot();
   const ui = env.window.NiceNCM.ui;

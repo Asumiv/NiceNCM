@@ -9,7 +9,7 @@
     let resource, restoreTimer, deferredSeek, lastSave = 0;
     const resumeKey = 'NiceNCM.original.timeline';
     const smtc = app._smtc.available() ? app._smtc.create(control) : { update() {} };
-    let volume;
+    let volume, pendingStop;
     app._mini?.attach(() => ({ ...state, volume, id: info.playId, title: info.songName,
       artist: info.artistName, cover: info.url }), (action, value) => {
       if (action === 'volume') return app._native.callArgs('audioplayer.setVolume', ['', '', value]);
@@ -147,7 +147,10 @@
           if (queued.id === info.playId) control('seek', queued.seconds);
         }
       } else if (name === 'audioplayer.onPlayState') {
-        if (code === 1 || code === 2) state.status = code === 1 ? 'playing' : 'paused';
+        if (code === 1 || code === 2) {
+          playId = id;
+          state.status = code === 1 ? 'playing' : 'paused';
+        }
       } else if (name === 'audioplayer.onBuffering') {
         state.buffering = !!value;
       } else if (name === 'audioplayer.onSeek' && code === 0 && Number.isFinite(position)) {
@@ -155,6 +158,7 @@
         state.seekVersion = (state.seekVersion || 0) + 1;
       } else if (name === 'audioplayer.onEnd') {
         state.status = 'ended';
+        if (pendingStop?.id === id) pendingStop?.resolve();
       } else return;
       publish();
       if (name === 'audioplayer.onPlayState' || name === 'audioplayer.onSeek' || name === 'audioplayer.onEnd') remember();
@@ -199,5 +203,24 @@
     root.addEventListener('pagehide', () => {
       remember(); stopped = true; root.clearTimeout(restoreTimer); installed?.();
     }, { once: true });
+    // Native playback survives a document reload. Reuse the observed onEnd
+    // callback because subscribing again can displace CloudMusic's handler.
+    return function stopForSwitch() {
+      if (state.status === 'paused' || state.status === 'ended') return;
+      if (playId == null) return Promise.reject(new Error('尚未取得原版播放标识，请暂停后再切换'));
+      remember();
+      const id = playId;
+      let timer;
+      const ended = new Promise((resolve, reject) => {
+        pendingStop = { id, resolve };
+        timer = root.setTimeout(() => reject(new Error('原版播放器停止超时，请暂停后再切换')), 1500);
+      });
+      return Promise.race([app._native.callArgs('audioplayer.stop', [id]), ended])
+        .then(result => {
+          if (result?.error || result?.code < 0 || (playId !== id && state.status !== 'ended'))
+            throw new Error('原版播放未停止，请暂停后再切换');
+        })
+        .finally(() => { root.clearTimeout(timer); pendingStop = null; });
+    };
   };
 })(window);

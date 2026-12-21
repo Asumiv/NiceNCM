@@ -15,13 +15,25 @@
     }
   });
 
-  let returning;
+  let returning, entering, stopOriginal;
   function setMode(next) {
     if (next === 'original' && returning) return returning;
     if (!['original', 'spotify'].includes(next)) throw new RangeError('未知的界面模式');
     if (next === 'spotify' && !app._native.ready()) throw new Error('网易云接口尚未就绪，请稍后再试');
     if (next === 'spotify' && !app._startup.read())
       throw new Error('尚未取得客户端启动配置，请稍等片刻再试');
+    if (next === 'spotify' && mode() === 'original') {
+      if (entering) return entering;
+      const stopping = stopOriginal?.();
+      if (stopping) {
+        entering = stopping.then(() => applyMode(next)).finally(() => { entering = null; });
+        return entering;
+      }
+    }
+    return applyMode(next);
+  }
+
+  function applyMode(next) {
     const store = root.localStorage;
     store.removeItem(pending);
     store.removeItem(errorKey);
@@ -500,7 +512,7 @@
     app.sdk.window.setWindowCorners(false);
     app._observeOriginalLyrics();
     app._observeCloudLyrics();
-    if (root.addEventListener) app._observeOriginalMedia();
+    if (root.addEventListener) stopOriginal = app._observeOriginalMedia();
     if (root.setInterval && root.localStorage) app._startup.observeOriginal();
     return app.start();
   }

@@ -1,6 +1,6 @@
 {
   "name": "nicencm",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "private": true,
   "type": "module",
   "description": "NiceNCM 的 msimg32 代理、CEF Hook、音乐 SDK、Spotify 接管界面与 JavaScript 插件框架",
