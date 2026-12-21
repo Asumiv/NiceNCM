@@ -116,6 +116,9 @@
           <small id="cc-message" role="alert" hidden></small>
         </div>
         <div id="cc-page-plugins" data-screen="plugins" hidden>
+          <div class="cc-box"><b>导入本地插件</b>
+            <p>将解压后的插件文件夹放入网易云音乐安装目录下的 <code>NiceNCM/Plugins</code>，完全退出客户端后重新启动。仅安装可信插件。</p>
+          </div>
           <p id="cc-count"></p><div id="cc-list"></div>
           <p>开关在下次启动或重新加载界面时生效。核心插件保持启用。</p>
         </div>
@@ -184,6 +187,11 @@
       $('#cc-count').textContent = '已加载 ' + entries.filter(item => item.status === 'loaded').length + ' / ' + entries.length + ' 个插件';
       const list = $('#cc-list');
       list.textContent = '';
+      for (const error of app.importErrors || []) {
+        const message = document.createElement('p');
+        message.textContent = '导入失败 · ' + error;
+        list.appendChild(message);
+      }
       for (const {slug,manifest:info,status,error:cause} of entries) {
         const core = slug === 'NiceNCM';
         const enabled = app.pluginEnabled(slug);

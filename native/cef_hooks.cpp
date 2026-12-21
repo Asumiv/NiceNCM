@@ -19,6 +19,7 @@
 #include "include/capi/cef_frame_capi.h"
 #include "include/capi/cef_load_handler_capi.h"
 #include "log.h"
+#include "plugins.h"
 #include "now_playing.h"
 #include "window_frame.h"
 #include "runtime.inc"
@@ -94,6 +95,15 @@ bool prepareRuntime() {
     GetSystemTimeAsFileTime(&launch);
     g_runtime += L"window.__NiceNCMLaunch=\"" + std::to_wstring(launch.dwHighDateTime) +
                  L"-" + std::to_wstring(launch.dwLowDateTime) + L"\";\n";
+    constexpr wchar_t marker[] = L"/*__NICENCM_LOCAL_PLUGINS__*/";
+    const auto position = runtime.rfind(marker);
+    if (position != std::wstring::npos) {
+        try {
+            runtime.replace(position, ARRAYSIZE(marker) - 1, plugins::scan());
+        } catch (...) {
+            log::line(L"[NiceNCM] local plugin scan failed");
+        }
+    }
     g_runtime += runtime;
     return true;
 }

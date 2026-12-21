@@ -158,6 +158,7 @@ public static class Installer
         }
         if (progress != null) progress(0.35);
         bool update = File.Exists(target);
+        if (!remove) Directory.CreateDirectory(Path.Combine(dir, "NiceNCM", "Plugins"));
         if (remove && !update) throw new IOException("未找到已安装的文件。");
         if (update)
         {

@@ -77,6 +77,35 @@ function fixturePlugin(source) {
   };
 }
 
+test('本地插件按清单顺序运行，隔离导入和脚本错误，支持停用及 README 示例', async () => {
+  const readme = readFileSync(join(projectRoot, 'plugins', 'README.md'), 'utf8');
+  const raw = readme.match(/```json\s+([\s\S]*?)```/)[1];
+  const example = readme.match(/```js\s+([\s\S]*?)```/)[1];
+  const entry = (slug, source) => [slug, JSON.stringify({ ...JSON.parse(raw), slug }), [['main.js', source]]];
+  const ordered = entry('Ordered', 'plugin.onLoad(() => window.order.push(2))');
+  const manifest = JSON.parse(ordered[1]);
+  manifest.injects.Main.unshift({ file: 'first.js' });
+  ordered[1] = JSON.stringify(manifest);
+  ordered[2].push(['first.js', 'plugin.onLoad(() => { window.order = [1]; })']);
+  const local = [
+    ['Bad', '{'], ['Missing', raw, []], ['Unreadable'], entry('NiceNCM', 'throw 1'),
+    entry('Broken', 'syntax error'), entry('Disabled', 'window.ran = true'),
+    ['TrackLog', raw, [['main.js', example]]], ordered
+  ];
+  const page = createPage();
+  page.window.localStorage = { getItem: key => key === 'NiceNCM.disabled.Disabled' ? '1' : null };
+  const { code } = buildRuntime();
+  vm.runInContext(code.replace('/*__NICENCM_LOCAL_PLUGINS__*/', () => JSON.stringify(local).slice(1, -1)), page.context);
+  const app = page.window.NiceNCM;
+  await app.start();
+  assert.equal(app.importErrors.length, 4);
+  assert.equal(app.getStatus('Broken').status, 'failed');
+  assert.equal(app.getStatus('Disabled').status, 'disabled');
+  assert.equal(page.window.ran, undefined);
+  assert.equal(app.getStatus('TrackLog').status, 'loaded');
+  assert.deepEqual([...page.window.order], [1, 2]);
+});
+
 test('注入脚本只在目标主页面执行一次，并等待 DOM 就绪后加载插件', async () => {
   const { code } = buildRuntime({
     root: projectRoot,

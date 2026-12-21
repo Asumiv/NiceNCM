@@ -21,9 +21,13 @@
 
    `src/sdk/now-playing-transport.js` 通过本机回环 HTTP 连接该服务。
 
+## 本地插件
+
+浏览器进程启动时，`native/plugins.h` 从 `cloudmusic.exe` 同级的 `NiceNCM/Plugins` 读取清单和脚本。`src/runtime.js` 先注册内置插件，再注册本地插件。目录布局、示例和接口签名见 [插件开发 README](../plugins/README.md)。
+
 ## 音乐 SDK
 
-注入后的页面可以直接使用：
+以下示例供页面控制台使用。在插件的 `onLoad` 内请直接等待 `plugin.sdk.whenReady()`，等待 `NiceNCM.start()` 会造成循环等待。
 
 ```js
 await NiceNCM.start();
