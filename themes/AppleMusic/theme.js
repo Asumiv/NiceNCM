@@ -98,9 +98,10 @@ const appleMusicTheme = (() => {
       const meta=model.album.meta, items=savedAlbums();
       const found=items.some(a=>String(a.id)===route.id);
       const next=found?items.filter(a=>String(a.id)!==route.id):[
-        {id:meta.id,name:meta.name,picUrl:meta.picUrl,artist:{name:meta.artist?.name||meta.artists?.[0]?.name}},...items];
+        {id:meta.id,addedAt:Date.now(),name:meta.name,picUrl:meta.picUrl,artist:{name:meta.artist?.name||meta.artists?.[0]?.name}},...items];
       try{
         localStorage.setItem('NiceNCM.apple.albums.'+(model.account?.userId||'guest'),JSON.stringify(next));
+        catalog=null;
         render();notice(found?'已从本机专辑资料库移除':'已添加到本机专辑资料库');
       }catch(_){notice('无法保存到本机资料库');}
     }
@@ -141,7 +142,60 @@ const appleMusicTheme = (() => {
       $('#back').disabled=cursor<=0&&route?.page!=='album'; $('#forward').disabled=cursor>=history.length-1;
     }
     const searches=['search','artistSearch','albumSearch','playlistCatalog'];
-    const resource=page=>({home:'recommended',discover:'recommended',added:'liked',albums:'liked',artists:'liked',songs:'liked'})[page]||page;
+    const resource=page=>({home:'recommended',discover:'recommended',added:'catalog',albums:'liked',artists:'liked',songs:'catalog'})[page]||page;
+    let catalog=null;
+    const byTitle=new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'});
+    async function loadCatalog(){
+      const view=catalog={loading:true,songs:[],added:[],error:null};
+      const active=()=>!disposed&&catalog===view;
+      const entries=new Map();
+      function collect(songs,refs=[],addedAt=0){
+        const dates=new Map((refs||[]).map(r=>[String(r.id),Number(r.at||r.addTime)||0]));
+        for(const song of songs){
+          const id=String(song.id), date=dates.get(id)||addedAt;
+          if(!entries.has(id)||entries.get(id).date<date)entries.set(id,{song,date});
+        }
+      }
+      try{
+        await music.initialized;
+        if(!active())return;
+        let lists=[];
+        try{lists=await library.destinations();}
+        catch(error){
+          if(!active())return;
+          view.error=error;
+          collect(model.liked.items,model.liked.meta?.trackIds);
+        }
+        if(!active())return;
+        const albums=savedAlbums();
+        let completed=0;
+        function progress(){
+          view.status='正在整理资料库… '+(++completed)+' / '+(lists.length+albums.length);
+          if(resource(route?.page)==='catalog')render();
+        }
+        // Read one source at a time without changing the open playlist or album.
+        for(const list of lists){
+          if(!active())return;
+          progress();
+          let page;
+          try{page=await sdk.playlists.syncTracks(list.id,next=>{page=next;});}
+          catch(error){view.error=error;}
+          if(page)collect(page.songs,page.meta?.trackIds);
+        }
+        for(const saved of albums){
+          if(!active())return;
+          progress();
+          try{collect((await sdk.albums.get(saved.id)).items,[],saved.addedAt);}
+          catch(error){view.error=error;}
+        }
+      }catch(error){view.error=error;}
+      if(!active())return;
+      const ordered=[...entries.values()].sort((a,b)=>b.date-a.date);
+      view.added=ordered.slice(0,50).map(entry=>entry.song);
+      view.songs=ordered.map(entry=>entry.song).sort((a,b)=>byTitle.compare(a.name,b.name));
+      view.loading=false;
+      if(resource(route?.page)==='catalog')render();
+    }
     function visit(page,id=''){
       if(route)route.scroll=main.scrollTop;
       history.splice(++cursor);
@@ -164,7 +218,9 @@ const appleMusicTheme = (() => {
       if(page==='album')$('#back').disabled=false;
       $('form input').value=searches.includes(page)?id:'';
       main.scrollTop=0;
-      if(key!=='queue'&&(model[key].key!==(id||key)||!model[key].loaded||model[key].error))
+      if(key==='catalog'){
+        if(!catalog||(!catalog.loading&&catalog.error))loadCatalog();
+      }else if(key!=='queue'&&(model[key].key!==(id||key)||!model[key].loaded||model[key].error))
         run(()=>library.load(key,id||key));
       render();
       main.scrollTop=next.scroll;
@@ -231,7 +287,9 @@ const appleMusicTheme = (() => {
     // Only repaint on library or navigation changes. Progress updates stay in sync().
     function render(){
       if(!route||disposed)return;
-      const {page,id}=route, key=resource(page), data=key==='queue'?{items:state.queue,source:state.source}:model[key];
+      const {page,id}=route, key=resource(page), data=key==='catalog'?
+        {key,items:catalog[page],loading:catalog.loading,error:catalog.error,source:'apple:'+page}:
+        key==='queue'?{items:state.queue,source:state.source}:model[key];
       const valid=key==='queue'||data.key===(id||key);
       let items=valid?data.items:[], html='', collection=false;
       tracks=[]; source=data.source;
@@ -268,7 +326,15 @@ const appleMusicTheme = (() => {
         html='<h1>'+names[page]+'</h1>';
       }
       const kind=({home:'playlist',discover:'playlist',playlistCatalog:'playlist',albums:'album',artists:'artist',albumSearch:'album',artistSearch:'artist'})[page];
-      if(kind){
+      if(page==='added'){
+        tracks=items;
+        html='<h1>'+names[page]+'</h1>';
+        if(items.length){
+          html+='<div class="actions"><button data-play="0">'+icon('play')+'播放</button><button data-shuffle>'+icon('shuffle')+'随机播放</button></div>';
+          html+='<div class="grid">'+items.map((s,i)=>'<button data-play="'+i+'">'+cover(songInfo(s,400).coverUrl)+
+            '<b class="cut">'+esc(s.name)+'</b><small class="cut">'+esc(artists(s))+'</small></button>').join('')+'</div>';
+        }
+      }else if(kind){
         collection=true;
         html+=grid(items.slice(0,limit),kind);
       }else if(items.length){
@@ -277,7 +343,7 @@ const appleMusicTheme = (() => {
         html+=rows(0,limit);
         if(page==='album'&&items.length<=limit)html+=albumNotes(data.meta||{});
       }
-      if(!valid||data.loading)html+='<p class="empty">正在载入…</p>';
+      if(!valid||data.loading)html+='<p class="empty">'+(key==='catalog'&&catalog.status||'正在载入…')+'</p>';
       else if(data.error)html+='<p class="empty">'+esc(data.error.message)+' <button class="chip" data-retry>重试</button></p>';
       else if(!items.length)html+='<p class="empty">暂无内容</p>';
       if(items.length>limit||data.more)html+='<button class="chip" data-more>加载更多</button>';
@@ -497,6 +563,7 @@ const appleMusicTheme = (() => {
       }
       if(d.mode==='shuffle')return run(()=>player.setShuffle(!state.shuffle));
       if(d.mode==='repeat')return run(()=>player.setRepeatOne(!state.repeatOne));
+      if(d.retry!==undefined&&resource(route.page)==='catalog'){loadCatalog();render();return;}
       if(d.retry!==undefined)return run(()=>library.load(resource(route.page),route.id||resource(route.page)));
       if(d.more!==undefined){
         const key=resource(route.page);
@@ -577,7 +644,12 @@ const appleMusicTheme = (() => {
     if(scheme.addEventListener)scheme.addEventListener('change',appearance);else scheme.addListener(appearance);
     const releases=[theme.settings.subscribe(appearance),player.subscribe(sync),music.onError(notice),
       library.subscribe((next,patch)=>{
+        const changed=next.account?.userId!==model.account?.userId||next.likes.ids!==model.likes.ids;
         model=next;
+        if(changed&&catalog){
+          catalog=null;
+          if(resource(route?.page)==='catalog'){loadCatalog();render();}
+        }
         if(patch.created||patch.subscribed||patch.liked)sidebar();
         if(route&&patch[resource(route.page)])render();
       })];

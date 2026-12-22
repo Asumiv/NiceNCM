@@ -204,6 +204,41 @@
   }
   async function run() {
     await settle();
+    if(location.hash==="#apple-library"){
+      sdk.playlists.listCreated=async()=>({items:[{id:80,specialType:5},{id:81}]});
+      sdk.playlists.getLiked=async()=>({id:80});
+      sdk.playlists.syncTracks=async(id,publish)=>{
+        const songs=id==80?tracks.slice(0,2):tracks.slice(1).reverse();
+        const trackIds=songs.map(s=>({id:String(s.id),at:s.id===11&&id==81?999:s.id===64?0:s.id}));
+        const page={meta:{id,trackIds},songs};
+        publish(page);return page;
+      };
+      await click('aside [data-page="added"]');
+      check(root.querySelectorAll('main .grid button').length===50,"最近添加只显示 50 首");
+      await click('main .grid [data-play="0"]');
+      check(plays[0].song.id===11&&plays[0].queue[1].id===63,"按最新添加时间去重并播放");
+      await click('aside [data-page="songs"]');
+      check($('main .hero > .cover')&&$('main .hero .halo')&&$('main .hero .actions [data-shuffle]'),"歌曲页保留原版封面、背景和播放操作");
+      check($('main .hero p').textContent==='55 首歌曲'&&!$('main h2'),"歌曲数量显示在封面旁");
+      check(root.querySelectorAll('main .row').length===55,"合并红心与自建歌单");
+      await click('main .row .song');
+      check(plays[1].queue.every((s,i)=>s.id===10+i),"按歌名自然排序并保留无时间的歌曲");
+      await click("#back");
+      await click("#back");
+      await click("[data-album-menu]");
+      await click("[data-save]");
+      try{
+        await click('aside [data-page="added"]');
+        check($('main .grid b').textContent===tracks[0].name,"收藏专辑后更新最近添加");
+      }finally{
+        await click("#back");
+        await click("[data-album-menu]");
+        await click("[data-save]");
+      }
+      await click('aside [data-page="liked"]');
+      check(root.querySelectorAll('main .row').length===2,"红心歌单保持独立");
+      result.textContent="PASS";return;
+    }
     if (location.hash === "#apple-shelves") {
       await click('aside [data-page="home"]');
       // The fixture cannot synthesize a trusted pointer move. Mirror :hover as
