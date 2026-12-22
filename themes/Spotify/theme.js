@@ -2509,11 +2509,12 @@
       volumeChanged();
       job.catch(playbackError).finally(function () { if (!state.disposed) volumeChanged(); });
     }
-    function returnToOriginal() {
+    function returnToOriginal() { return switchTheme('original'); }
+    function switchTheme(next) {
       return navigate(() => {
-        $("#shell-status").textContent = "正在载入网易云原版…";
-        return namespace.ui.setMode("original");
-      }, true);
+        $("#shell-status").textContent = next === "original" ? "正在载入网易云原版…" : "正在切换主题…";
+        return namespace.ui.setMode(next);
+      }, next);
     }
     function themeShortcut(event) {
       if (event.ctrlKey && event.shiftKey && event.code === "KeyO") {
@@ -2539,17 +2540,17 @@
       $("#refresh").disabled = $("#plugin-entry").disabled = true;
       if (switching) {
         report("");
-        $("#shell-status").textContent = "正在返回原版，保存进度并停止播放…";
+        $("#shell-status").textContent = switching === "original" ? "正在返回原版，保存进度并停止播放…" : "正在保存进度并停止播放…";
         $("#plugin-entry").setAttribute("aria-busy", "true");
       }
       try {
-        await music.leave(action, { switching });
+        await music.leave(action, { switching: !!switching });
       } catch (error) {
         if (state.disposed) return;
         if (!switching) playbackError(error);
         else {
           namespace._postDiagnostic?.("frontend.leave", error);
-          report(error.code === "TIMEOUT" ? "未收到停止播放的确认，请重试返回原版。" : "返回网易云原版失败，请重试。", true, returnToOriginal);
+          report(error.code === "TIMEOUT" ? "未收到停止播放的确认，请重试。" : "切换界面失败，请重试。", true, () => switchTheme(switching));
         }
       }
       finally {
@@ -2683,6 +2684,7 @@
     $("#close-queue").onclick = function () { toggleQueue(false); };
     $("#refresh").onclick = function () { navigate(function () { root.location.reload(); }); };
     $("#plugin-entry").addEventListener("nicencm-return-original", returnToOriginal);
+    $("#plugin-entry").addEventListener("nicencm-switch-theme", event => switchTheme(event.detail));
     $("#window-minimize").onclick = function () { windowAction(windowControls.minimize); };
     $("#window-maximize").onclick = function () { windowAction(toggleMaximize); };
     $("#window-close").onclick = function () { if (!leaving) windowAction(() => music.close()); };

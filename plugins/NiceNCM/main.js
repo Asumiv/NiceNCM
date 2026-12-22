@@ -1,6 +1,6 @@
 // 由 NiceNCM 的 JavaScript 插件框架在 orpheus://orpheus/pub/app.html 中执行。
 plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
-  const inSpotify = ui?.mode === 'spotify';
+  const inTheme = ['spotify', 'apple'].includes(ui?.mode);
   const settingsSelector = '.cmd-icon-setting, a[href="#/m/setting/"]';
   const storageKey = 'NiceNCM.panel.settings';
   const preferences = { theme: 'auto', highlight: false };
@@ -19,8 +19,8 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   </svg>`;
 
   function createEntry() {
-    if (inSpotify) {
-      const button = document.getElementById('nicencm-spotify').shadowRoot.getElementById('plugin-entry');
+    if (inTheme) {
+      const button = document.getElementById('nicencm-' + ui.mode).shadowRoot.getElementById('plugin-entry');
       button.innerHTML = wave;
       return button;
     }
@@ -37,7 +37,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     return host;
   }
   const host = createEntry();
-  const trigger = inSpotify ? host : host.shadowRoot.querySelector('button');
+  const trigger = inTheme ? host : host.shadowRoot.querySelector('button');
 
   // Keep the popover outside the title bar's drag region and clipping containers.
   const popup = document.createElement('div');
@@ -119,7 +119,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       <button type="button" id="update-available" hidden></button>
       <small id="music-error" role="alert" hidden></small>
       <footer>
-        ${inSpotify ? '' : `<button id="mini-open" type="button" title="迷你播放器 (Ctrl+Shift+M)">
+        ${inTheme ? '' : `<button id="mini-open" type="button" title="迷你播放器 (Ctrl+Shift+M)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/></svg>迷你播放器
         </button>`}
         <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)">
@@ -139,13 +139,14 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     }
   }
   async function switchMode(next) {
-    if (!ui || modeSwitching || trigger.disabled || !['original', 'spotify'].includes(next) ||
-        next === (inSpotify ? 'spotify' : 'original')) return;
+    if (!ui || modeSwitching || trigger.disabled || !['original', 'spotify', 'apple'].includes(next) ||
+        next === ui.mode) return;
     showError('');
-    if (inSpotify) {
+    if (inTheme) {
       close();
-      // Keep Spotify's existing save/stop/reload flow in charge.
-      trigger.dispatchEvent(new Event('nicencm-return-original'));
+      // Let the player save progress and stop before reloading.
+      trigger.dispatchEvent(next === 'original' ? new Event('nicencm-return-original') :
+        new CustomEvent('nicencm-switch-theme', { detail: next }));
       return;
     }
     modeSwitching = true;
@@ -442,7 +443,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     resolve();
   }
 
-  if (inSpotify) return resolve();
+  if (inTheme) return resolve();
   let anchor;
   const observer = new MutationObserver(mount);
   const timeout = setTimeout(() => {

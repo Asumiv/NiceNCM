@@ -88,6 +88,9 @@ button { background:none; color:inherit; border:0 }
       '快捷面板保留插件状态、版本与控制中心入口，仅在原版界面显示迷你播放器，没有重复切换按钮');
     click('#center-open');
     check($('#control-center').open && !$('[data-screen=themes]').hidden,'打开主题页');
+    const apple = $('[data-theme-mode=apple]');
+    check(apple.textContent==='Apple Music' && apple.getBoundingClientRect().top > $('[data-theme-mode=original]').getBoundingClientRect().top &&
+      $('#cc-client').getBoundingClientRect().top > apple.getBoundingClientRect().bottom, 'Apple Music 在第二行，客户端版本在底部');
     const activeMode = original ? 'original' : 'spotify';
     const targetMode = original ? 'spotify' : 'original';
     const activeSelector = '[data-theme-mode='+activeMode+']';
@@ -96,7 +99,7 @@ button { background:none; color:inherit; border:0 }
       $(activeSelector).closest('.cc-card').textContent.includes('使用中') && $(targetSelector).getAttribute('aria-pressed')==='false',
       '当前界面标记正确');
     check(!$('#cc-page-themes #spotify, #cc-page-themes [data-group]') &&
-      $('#cc-page-themes').querySelectorAll('button').length===(original ? 2 : 3), '主题页仅用两张卡片切换，Spotify 使用中附带主题设置');
+      $('#cc-page-themes').querySelectorAll('button').length===(original ? 3 : 4), '主题页显示三张卡片，当前自定义主题附带设置');
     if (original) {
       check(!$('#cc-theme-settings'), '原版模式不显示 Spotify 主题设置入口');
     } else {

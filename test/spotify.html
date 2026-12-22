@@ -19,6 +19,11 @@
 <script src="../src/sdk/library.js"></script>
 <script src="../src/ui/control-center.js"></script>
 <script src="../plugins/NiceNCM/main.js"></script>
+<script src="../themes/AppleMusic/album-styles.js"></script>
+<script src="../themes/AppleMusic/styles.js"></script>
+<script src="../themes/AppleMusic/stage-styles.js"></script>
+<script src="../themes/AppleMusic/stage.js"></script>
+<script src="../themes/AppleMusic/theme.js"></script>
 <script src="../themes/Spotify/comments.js"></script>
 <script src="../themes/Spotify/theme.js"></script>
 <script>
@@ -181,7 +186,13 @@
   const schemeListeners = new Set();
   const legacyScheme = { matches:true, addListener:fn=>schemeListeners.add(fn), removeListener:fn=>schemeListeners.delete(fn) };
   if (location.hash === "#legacy-theme") window.matchMedia = () => legacyScheme;
-  const dispose = theme.mount({ root, sdk, music, theme: { settings } });
+  const apple = location.hash.startsWith("#apple");
+  if (apple) {
+    album.description=("这是一张多首歌曲重新编排录制的专辑。\n\n专辑曲目\n01 第一首\n02 第二首\n"+"长段落".repeat(40)+"\n").repeat(12);
+    root.host.id = "nicencm-apple";
+    for (const [key, field] of Object.entries(appleMusicTheme.fields)) preferences[key] = field.default;
+  }
+  const dispose = (apple ? appleMusicTheme : theme).mount({ root, sdk, music, theme: { settings } });
   const settle = () => new Promise(resolve => setTimeout(resolve, 10));
   function check(value, message) { if (!value) throw new Error(message); }
   async function click(selector) {
@@ -192,6 +203,145 @@
   }
   async function run() {
     await settle();
+    if (location.hash === "#apple-shelves") {
+      await click('aside [data-page="home"]');
+      // The fixture cannot synthesize a trusted pointer move. Mirror :hover as
+      // an attribute (the same CSS specificity) and inspect the actual cascade.
+      const probe = document.createElement("style");
+      probe.textContent = $("style").textContent.replace(/:hover\b/g, "[data-test-hover]") +
+        "\n*,*::before,*::after{transition:none!important;animation:none!important}";
+      root.append(probe);
+      const cards = [...root.querySelectorAll(".shelves button")];
+      check(cards.map(x=>x.dataset.page).join() === "daily,radar,heartmode", "推荐卡片齐全");
+      const plain = document.createElement("button");
+      $(".am").append(plain);
+      for (const appearance of ["light","dark"]) {
+        settings.set("appearance", appearance);
+        for (const card of cards) {
+          const gradient = getComputedStyle(card).backgroundImage;
+          const color = getComputedStyle(card).color;
+          const svg = card.querySelector("svg"), rest = getComputedStyle(svg).transform;
+          card.setAttribute("data-test-hover", "");
+          check(gradient.includes("linear-gradient") && getComputedStyle(card).backgroundImage === gradient,
+            appearance+" "+card.dataset.page+" 悬停保留渐变");
+          check(color === "rgb(255, 255, 255)" && getComputedStyle(card).color === color &&
+            getComputedStyle(svg).color === color && getComputedStyle(svg).transform !== rest,
+            appearance+" "+card.dataset.page+" 文字和图标可见，保留悬停反馈");
+          card.removeAttribute("data-test-hover");
+        }
+        const idle = getComputedStyle(plain).backgroundColor;
+        plain.setAttribute("data-test-hover", "");
+        check(getComputedStyle(plain).backgroundColor !== idle, appearance+" 普通按钮仍有悬停底色");
+        plain.removeAttribute("data-test-hover");
+      }
+      plain.remove(); probe.remove(); result.textContent="PASS"; return;
+    }
+    if (apple) {
+      check($(".am") && !$(".app") && $("aside input") && $(".hero h1").textContent===album.name, "独立专辑页");
+      check(getComputedStyle($("aside .active")).backgroundColor !== "rgba(0, 0, 0, 0)", "侧栏选中背景");
+      check($("footer").scrollWidth <= $("footer").clientWidth+1 && $("main").scrollWidth <= $("main").clientWidth+1, "无横向溢出");
+      check(root.querySelectorAll(".row").length===3 && $(".current .song").textContent.includes(tracks[0].name), "专辑曲目");
+      const art=$(".hero .cover").getBoundingClientRect();
+      check(Math.abs(art.width-art.height)<1,"多段长介绍下封面保持正方形");
+      check(!$(".description") && !$(".hero").textContent.includes("专辑曲目"),"长简介默认收起");
+      check($(".row").getBoundingClientRect().bottom<innerHeight,"曲目在首屏");
+      await click("[data-album-menu]");
+      await click("[data-expand]");
+      check($("dialog.article p").textContent===album.description.trim() && $("dialog.article p").scrollHeight>$("dialog.article p").clientHeight,"完整介绍独立滚动");
+      await click("dialog [data-action=cancel]");
+      check(!$("dialog").open,"关闭后回到专辑");
+      if(location.hash==="#apple-preview"){result.textContent="PASS";return;}
+      check($("#min").getBoundingClientRect().left>$("#plugin-entry").getBoundingClientRect().right && innerWidth-$("#quit").getBoundingClientRect().right<15,"窗口按钮右对齐");
+      check($("footer").getBoundingClientRect().bottom>=innerHeight-1 && $(".halo"),"底部播放栏及封面光晕");
+      await click('[data-select="1"]');
+      check($(".row.selected").dataset.index==="1" && !plays.length,"单击选中");
+      $('[data-select="1"]').dispatchEvent(new MouseEvent("dblclick",{bubbles:true}));
+      await settle();
+      check(plays.pop().song.id===tracks[1].id,"双击播放");
+      await click("[data-album-menu]");
+      await click("[data-save]");
+      await click("[data-album-menu]");
+      check($("[data-save]").textContent.includes("移除"),"添加本地专辑");
+      await click("[data-save]");
+      await click("[data-album-menu]");
+      check($("[data-save]").textContent.includes("添加"),"移除本地专辑");
+      check($("dialog.popup").open,"专辑菜单");
+      $("dialog").close();await settle();
+      await click("[data-shuffle]");
+      check(plays[0].shuffle && plays[0].queue.length===3, "随机播放专辑");
+      await click(".by");
+      check($(".hero h1").textContent===artist.name, "艺人详情");
+      await click("#back");
+      await click("#lyrics");
+      const lines=Array.from({length:25},(_,i)=>({time:i*4,text:"歌词 "+i,translation:"译文"}));
+      lines[10].words=[{time:40,endTime:41,text:"第一词 "},{time:41,endTime:42,text:"第二词"}];
+      onLyrics({synced:true,lines});
+      const snapshot={...current,playback:{...current.playback,current:40.5,duration:150}};
+      onPlayer(snapshot);
+      check($(".stage .singing").dataset.line==="10" && $(".singing .syllable").style.getPropertyValue("--sung")==="50.0%","逐词播放时钟");
+      check($(".singing small").textContent==="译文" && $(".verses").scrollTop>0,"翻译与跟随");
+      const shell=$(".am");
+      check(!$("section").inert && $(".stage").offsetWidth<innerWidth,"右侧歌词面板");
+      let screen=null;
+      Object.defineProperty(root,"fullscreenElement",{get:()=>screen});
+      shell.requestFullscreen=async()=>{screen=shell;document.dispatchEvent(new Event("fullscreenchange"));};
+      document.exitFullscreen=async()=>{screen=null;document.dispatchEvent(new Event("fullscreenchange"));};
+      await click("#full");
+      check(shell.classList.contains("immersive") && $("section").inert,"全屏歌词");
+      if(innerWidth>=1000)check($("#now").getBoundingClientRect().top>$(".sleeve").getBoundingClientRect().bottom,"封面下方曲目信息");
+      onPlayer({...snapshot,playback:{...snapshot.playback,current:259,duration:258}});
+      check($("#elapsed").textContent==="4:18" && $("#remaining").textContent==="−0:00","时间不超过总时长");
+      onPlayer(snapshot);
+      if(location.hash==="#apple-full"){shell.classList.add("quiet");result.textContent="PASS";return;}
+      const intro=[{time:0,text:"作词: 甲"},{time:2,text:"Nylon guitar：乙"},{time:12,text:"第一句"},{time:17,text:"鼓：歌词正文"}];
+      onLyrics({synced:true,lines:intro});
+      onPlayer({...snapshot,playback:{...snapshot.playback,current:4}});
+      check($(".intro.singing") && $(".verses").children.length===3,"前奏署名收起且保留正文");
+      onPlayer({...snapshot,playback:{...snapshot.playback,current:13}});
+      check($(".singing").textContent==="第一句","前奏过渡到第一句");
+      await click("#full");
+      check($(".verses").children.length===4 && !$(".intro"),"侧栏保留完整署名");
+      onLyrics({synced:true,lines});
+      check(!$("section").inert && !$(".stage").hidden,"退出全屏保留侧栏");
+      let seek;
+      player.seek=async value=>{seek=value};
+      await click('[data-line="11"]');
+      check(seek===44,"点击歌词定位");
+      onPlayer({...snapshot,playback:{...snapshot.playback,current:5}});
+      check($(".singing").dataset.line==="1","回退进度");
+      await click("#queue");
+      check(root.querySelectorAll("[data-queue]").length===2 && !$(".stage").hidden,"队列保留歌词");
+      check(getComputedStyle($(".stage")).visibility==="hidden" && $(".sheet").offsetWidth>0,"队列临时替代歌词面板");
+      onPlayer({...snapshot,queue:Array.from({length:5000},(_,i)=>({...tracks[0],id:i}))});
+      check(root.querySelectorAll("[data-queue]").length<100 && $(".q-list").scrollHeight>100000,"长队列虚拟滚动");
+      await click("#lyrics");
+      check($(".sheet").hidden && getComputedStyle($(".stage")).visibility==="visible","队列切回歌词");
+      await click("#lyrics");
+      check($(".stage").hidden && !$("#lyrics").classList.contains("active"),"返回专辑");
+      await click('[data-page="home"]');
+      check(!$(".listen, [data-resume]") && $(".shelves"), "首页无继续收听横幅");
+      await click('[data-page="discover"]');
+      check($(".grid [data-page=album]"),"发现专辑");
+      await click("#back");
+      await click("#back");
+      $("form input").value="合唱";
+      $("form").requestSubmit();
+      await settle();
+      check(root.querySelectorAll(".row").length===55, "搜索");
+      await click("#back");
+      let target;
+      NiceNCM.ui={mode:"apple",setMode:mode=>target=mode};
+      music.leave=action=>action();
+      await loadPanel({manifest:{version:"test"},ui:NiceNCM.ui});
+      await click("#plugin-entry");
+      const panel=document.getElementById("nicencm-panel").shadowRoot;
+      panel.getElementById("center-open").click();
+      check(panel.querySelector('[data-theme-mode="apple"][aria-pressed=true]'),"当前主题");
+      panel.querySelector('[data-theme-mode="spotify"]').click();
+      await settle();
+      check(target==="spotify","切换到 Spotify");
+      result.textContent="PASS";return;
+    }
     if (location.hash === "#track-shortcuts") {
       const calls = [];
       player.previous = async options => calls.push(options?.restartCurrent === false ? "previous" : "restart");
@@ -733,7 +883,7 @@
     NiceNCM.ui = {
       mode: "spotify",
       openSettings() { settingsOpened++; },
-      setMode(mode) { check(mode === "original", "切换目标"); returned++; }
+      setMode(mode) { check(mode === (returned ? "original" : "apple"), "切换目标"); returned++; }
     };
     check(!$("#settings"), "Spotify 顶栏不再保留独立设置按钮");
     music.leave = (action, options) => {
@@ -749,28 +899,28 @@
     check(!attempts && !panel.getElementById("spotify") && !panel.getElementById("center-open").hidden, "声波入口保留控制中心且不重复提供切换按钮");
     check(!panel.querySelector("#open, #settings"), "声波菜单不再提供独立插件设置");
     panel.getElementById("center-open").click();
-    check(panel.getElementById("control-center").open && panel.querySelector('[data-theme-mode="spotify"]').getAttribute('aria-pressed') === 'true',
-      "Spotify 卡片显示正在使用");
+    check(panel.getElementById("control-center").open && panel.querySelector('[data-theme-mode][aria-pressed=true]').getAttribute('aria-pressed') === 'true',
+      "当前主题卡片显示正在使用");
     const themeSettingsButton = panel.getElementById("cc-theme-settings");
     check(themeSettingsButton && themeSettingsButton.textContent === "主题设置" &&
       themeSettingsButton.nextElementSibling?.classList.contains("status"),
-      "Spotify 卡片在使用中左侧显示主题设置");
-    panel.querySelector('[data-theme-mode="spotify"]').click();
+      "当前主题卡片在使用中左侧显示主题设置");
+    panel.querySelector('[data-theme-mode][aria-pressed=true]').click();
     check(attempts === 0, "点击当前卡片不触发返回");
     themeSettingsButton.click();
     check(settingsOpened === 1 && attempts === 0 && !document.getElementById("nicencm-panel"), "点击主题设置打开界面设置并关闭控制中心");
     await click("#plugin-entry");
     document.getElementById("nicencm-panel").shadowRoot.getElementById("center-open").click();
-    document.getElementById("nicencm-panel").shadowRoot.querySelector('[data-theme-mode="original"]').click();
+    document.getElementById("nicencm-panel").shadowRoot.querySelector('[data-theme-mode="apple"]').click();
     check(!document.getElementById("nicencm-panel"), "切换时关闭面板");
-    check($("#plugin-entry").disabled && $("#shell-status").textContent.includes("正在返回"), "切换中反馈");
+    check($("#plugin-entry").disabled && $("#shell-status").textContent.includes("正在保存"), "切换中反馈");
     shortcut();
     check(attempts === 1, "防止重复切换");
     rejectStop({ code: "TIMEOUT" });
     await settle();
     check(!$("#plugin-entry").disabled && !$("#retry").hidden && !returned, "失败后恢复按钮");
     await click("#retry");
-    check(returned === 1 && $("#notice").hidden, "重试返回原版");
+    check(returned === 1 && $("#notice").hidden, "重试切换主题");
     shortcut();
     await settle();
     check(returned === 2 && !$("#plugin-entry").disabled, "快捷键返回原版");

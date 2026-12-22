@@ -3,9 +3,9 @@
   const key = 'NiceNCM.frontend';
   const pending = 'NiceNCM.mountPending';
   const errorKey = 'NiceNCM.startError';
-  const settings = app.sdk.themeSettings.create('spotify', spotifySettings);
+  let settings = app.sdk.themeSettings.create('spotify', spotifySettings);
   let renderer, lastError, dialog, session, cleanup, starting, failed = false;
-  const mode = () => app._entry?.active ? 'spotify' : 'original';
+  const mode = () => app._entry?.active ? (app._entry.mode || 'spotify') : 'original';
 
   app.themes = Object.freeze({
     register(theme) {
@@ -17,12 +17,12 @@
 
   let returning, entering, stopOriginal;
   function setMode(next) {
-    if (next === 'original' && returning) return returning;
-    if (!['original', 'spotify'].includes(next)) throw new RangeError('未知的界面模式');
-    if (next === 'spotify' && !app._native.ready()) throw new Error('网易云接口尚未就绪，请稍后再试');
-    if (next === 'spotify' && !app._startup.read())
+    if (returning) return returning;
+    if (!['original', 'spotify', 'apple'].includes(next)) throw new RangeError('未知的界面模式');
+    if (next !== 'original' && !app._native.ready()) throw new Error('网易云接口尚未就绪，请稍后再试');
+    if (next !== 'original' && !app._startup.read())
       throw new Error('尚未取得客户端启动配置，请稍等片刻再试');
-    if (next === 'spotify' && mode() === 'original') {
+    if (next !== 'original' && mode() === 'original') {
       if (entering) return entering;
       const stopping = stopOriginal?.();
       if (stopping) {
@@ -38,8 +38,8 @@
     store.removeItem(pending);
     store.removeItem(errorKey);
     store.setItem(key, next);
-    if (next === 'original' && mode() === 'spotify') {
-      returning = reloadOriginal().finally(() => { returning = null; });
+    if (mode() !== 'original') {
+      returning = reloadTheme().finally(() => { returning = null; });
       return returning;
     }
     root.location.reload();
@@ -47,7 +47,7 @@
 
   // CEF may ignore a reload of the document we replaced. Wait for actual navigation,
   // then try a distinct URL once, without leaving a timer running in the next page.
-  function reloadOriginal() {
+  function reloadTheme() {
     return new Promise((resolve, reject) => {
       let timer, settled = false, attempted = false;
       function finish(error) {
@@ -88,7 +88,7 @@
       ['lyrics','播放页与歌词','M3 12v1m4-6v10m5-14v18m5-14v10m4-6v2'],
       ['service','NowPlaying','M3 16V5h18v11H3Zm5 4h8m-4-4v4']
     ];
-    const colors = { green:'#1ed760', blue:'#74caff', violet:'#c5a6ff', peach:'#ffa487' };
+    const colors = { rose:'#ff526a', green:'#1ed760', blue:'#74caff', violet:'#c5a6ff', peach:'#ffa487' };
     shadow.innerHTML = `<style>
       * { box-sizing:border-box }
       [hidden] { display:none!important }
@@ -405,7 +405,7 @@
     try {
       root.localStorage.setItem(key, 'original');
       root.localStorage.removeItem(pending);
-      root.localStorage.setItem(errorKey, 'Spotify 启动失败，已恢复原版。' + error.message);
+      root.localStorage.setItem(errorKey, '主题启动失败，已恢复原版。' + error.message);
       root.location.reload();
     } catch (_) {
       const back = document.createElement('button');
@@ -415,8 +415,10 @@
     }
   }
 
-  async function mount(storage) {
-    app._entry = Object.freeze({ active: true, storage });
+  async function mount(storage, mode) {
+    app._entry = Object.freeze({ active: true, storage, mode });
+    const skin = mode === 'apple' ? appleMusicTheme : renderer;
+    if (mode === 'apple') settings = app.sdk.themeSettings.create(mode, skin.fields);
     const routeTray = app._native.routeSpotifyTray;
     let retry;
     if (!routeTray()) {
@@ -446,7 +448,7 @@
     await app.sdk.window.initialize();
     if (failed) return;
     const host = document.createElement('div');
-    host.id = 'nicencm-spotify';
+    host.id = 'nicencm-' + mode;
     document.body.appendChild(host);
     session = app.sdk.music.createSession({
       whenReady: app.whenReady, persist: true, getCloseBehavior: () => settings.get().closeBehavior
@@ -455,12 +457,12 @@
       clearTimeout(starting);
       try { cleanup?.(); } finally { session.dispose({ unloading: true }).catch(console.error); }
     }, { once: true });
-    cleanup = await renderer.mount({
+    cleanup = await skin.mount({
       root: host.attachShadow({ mode: 'open' }), sdk: app.sdk, music: session.view,
-      theme: { id: 'spotify', name: renderer.name, settings }
+      theme: { id: mode, name: skin.name, settings }
     });
     if (failed) return;
-    try { root.document.title = renderer.name + ' · NiceNCM'; } catch (_) {}
+    try { root.document.title = skin.name + ' · NiceNCM'; } catch (_) {}
     app._mini.spotify(session.view.player, session.view);
     app._globalHotkeys.start(app.sdk.player.getActiveSession());
     files.activate().catch(console.error);
@@ -494,17 +496,18 @@
         store.removeItem(pending);
         lastError = '上次启动中断，已恢复原版';
       }
-      enabled = store.getItem(key) === 'spotify';
+      const selected = store.getItem(key);
+      enabled = ['spotify', 'apple'].includes(selected);
       if (enabled) {
         const storage = app._startup.read();
         if (!storage) {
           enabled = false;
           store.setItem(key, 'original');
           store.removeItem(pending);
-          lastError = '尚未取得客户端启动配置，已恢复原版；请稍后再次切换到 Spotify 界面。';
+          lastError = '尚未取得客户端启动配置，已恢复原版；请稍后再次切换主题。';
         } else {
           store.setItem(pending, '1');
-          return mount(storage).catch(recover);
+          return mount(storage, selected).catch(recover);
         }
       }
     } catch (_) { enabled = false; }

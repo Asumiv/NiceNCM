@@ -6,7 +6,7 @@
     const dialog = document.createElement('dialog');
     dialog.id = 'control-center';
     dialog.setAttribute('aria-label','NiceNCM 控制中心');
-    const spotify = ui?.mode === 'spotify';
+    const activeMode = ui?.mode || 'original';
     const pages = [
       ['themes','主题界面','M3 4h18v14H3zM3 9h18M9 9v9M9 21h6'],
       ['plugins','插件管理','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7'],
@@ -14,11 +14,9 @@
       ['updates','版本更新','M20 10a8 8 0 1 0-1 6M20 4v6h-6M12 16V8m-3 3 3-3 3 3']
     ];
     const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
-    function preview(isSpotify) {
-      const title = isSpotify ? 'Spotify' : '网易云原版';
-      const mode = isSpotify ? 'spotify' : 'original';
-      const current = isSpotify === spotify;
-      const canConfigure = isSpotify && current && typeof ui?.openSettings === 'function';
+    function preview(mode, title) {
+      const current = mode === activeMode;
+      const canConfigure = mode !== 'original' && current && typeof ui?.openSettings === 'function';
       return '<div class="cc-card cc-'+mode+'"'+(current?' data-active="true"':'')+'>'+
         '<span class="cc-art" aria-hidden="true"><span class="cc-mock"><i></i><span class="cc-mock-content"><b></b><em></em><em></em><em></em></span></span></span>'+
         '<div class="cc-name"><button type="button" class="cc-theme" data-theme-mode="'+mode+
@@ -50,7 +48,7 @@
       #cc-close { margin-left:auto; background:var(--track); width:30px; height:30px }
       .cc-body { overflow:auto; padding:0 2px 22px; scrollbar-width:thin; flex:1; min-height:0 }
       .cc-body p { color:var(--dim); font-size:13px; margin:0 0 15px }
-      .cc-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-bottom:18px }
+      .cc-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-bottom:12px }
       .cc-card { position:relative; display:flex; flex-direction:column; min-width:0; border-radius:12px; border:1px solid var(--line); overflow:hidden }
       .cc-card[data-active=true] { border-color:var(--accent) }
       .cc-card:has(.cc-theme:not([aria-disabled=true]):hover) { background:var(--tint); border-color:var(--accent) }
@@ -60,7 +58,14 @@
       #control-center .cc-theme[aria-disabled=true] { cursor:default }
       #control-center .cc-theme[aria-busy=true] { cursor:wait }
       #control-center .cc-theme:focus-visible { background:none }
-      .cc-art { display:grid; place-items:end center; height:118px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
+      .cc-art { display:grid; place-items:end center; height:110px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
+      #cc-page-themes:not([hidden]) { min-height:100%; display:flex; flex-direction:column }
+      #cc-page-themes .cc-line { margin:auto 0 0 }
+      .cc-apple .cc-art { background:linear-gradient(135deg,#ffd9df,#fa3657) }
+      .cc-apple .cc-mock-content { display:block; background:repeating-linear-gradient(#eee 0 2px,transparent 2px 10px) 0 100%/100% 32% no-repeat }
+      .cc-apple .cc-mock b { width:36%; height:auto; aspect-ratio:1; background:radial-gradient(circle at 50% 44%,#ffb581 0 16%,transparent 17%),linear-gradient(#dda4b0,#ff8d80 55%,#627394 55%,#27334c); box-shadow:0 3px 9px #dc37532e }
+      .cc-apple .cc-mock b::after { content:""; display:block; position:relative; left:118%; top:22%; height:12%; background:#333; box-shadow:0 13px #fa3657; border-radius:2px }
+      .cc-apple .cc-mock em { display:none }
       .cc-spotify .cc-art { background:linear-gradient(130deg,#77e4ae,#127a67) }
       .cc-mock { width:82%; height:84%; display:flex; overflow:hidden; background:#fff; border-radius:8px 8px 0 0; box-shadow:0 4px 18px #0003; gap:6%; padding:10px 8px 0 }
       .cc-spotify .cc-mock { background:#121415 }
@@ -116,7 +121,7 @@
       <header><h2></h2><button id="cc-close" class="icon" aria-label="关闭控制中心">${icon('M6 6l12 12M6 18 18 6')}</button></header>
       <div class="cc-body">
         <div id="cc-page-themes" data-screen="themes">
-          <div class="cc-pair">${preview(false)}${preview(true)}</div>
+          <div class="cc-pair">${preview('original','网易云原版')}${preview('spotify','Spotify')}${preview('apple','Apple Music')}</div>
           <div class="cc-line"><small id="cc-client"></small></div>
           <small id="cc-message" role="alert" hidden></small>
         </div>
