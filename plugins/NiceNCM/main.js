@@ -119,7 +119,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       <button type="button" id="update-available" hidden></button>
       <small id="music-error" role="alert" hidden></small>
       <footer>
-        ${inTheme ? '' : `<button id="mini-open" type="button" title="迷你播放器 (Ctrl+Shift+M)">
+        ${ui?.mode === 'spotify' ? '' : `<button id="mini-open" type="button" title="迷你播放器 (Ctrl+Shift+M)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/></svg>迷你播放器
         </button>`}
         <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)">

@@ -76,6 +76,17 @@ int main() {
     require(child != nullptr, "create CEF child fixture");
     const auto page = bind(child);
     require(page != 0 && !bind(nullptr), "bind CEF child to its top-level parent only");
+    const HWND mini = CreateWindowExW(WS_EX_APPWINDOW, L"STATIC", L"Mini", WS_POPUP,
+        0, 0, 100, 80, window, nullptr, GetModuleHandleW(nullptr), nullptr);
+    require(mini && GetWindow(mini, GW_OWNER) == window, "create owned mini fixture");
+    nicencm::window_frame::detachMini(mini);
+    require(!GetWindow(mini, GW_OWNER), "mini has independent visibility");
+    ShowWindow(mini, SW_SHOWNOACTIVATE);
+    ShowWindow(window, SW_MINIMIZE);
+    require(IsIconic(window) && IsWindowVisible(mini), "minimizing main keeps mini visible");
+    ShowWindow(window, SW_RESTORE);
+    ShowWindow(window, SW_HIDE);
+    DestroyWindow(mini);
     nicencm::window_frame::watchTray(child);
     require(!GetPropW(window, L"NiceNCM.Tray.Popup"), "main window cannot be promoted as a tray popup");
     const HWND menu = createWindow(168, 236, L"BUTTON");

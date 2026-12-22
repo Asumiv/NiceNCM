@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <title>迷你播放器测试</title>
 <style>body{margin:0;background:#bac2cc}iframe{border:0;display:block;margin:16px;border-radius:16px}</style>
-<body><output></output>
+<body style="background:#121212;color:white"><output></output>
 <script>
 const child = location.search;
 const logs = window.messages = [];
@@ -22,9 +22,10 @@ window.NiceNCM = {
   }}
 };
 window.BroadcastChannel = class {
+  constructor() { window.bus = this; }
   postMessage(data) {
     logs.push(data);
-    if(data.action === 'hello') this.onmessage({data:{action:'show'}});
+    if(data.action === 'hello') this.onmessage({data:{action:'show',appearance:{scheme:'light',accent:'#fa123e'}}});
     if(data.action === 'ready') this.onmessage({data:{action:'state', state:{
       id: 42, title:'夜曲', artist:'周杰伦', current:83, duration:226, status:'playing'
     }}});
@@ -53,6 +54,17 @@ async function run() {
       if (rect.right > win.innerWidth || rect.bottom > win.innerHeight) throw Error('overflow ' + el.id);
     }
     if(location.hash === '#preview') continue;
+    const color = (selector, prop='color') => win.getComputedStyle(get(selector))[prop];
+    function checkPalette(surface, ink, accent) {
+      if (color('#card','boxShadow') !== 'none' || color('#card','borderRadius') !== '0px')
+        throw Error('duplicate window outline');
+      if (color('#title') !== ink || color('#prev') !== ink || color('#pin') !== accent ||
+          color('body','backgroundColor') !== surface || color('#card','backgroundColor') !== surface ||
+          !color('input','backgroundImage').includes(accent)) throw Error(mode+' palette '+surface);
+    }
+    checkPalette('rgb(250, 249, 251)', 'rgb(16, 16, 20)', 'rgb(250, 18, 62)');
+    win.bus.onmessage({data:{action:'appearance',appearance:{scheme:'dark',accent:'#ff5069'}}});
+    checkPalette('rgb(40, 39, 42)', 'rgb(250, 250, 250)', 'rgb(255, 80, 105)');
     get('#toggle').click();
     get('input').value = 45;
     get('input').dispatchEvent(new Event('change'));

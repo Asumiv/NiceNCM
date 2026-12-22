@@ -52,6 +52,19 @@
         background:linear-gradient(to right,var(--accent) var(--fill,0%),#ffffff30 0) center/100% 3px no-repeat}
       input::-webkit-slider-thumb{appearance:none;border-radius:50%;width:9px;height:9px;background:transparent}
       input:hover::-webkit-slider-thumb,input:focus-visible::-webkit-slider-thumb{background:white}
+      body[data-apple]{color-scheme:light;--surface:#faf9fb;--ink:#101014;--sub:#707077;--line:#dedee3;--hover:#7676801e;color:var(--ink);background:var(--surface)}
+      body[data-apple=dark]{color-scheme:dark;--surface:#28272a;--ink:#fafafa;--sub:#b6b5bb;--line:#ffffff30;--hover:#ffffff18}
+      [data-apple] #card{background:var(--surface);box-shadow:none;border-radius:0}
+      [data-apple] #art{background:var(--hover);color:var(--accent)}
+      [data-apple] :is(#artist,time,#tools button){color:var(--sub)}
+      [data-apple] button{color:inherit}
+      [data-apple] button:hover,[data-apple] #tools button:hover{background:var(--hover);color:var(--ink)}
+      [data-apple] #tools button[aria-pressed=true]{color:var(--accent)}
+      [data-apple] #tools #close:hover{background:#d34054;color:white}
+      [data-apple] #toggle{background:var(--ink);color:var(--surface)}
+      [data-apple] #toggle:hover{background:var(--accent);color:white}
+      [data-apple] input{background-image:linear-gradient(to right,var(--accent) var(--fill,0%),var(--line) 0)}
+      [data-apple] input:hover::-webkit-slider-thumb,[data-apple] input:focus-visible::-webkit-slider-thumb{background:var(--accent)}
       .compact #card{grid-template-columns:42px minmax(0,1fr) auto;gap:9px;padding:7px 10px 9px}
       .compact #info{display:contents}
       .compact #title{margin:0;font-size:13px}
@@ -145,6 +158,14 @@
     let confirm;
     const confirmed = new Promise(resolve => { confirm = resolve; });
     bus.onmessage = ({ data }) => {
+      // Apply the parent's resolved colors before making the window visible.
+      if ((data.action === 'show' || data.action === 'appearance') && data.appearance) {
+        // replaceDocument supplies inline startup colors for the main window.
+        body.style.removeProperty('color');
+        body.style.removeProperty('background');
+        body.dataset.apple = data.appearance.scheme;
+        body.style.setProperty('--accent', data.appearance.accent);
+      }
       if (data.action === 'show') confirm(true);
       seen = Date.now();
       if (data.action === 'close') close();

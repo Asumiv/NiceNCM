@@ -192,7 +192,8 @@
     root.host.id = "nicencm-apple";
     for (const [key, field] of Object.entries(appleMusicTheme.fields)) preferences[key] = field.default;
   }
-  const dispose = (apple ? appleMusicTheme : theme).mount({ root, sdk, music, theme: { settings } });
+  let miniScheme;
+  const dispose = (apple ? appleMusicTheme : theme).mount({ root, sdk, music, theme: { settings, setMiniAppearance: scheme=>miniScheme=scheme } });
   const settle = () => new Promise(resolve => setTimeout(resolve, 10));
   function check(value, message) { if (!value) throw new Error(message); }
   async function click(selector) {
@@ -217,6 +218,7 @@
       $(".am").append(plain);
       for (const appearance of ["light","dark"]) {
         settings.set("appearance", appearance);
+        check(miniScheme===appearance,"迷你播放器同步外观");
         for (const card of cards) {
           const gradient = getComputedStyle(card).backgroundImage;
           const color = getComputedStyle(card).color;

@@ -3,7 +3,12 @@
   const app = root.NiceNCM;
   const key = 'NiceNCM.mini.v1';
   const listeners = new Set();
-  let session, read, control, last;
+  let session, read, control, last, appearance;
+  function setAppearance(scheme, accent) {
+    if (appearance?.scheme === scheme && appearance?.accent === accent) return;
+    appearance = { scheme, accent };
+    session?.bus.postMessage({ action: 'appearance', appearance });
+  }
   const call = (name, ...args) => app._native.callArgs('winhelper.' + name, args);
   function settings() {
     let data;
@@ -71,7 +76,7 @@
       try {
         if (action === 'closed') return stop();
         if (action === 'failed') return stop(new Error('Mini player initialization failed'));
-        if (action === 'hello') return bus.postMessage({ action: 'show' });
+        if (action === 'hello') return bus.postMessage({ action: 'show', appearance });
         if (action === 'ready') { own.ready = true; return publish(true); }
         if (action === 'ping') return bus.postMessage({ action: 'pong' });
         if (action === 'main') return await app.sdk.window.activate();
@@ -89,7 +94,7 @@
       const rect = await placement(settings());
       if (session !== own) return;
       await call('launchWindow', 'orpheus://orpheus/pub/app.html?nicencm-mini=' + token, rect,
-        { visible: false, resizable: false, taskbarButton: false, spec_window: true,
+        { visible: false, resizable: false, taskbarButton: true, spec_window: true,
           bk_color: '#191a1d', corner_size: 16 });
     } catch (error) { if (session === own) stop(error); }
   }
@@ -123,7 +128,7 @@
     const release = player.subscribe(() => publish());
     root.addEventListener('pagehide', release, { once: true });
   }
-  app._mini = { attach, spotify, publish, toggle, close: () => stop(), settings, save, placement, call,
+  app._mini = { setAppearance, attach, spotify, publish, toggle, close: () => stop(), settings, save, placement, call,
     get active() { return !!session; },
     subscribe(fn) { listeners.add(fn); fn(!!session); return () => listeners.delete(fn); },
     configure(change) {

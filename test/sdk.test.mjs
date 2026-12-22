@@ -1252,9 +1252,9 @@ async function openMini(env) {
   window.screen = { availWidth: 1280, availHeight: 760 };
   const mini = window.NiceNCM._mini;
   await mini.toggle();
-  const [url, rect] = calls.find(c => c.name === 'winhelper.launchWindow').args;
+  const [url, rect, flags] = calls.find(c => c.name === 'winhelper.launchWindow').args;
   const token = new URL(url).searchParams.get('nicencm-mini');
-  assert.ok(token);
+  assert.ok(token && flags.taskbarButton && !flags.visible, 'launch mini as a separate window before showing it');
   const bus = new BroadcastChannel('NiceNCM.mini.' + token);
   bus.unref();
   const messages = [];

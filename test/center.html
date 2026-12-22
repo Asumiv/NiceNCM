@@ -24,9 +24,11 @@ button { background:none; color:inherit; border:0 }
   const framework=app;
   const spotifySettings={appearance:{label:"主题",type:"select",default:"dark",options:{dark:"深色",light:"浅色"}}};
   window.APP_CONF={appver:'3.1.44.205670'};
-  app._entry={active:!original};
+  const appleMode=location.hash==='#apple';
+  app._entry={active:!original,mode:appleMode?'apple':'spotify'};
   app._native={ready:()=>false};
   const toolbar=document.getElementById('nicencm-spotify').attachShadow({mode:'open'});
+  if(appleMode) toolbar.host.id='nicencm-apple';
   toolbar.innerHTML='<button style="color:white" id="plugin-entry"></button>';
   if(original) document.getElementById('nicencm-spotify').hidden=true;
   let back=0,checks=0,opened=false,attempts=0,notifyUpdate;
@@ -84,8 +86,17 @@ button { background:none; color:inherit; border:0 }
     const click=s=>{ const b=$(s);check(b?.getClientRects().length && !b.disabled,s);b.click(); };
     check(!$('#overview #spotify') && !$('section [data-theme-mode], #open, #settings') &&
       $('#overview .status').textContent==='已加载' && $('#overview #version').textContent.includes('3.1') &&
-      (original ? $('#mini-open') && !$('#mini-open').hidden : !$('#mini-open')) && !$('#center-open').hidden,
-      '快捷面板保留插件状态、版本与控制中心入口，仅在原版界面显示迷你播放器，没有重复切换按钮');
+      (original || appleMode ? $('#mini-open') && !$('#mini-open').hidden : !$('#mini-open')) && !$('#center-open').hidden,
+      '快捷面板保留插件状态、版本与控制中心入口，在原版和 Apple Music 界面显示迷你播放器，没有重复切换按钮');
+    if(appleMode){
+      let toggles=0;
+      app._mini.toggle=()=>toggles++;
+      check($('#mini-open').nextElementSibling===$('#center-open'),'迷你播放器位于控制中心左侧');
+      click('#mini-open');
+      check(toggles===1,'调用共用的迷你播放器');
+      result.textContent='PASS';
+      return;
+    }
     click('#center-open');
     check($('#control-center').open && !$('[data-screen=themes]').hidden,'打开主题页');
     const apple = $('[data-theme-mode=apple]');

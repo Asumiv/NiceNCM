@@ -272,6 +272,17 @@ void refreshFullscreen(HWND window) {
         unclipFullscreen(window, bounds);
 }
 
+void detachMini(HWND browserWindow) {
+    // Windows hides owned popups on minimize, even with a separate taskbar button.
+    const HWND mini = browserWindow ? GetAncestor(browserWindow, GA_ROOT) : nullptr;
+    DWORD pid{};
+    if (!mini || !GetWindowThreadProcessId(mini, &pid) || pid != GetCurrentProcessId() ||
+        GetPropW(mini, kWindowIdentity) || (GetWindowLongPtrW(mini, GWL_STYLE) & WS_CHILD)) return;
+    const HWND owner = GetWindow(mini, GW_OWNER);
+    if (!owner || !GetWindowThreadProcessId(owner, &pid) || pid != GetCurrentProcessId()) return;
+    SetWindowLongPtrW(mini, GWLP_HWNDPARENT, 0);
+}
+
 void watchTray(HWND browserWindow) {
     // CEF's UI thread pumps the timer. Never promote the main music window.
     endWatch();

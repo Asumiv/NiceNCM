@@ -109,7 +109,9 @@ const appleMusicTheme = (() => {
       prefs=theme.settings.get();
       const dark=prefs.appearance==='dark'||(prefs.appearance==='system'&&scheme.matches);
       app.classList.toggle('dark',dark);
-      app.style.setProperty('--accent',({blue:'#087df2',violet:'#9960ec',peach:'#f06736',green:'#199e69'})[prefs.accent]||(dark?'#ff5069':'#fa123e'));
+      const accent=({blue:'#087df2',violet:'#9960ec',peach:'#f06736',green:'#199e69'})[prefs.accent]||(dark?'#ff5069':'#fa123e');
+      app.style.setProperty('--accent',accent);
+      theme.setMiniAppearance?.(dark?'dark':'light',accent);
       sidebar();
     }
     function notice(error){

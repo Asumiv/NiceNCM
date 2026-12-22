@@ -15,6 +15,7 @@ namespace nicencm::window_frame {
 std::uint64_t bind(HWND browserWindow);
 void refreshFullscreen(HWND window);
 void watchTray(HWND browserWindow);
+void detachMini(HWND browserWindow);
 bool setCorners(std::string_view request);
 
 }  // namespace nicencm::window_frame

@@ -1,5 +1,17 @@
 # 更新日志
 
+## [v0.10.1](https://github.com/Asumiv/NiceNCM/releases/tag/v0.10.1)
+
+### 迷你播放器
+- 解决主窗口最小化时迷你播放器也被隐藏的问题。小窗现在有独立的任务栏入口，可继续控制播放。
+- Apple Music 主题可从顶栏声波菜单打开迷你播放器，入口与网易云原版一致。快捷键为 `Ctrl + Shift + M`。
+- 标准和极简模式均可同步 Apple Music 主题的浅色、深色、跟随系统设置及强调色。修复浅色模式下歌名和切歌按钮不清晰、窗口四角重复描边的问题。
+
+### 安装与更新
+保存当前播放进度并退出网易云音乐，运行 [NiceNCM-v0.10.1-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v0.10.1/NiceNCM-v0.10.1-Installer.exe)（Windows x64）。如已有其他插件使用安装目录中的同名 DLL，请先自行备份。
+
+[查看自 v0.10.0 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v0.10.0...v0.10.1)
+
 ## [v0.10.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.10.0)
 
 ### Apple Music 风格主题（初版）

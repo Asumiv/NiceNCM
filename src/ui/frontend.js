@@ -459,7 +459,8 @@
     }, { once: true });
     cleanup = await skin.mount({
       root: host.attachShadow({ mode: 'open' }), sdk: app.sdk, music: session.view,
-      theme: { id: mode, name: skin.name, settings }
+      theme: { id: mode, name: skin.name, settings,
+        setMiniAppearance: mode === 'apple' ? app._mini.setAppearance : undefined }
     });
     if (failed) return;
     try { root.document.title = skin.name + ' · NiceNCM'; } catch (_) {}
