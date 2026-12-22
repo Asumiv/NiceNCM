@@ -1,5 +1,17 @@
 # 更新日志
 
+## [v0.10.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.10.0)
+
+### Apple Music 风格主题（初版）
+- 从「控制中心 → 主题界面」点击「Apple Music」即可体验；如需返回，点击「网易云原版」或「Spotify」。这是界面主题，沿用网易云账号、音乐库和播放服务，不连接 Apple Music 订阅。
+- 新增专辑与艺人详情、曲目选择和随机播放。打开播放页可查看沉浸歌词，并在「主题设置」调整外观、歌词字号、翻译和音译。
+- 切换到 Apple Music 后，点击使用中卡片上的「主题设置」按钮可调整外观与歌词。修复首页「每日推荐」卡片悬停时渐变背景消失的问题。
+
+### 安装与更新
+保存当前播放进度并退出网易云音乐，运行 [NiceNCM-v0.10.0-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v0.10.0/NiceNCM-v0.10.0-Installer.exe)（Windows x64）。如已有其他插件使用安装目录中的同名 DLL，请先自行备份。
+
+[查看自 v0.9.0 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v0.9.0...v0.10.0)
+
 ## [v0.9.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.9.0)
 
 ### 插件导入与热重载
