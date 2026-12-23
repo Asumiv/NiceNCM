@@ -1,6 +1,6 @@
 // The playback clock publishes in seconds. Interpolate between native snapshots
 // only while the current line has timed words and the stage is visible.
-function createAppleStage({app,root,controls,music,presentation,esc,icon,cover,notice,settings}) {
+function createAppleStage({app,root,controls,music,presentation,esc,cover,notice,settings}) {
   const $=selector=>root.querySelector(selector);
   const stage=$('.stage'), scroll=$('.verses'), art=$('.sleeve'), full=$('#full');
   const doc=app.ownerDocument, reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -175,10 +175,6 @@ function createAppleStage({app,root,controls,music,presentation,esc,icon,cover,n
     app.classList.toggle('immersive',active);
     $('aside').inert=$('section').inert=active;
     if(!active)app.classList.remove('quiet');
-    full.title=active?'退出全屏':'全屏歌词';
-    full.setAttribute('aria-label',full.title);
-    full.setAttribute('aria-pressed',String(active));
-    full.innerHTML=icon(active?'shrink':'full');
     if(visible)render(source);
     reveal();resized();
   }

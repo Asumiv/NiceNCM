@@ -239,7 +239,7 @@ test('主窗口允许客户端包装右键回调，迷你播放器和托盘弹�
     channel.registerCall('trayicon.onclick', () => seen.push('left'));
     if (mode === 'spotify' || mode === 'apple') {
       assert.equal(page.window.NiceNCM.ui.mode, mode);
-      assert.equal(page.window.NiceNCM.ui.colorScheme, mode === 'apple' ? 'light' : 'dark');
+      assert.equal(page.window.NiceNCM.ui.colorScheme, 'dark');
       const register = channel.registerCall;
       channel.registerCall = function (name, callback) {
         return register.call(this, name, (...args) => callback(...args));

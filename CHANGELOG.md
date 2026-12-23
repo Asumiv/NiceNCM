@@ -1,5 +1,20 @@
 # 更新日志
 
+## [v0.11.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.11.0)
+
+### 主页与新发现
+- 加宽侧栏，将音乐网盘和播放队列移到资料库。宽屏可同时浏览三张精选横幅和六列封面，窄窗口可用箭头翻看推荐。
+- Apple Music 主题默认使用深色和蓝色强调色，保留已保存的外观偏好。优先使用本机苹方，安装包不含字体文件。
+
+### 播放栏与歌词
+- 新增悬浮玻璃播放栏和随封面着色的待播清单。将鼠标移到播放栏封面上可看到展开图标，点击进入全屏歌词。点击歌名仍可打开专辑。
+- 全屏歌词页补齐喜欢、更多操作、播放进度、随机播放、单曲循环和音量控制。鼠标静止后仍可看到播放控件。
+
+### 安装与更新
+保存播放进度并退出网易云音乐，运行 [NiceNCM-v0.11.0-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v0.11.0/NiceNCM-v0.11.0-Installer.exe)（Windows x64）。如有其他插件使用安装目录中的同名 DLL，请先自行备份。
+
+[查看自 v0.10.1 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v0.10.1...v0.11.0)
+
 ## [v0.10.1](https://github.com/Asumiv/NiceNCM/releases/tag/v0.10.1)
 
 ### Apple Music 资料库

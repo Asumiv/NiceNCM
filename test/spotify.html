@@ -204,6 +204,20 @@
   }
   async function run() {
     await settle();
+    if(location.hash==="#apple-home"){
+      sdk.recommendations.getRecommendedPlaylists=async()=>Array.from({length:9},(_,i)=>({
+        id:i+901,name:["是名王菲 - EP","A-List 国语流行：2026 年度最佳","跟随 JAY-Z 的脚步，迈向第 61 届超级碗中场秀","年度最热歌曲：全球","年度最热歌曲：中国大陆","年度热歌","电台热播","年度人气歌词","年度热门歌曲"][i],
+        playCount:120000+i,creator:{nickname:i===0?"王菲":"歌单作者"}
+      }));
+      await click('aside [data-page="home"]');
+      check(root.querySelectorAll(".featured button").length===3 && root.querySelectorAll(".grid [data-page=playlist]").length===6,"横幅和网格分配歌单");
+      check($("main").scrollWidth<=$("main").clientWidth+1 && $("footer").scrollWidth<=$("footer").clientWidth+1,"主页宽度适配");
+      await click('.featured [data-id="901"]');
+      check($(".hero h1").textContent==="测试歌单","横幅进入歌单");
+      await click('aside [data-page="discover"]');
+      check($(".featured") && $(".page-title h1").textContent==="新发现","新发现横幅");
+      result.textContent="PASS";return;
+    }
     if(location.hash==="#apple-library"){
       sdk.playlists.listCreated=async()=>({items:[{id:80,specialType:5},{id:81}]});
       sdk.playlists.getLiked=async()=>({id:80});
@@ -289,7 +303,11 @@
       check(!$("dialog").open,"关闭后回到专辑");
       if(location.hash==="#apple-preview"){result.textContent="PASS";return;}
       check($("#min").getBoundingClientRect().left>$("#plugin-entry").getBoundingClientRect().right && innerWidth-$("#quit").getBoundingClientRect().right<15,"窗口按钮右对齐");
-      check($("footer").getBoundingClientRect().bottom>=innerHeight-1 && $(".halo"),"底部播放栏及封面光晕");
+      const bar=$("footer").getBoundingClientRect();
+      check(bar.bottom<innerHeight && bar.bottom>innerHeight-30 && bar.left>0 && $(".halo"),"悬浮播放栏及封面光晕");
+      check($(".transport").getBoundingClientRect().right<=$(".track").getBoundingClientRect().left &&
+        $(".track").getBoundingClientRect().right<=$(".tools").getBoundingClientRect().left,"播放栏分区不重叠");
+      check($(".transport [data-mode=shuffle]").getAttribute("aria-pressed")===$(".sheet [data-mode=shuffle]").getAttribute("aria-pressed"),"随机播放状态同步");
       await click('[data-select="1"]');
       check($(".row.selected").dataset.index==="1" && !plays.length,"单击选中");
       $('[data-select="1"]').dispatchEvent(new MouseEvent("dblclick",{bubbles:true}));
@@ -323,12 +341,26 @@
       Object.defineProperty(root,"fullscreenElement",{get:()=>screen});
       shell.requestFullscreen=async()=>{screen=shell;document.dispatchEvent(new Event("fullscreenchange"));};
       document.exitFullscreen=async()=>{screen=null;document.dispatchEvent(new Event("fullscreenchange"));};
-      await click("#full");
+      check(!$("#full").offsetWidth && $("#cover-full .cover").offsetWidth>0,"全屏入口位于播放栏封面");
+      $("#cover-full").focus();
+      check($("#cover-full .expand-art svg"),"封面展开图标");
+      await click("#cover-full");
       check(shell.classList.contains("immersive") && $("section").inert,"全屏歌词");
       if(innerWidth>=1000)check($("#now").getBoundingClientRect().top>$(".sleeve").getBoundingClientRect().bottom,"封面下方曲目信息");
+      shell.classList.add("quiet");
+      const stack=["#now","#seek",".transport","#volume"].map(selector=>$(selector).getBoundingClientRect());
+      check(stack.every((rect,i)=>rect.width>0&&rect.bottom<=innerHeight&&(!i||rect.top>=stack[i-1].bottom-1)),"歌词页曲目、进度、播放控制和音量依次排列");
+      check(root.querySelectorAll(".transport button").length===5 && $("#favorite").offsetWidth && $("#track-menu").offsetWidth && getComputedStyle($(".transport")).opacity==="1","静置保留完整播放控件");
+      shell.classList.remove("quiet");
+      await click("#track-menu");
+      check($("dialog").open && $("dialog [data-action=next]"),"当前歌曲更多操作");
+      await click("dialog [data-action=cancel]");
       onPlayer({...snapshot,playback:{...snapshot.playback,current:259,duration:258}});
       check($("#elapsed").textContent==="4:18" && $("#remaining").textContent==="−0:00","时间不超过总时长");
       onPlayer(snapshot);
+      await click("#queue");
+      check(getComputedStyle($(".sheet")).backdropFilter.includes("blur") && $(".sheet").getBoundingClientRect().bottom>=innerHeight-1,"全屏玻璃待播清单");
+      await click("[data-dismiss]");
       if(location.hash==="#apple-full"){shell.classList.add("quiet");result.textContent="PASS";return;}
       const intro=[{time:0,text:"作词: 甲"},{time:2,text:"Nylon guitar：乙"},{time:12,text:"第一句"},{time:17,text:"鼓：歌词正文"}];
       onLyrics({synced:true,lines:intro});
