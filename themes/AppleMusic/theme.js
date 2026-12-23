@@ -2,7 +2,7 @@ const appleMusicTheme = (() => {
   'use strict';
   const fields = {
     appearance: {"type": "select", "label": "外观", "default": "dark", "options": {"dark": "深色", "light": "浅色", "system": "跟随系统"}},
-    accent: {"type": "select", "label": "强调色", "default": "blue", "options": {"rose": "玫瑰红", "green": "薄荷绿", "blue": "天空蓝", "violet": "紫藤", "peach": "蜜桃"}},
+    accent: {"type": "select", "label": "强调色", "default": "blue", "options": {"blue": "天空蓝", "rose": "玫瑰红", "green": "薄荷绿", "violet": "紫藤", "peach": "蜜桃"}},
     closeBehavior: {"type": "select", "label": "点击关闭按钮时", "default": "tray", "options": {"tray": "最小化到系统托盘", "exit": "退出网易云音乐"}},
     playlistOrder: {"type": "select", "label": "侧栏歌单排序", "default": "original", "options": {"original": "默认", "name": "按名称", "count": "按歌曲数"}},
     motion: {type:'boolean',label:'流动封面背景与滚动动效',default:true},
@@ -15,30 +15,37 @@ const appleMusicTheme = (() => {
     expandArt:'M4 10V4h6M4 4l16 16m0-6v6h-6',
     shrink:'M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5',
     down:'M5 9l7 7 7-7',
-    repeat:'M3 10V8q0-3 3-3h14m-3-3 3 3-3 3M21 14v2q0 3-3 3H4m3-3-3 3 3 3M11 11l2-1v5',
-    music:'M9 17V5l12-2v12M9 9l12-2M9 17a3.5 2.7 0 1 1-7 0 3.5 2.7 0 1 1 7 0M21 15a3.5 2.7 0 1 1-7 0 3.5 2.7 0 1 1 7 0',
-    search:'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
+    repeat:'M3.5 10.5V8.5a3 3 0 0 1 3-3h13m-2.5-2.5 2.5 2.5-2.5 2.5M20.5 13.5v2a3 3 0 0 1-3 3h-13m2.5-2.5-2.5 2.5 2.5 2.5M11.2 10.7l1.6-.9v4.6',
+    music:'M9 17.5V5.4l11.5-2v12.1M9 9.5l11.5-2M9 17.5a3.2 2.5 0 1 1-6.4 0 3.2 2.5 0 1 1 6.4 0M20.5 15.5a3.2 2.5 0 1 1-6.4 0 3.2 2.5 0 1 1 6.4 0',
+    search:'M17.5 10.2a7.3 7.3 0 1 1-14.6 0 7.3 7.3 0 1 1 14.6 0M15.8 15.8l5 5',
     cloud:'M7 19a5 5 0 0 1-1-9.9 6.5 6.5 0 0 1 12.7 1.1A4.5 4.5 0 0 1 18 19z',
-    star:'M12 2 15 9l7 .6-5.4 4.8L18.2 22 12 18l-6.2 4 1.6-7.6L2 9.6 9 9z',
-    heart:'M12 21 3.8 13C-2 6 6 0 12 6c6-6 14 0 8.2 7z',
-    calendar:'M3 6q0-2 2-2h14q2 0 2 2v13q0 2-2 2H5q-2 0-2-2zM7 2v4m10-4v4M3 9h18M9 15l2 2 4-4',
-    home:'M3 10l9-8 9 8v11h-6v-7H9v7H3z',
-    discover:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-    roaming:'M11 12h2M8 8q-4 4 0 8M16 8q4 4 0 8M5 5q-7 7 0 14M19 5q7 7 0 14',
-    clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6h5',
-    artist:'M17 7a5 5 0 1 1-10 0 5 5 0 1 1 10 0M3 22c0-10 18-10 18 0',
-    album:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
-    plus:'M12 4v16M4 12h16',back:'M20 12H4m7-7-7 7 7 7',forward:'M4 12h16m-7-7 7 7-7 7',
-    min:'M4 12h16',max:'M4 4h16v16H4z',close:'M5 5l14 14M5 19 19 5',
-    play:'M5 3v18l15-9z',pause:'M5 3h5v18H5zM14 3h5v18h-5z',
-    prev:'M12 5 1 12l11 7zM23 5l-11 7 11 7z',next:'M1 5l11 7-11 7zM12 5l11 7-11 7z',
-    shuffle:'M2 6h4c5 0 6 12 12 12h4m-3-3 3 3-3 3M2 18h4c2 0 3-2 4-3M14 9q2-3 4-3h4m-3-3 3 3-3 3',
-    volume:'M2 9h4l6-5v16l-6-5H2zM16 8q4 4 0 8M19 5q7 7 0 14',mute:'M2 9h4l6-5v16l-6-5H2zM16 9l6 6m0-6-6 6',
-    queue:'M3 5h18M3 11h18M3 17h10m4-3 5 3-5 3z',
-    bars:'M3 11v7M9 5v13M15 2v16M21 8v10',more:'M4 12h.2M12 12h.2M20 12h.2'
+    star:'M12 2.6l2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.5l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z',
+    heart:'M12 20.6 4.1 13C-1.2 7.5 5.4 1.6 12 6.8 18.6 1.6 25.2 7.5 19.9 13z',
+    calendar:'M3.5 6.5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2zM7.5 2.5v3.5m9-3.5v3.5M3.5 9.5h17M9 15l2 2 4-4',
+    home:'M3.5 10.2 12 3l8.5 7.2v9.3a1.5 1.5 0 0 1-1.5 1.5H15v-6.5h-6V21H5a1.5 1.5 0 0 1-1.5-1.5z',
+    discover:'M3.5 3.5h7v7h-7zM13.5 3.5h7v7h-7zM3.5 13.5h7v7h-7zM13.5 13.5h7v7h-7z',
+    roaming:'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13',
+    clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5.2l3.8 2',
+    artist:'M16.5 7.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M4 21c0-8.5 16-8.5 16 0',
+    album:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M14.8 12a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 1 1 5.6 0',
+    plus:'M12 4.5v15M4.5 12h15',back:'M15 5l-7 7 7 7',forward:'M9 5l7 7-7 7',
+    min:'M5 12h14',max:'M5 5h14v14H5z',close:'M6 6l12 12M6 18 18 6',
+    play:'M7.2 4.4c-1.1-.65-2.2.05-2.2 1.35v12.5c0 1.3 1.1 2 2.2 1.35l11.1-6.25c1.1-.62 1.1-2.08 0-2.7z',
+    pause:'M6.2 4.5h3.6a1.4 1.4 0 0 1 1.4 1.4v12.2a1.4 1.4 0 0 1-1.4 1.4H6.2a1.4 1.4 0 0 1-1.4-1.4V5.9a1.4 1.4 0 0 1 1.4-1.4zm8 0h3.6a1.4 1.4 0 0 1 1.4 1.4v12.2a1.4 1.4 0 0 1-1.4 1.4h-3.6a1.4 1.4 0 0 1-1.4-1.4V5.9a1.4 1.4 0 0 1 1.4-1.4z',
+    prev:'M11.6 6.2c.9-.55 1.9.08 1.9 1.15v3.5l7.2-4.65c.9-.55 1.9.08 1.9 1.15v9.3c0 1.07-1 1.7-1.9 1.15l-7.2-4.65v3.5c0 1.07-1 1.7-1.9 1.15l-8.4-5.25c-.85-.52-.85-1.78 0-2.3z',
+    next:'M12.4 6.2c-.9-.55-1.9.08-1.9 1.15v3.5L3.3 6.2c-.9-.55-1.9.08-1.9 1.15v9.3c0 1.07 1 1.7 1.9 1.15l7.2-4.65v3.5c0 1.07 1 1.7 1.9 1.15l8.4-5.25c.85-.52.85-1.78 0-2.3z',
+    shuffle:'M2.5 6.5h3.6c4.6 0 5.8 11 11.4 11h4m-2.8-2.8 2.8 2.8-2.8 2.8M2.5 17.5h3.6c1.9 0 3.1-1.6 4.1-3.1M14.1 9.5c1-1.5 2-3 3.4-3h4m-2.8-2.8 2.8 2.8-2.8 2.8',
+    volume:'M3 9.2h3.5l5.2-4.4a.8.8 0 0 1 1.3.6v13.2a.8.8 0 0 1-1.3.6l-5.2-4.4H3a1 1 0 0 1-1-1v-3.6a1 1 0 0 1 1-1zM16.2 8.6a4.8 4.8 0 0 1 0 6.8M18.9 5.8a8.6 8.6 0 0 1 0 12.4',
+    mute:'M3 9.2h3.5l5.2-4.4a.8.8 0 0 1 1.3.6v13.2a.8.8 0 0 1-1.3.6l-5.2-4.4H3a1 1 0 0 1-1-1v-3.6a1 1 0 0 1 1-1zM16.2 9.2l5.6 5.6m0-5.6-5.6 5.6',
+    queue:'M3.5 6h17M3.5 11.5h17M3.5 17h9.5m4.2-2.6 4.6 2.6-4.6 2.6z',
+    bars:'M4 12v6M9.3 6v12M14.7 3v15M20 9v9',more:'M5 12h.1M12 12h.1M19 12h.1'
   };
   const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const icon = name => '<svg viewBox="0 0 24 24" aria-hidden="true" fill="'+(['play','prev','next','pause'].includes(name)?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(name==='more'?3.6:name==='bars'?2.6:1.55)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
+  const filledIcons = new Set(['play','prev','next','pause']);
+  const icon = name => {
+    const solid = filledIcons.has(name);
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="'+(solid?'currentColor':'none')+'" stroke="'+(solid?'none':'currentColor')+'" stroke-width="'+(name==='more'?3.2:name==='bars'?2.6:1.7)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
+  };
   const control = (id,label,glyph=id,cls='') => '<button id="'+id+'" class="'+cls+'" title="'+label+'" aria-label="'+label+'">'+icon(glyph)+'</button>';
   const names = {home:'主页',discover:'新发现',roaming:'私人漫游',added:'最近添加',artists:'艺人',albums:'专辑',songs:'歌曲',liked:'我喜欢的音乐',daily:'每日推荐',radar:'私人雷达',heartmode:'心动模式',cloud:'音乐网盘',queue:'播放队列',search:'歌曲',albumSearch:'专辑',artistSearch:'艺人',playlistCatalog:'歌单'};
   const nav = (page,glyph=page) => '<button data-page="'+page+'" title="'+names[page]+'">'+icon(glyph)+'<span class="cut">'+names[page]+'</span></button>';
@@ -82,8 +89,8 @@ const appleMusicTheme = (() => {
       <button id="now" title="打开当前专辑"></button>
       <div class="track-actions">${control('favorite','喜欢歌曲','star')}${control('track-menu','更多操作','more')}</div>
       <div class="timeline"><span id="elapsed"></span><input id="seek" aria-label="播放进度" type="range" step="0.1"><span id="duration"></span><span id="remaining"></span></div></div>
-      <div class="tools"><div class="sound">${control('mute','静音','volume')}<input id="volume" type="range" min="0" max="1" step=".01" aria-label="音量"></div><div class="extras">
-      <button id="lyrics" title="歌词" aria-label="歌词"><svg viewBox="0 0 24 24"><path d="M5 2h14q3 0 3 3v12q0 3-3 3H9l-5 3v-3q-2 0-2-3V5q0-3 3-3Z" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="5.6" y="15.5" font-size="13" fill="currentColor">词</text></svg></button>${control('queue','播放队列')}${control('full','退出全屏','shrink')}</div></div></footer>
+      <div class="tools"><div class="extras">
+      <button id="lyrics" title="歌词" aria-label="歌词"><svg viewBox="0 0 24 24"><path d="M5 2h14q3 0 3 3v12q0 3-3 3H9l-5 3v-3q-2 0-2-3V5q0-3 3-3Z" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="5.6" y="15.5" font-size="13" fill="currentColor">词</text></svg></button>${control('queue','播放队列')}${control('full','退出全屏','shrink')}</div><div class="sound">${control('mute','静音','volume')}<input id="volume" type="range" min="0" max="1" step=".01" aria-label="音量"></div></div></footer>
       <dialog></dialog><div id="grips"></div></div>`;
     const app=$('.am'), main=$('main'), sheet=$('.sheet'), dialog=$('dialog'), entry=$('#plugin-entry');
     let state=player.getState(), model=library.getState(), prefs=theme.settings.get();
@@ -119,7 +126,7 @@ const appleMusicTheme = (() => {
       prefs=theme.settings.get();
       const dark=prefs.appearance==='dark'||(prefs.appearance==='system'&&scheme.matches);
       app.classList.toggle('dark',dark);
-      const accent=({blue:dark?'#50cbff':'#0074d9',violet:'#9960ec',peach:'#f06736',green:'#199e69'})[prefs.accent]||(dark?'#ff5069':'#fa123e');
+      const accent=({blue:dark?'#52a8ff':'#007aff',violet:dark?'#bf5af2':'#af52de',peach:dark?'#ff7043':'#ff5722',green:dark?'#30d158':'#28cd41'})[prefs.accent]||(dark?'#fa586a':'#fa233b');
       app.style.setProperty('--accent',accent);
       theme.setMiniAppearance?.(dark?'dark':'light',accent);
       sidebar();
@@ -239,7 +246,9 @@ const appleMusicTheme = (() => {
     }
     function grid(items,page){
       return '<div class="grid">'+items.map(item=>'<button data-page="'+page+'" data-id="'+esc(item.id)+'" title="'+esc(item.name)+'">'+
-        cover(artwork(item.picUrl||item.coverImgUrl||item.img1v1Url,400),page)+'<b class="cut">'+esc(item.name)+'</b>'+
+        '<span class="tile-art">'+cover(artwork(item.picUrl||item.coverImgUrl||item.img1v1Url,400),page)+
+        (page!=='artist'?'<span class="play-badge" aria-hidden="true">'+icon('play')+'</span>':'')+'</span>'+
+        '<b class="cut">'+esc(item.name)+'</b>'+
         (item.artist||item.creator?'<small class="cut">'+esc(item.artist?.name||item.creator?.nickname)+'</small>':'')+'</button>').join('')+'</div>';
     }
     function featured(items){
@@ -250,7 +259,8 @@ const appleMusicTheme = (() => {
         const subtitle=item.creator?.nickname||(count>0?popularity+' 次播放':'网易云音乐');
         return '<button data-page="playlist" data-id="'+esc(item.id)+'" title="'+esc(item.name)+'">'+
           '<small class="cut">精选歌单</small><strong class="cut">'+esc(item.name)+'</strong>'+
-          '<span class="cut">'+esc(subtitle)+'</span>'+cover(url,'landscape')+'</button>';
+          '<span class="cut">'+esc(subtitle)+'</span><span class="tile-art">'+cover(url,'landscape')+
+          '<span class="play-badge" aria-hidden="true">'+icon('play')+'</span></span></button>';
       }).join('')+'</div>';
     }
     function albumDescription(meta){
@@ -283,26 +293,32 @@ const appleMusicTheme = (() => {
       const date=meta.publishTime>0?new Date(meta.publishTime).toLocaleDateString('zh-CN',{year:'numeric',month:'long',day:'numeric'}):'';
       return '<div class="album-notes">'+[date,tracks.length+' 首歌曲'+(minutes?'，'+duration:''),meta.company].filter(Boolean).map(esc).join('<br>')+'</div>';
     }
+    function indexMarkup(i,active=false){
+      if(active)return '<span class="eq" aria-hidden="true">'+icon('bars')+'</span><span class="hover-play" aria-hidden="true">'+icon(state.playback.status==='playing'?'pause':'play')+'</span>';
+      return '<span class="num">'+(i+1)+'</span><span class="hover-play" aria-hidden="true">'+icon('play')+'</span>';
+    }
     function rows(start,end){
-      let html='';
+      let html=start===0&&route.page!=='album'?'<div class="list-head" aria-hidden="true"><span>#</span><span class="head-song"><span>歌曲</span><span>时长</span></span><span></span></div>':'';
       for(let i=start;i<Math.min(tracks.length,end);i++){
         const s=tracks[i];
         if(route.page==='album'){
-          html+=`<div class="row" data-index="${i}"><button class="index" data-play="${i}" aria-label="播放 ${esc(s.name)}">${i+1}</button>
+          html+=`<div class="row" data-index="${i}"><button class="index" data-play="${i}" aria-label="播放 ${esc(s.name)}">${indexMarkup(i)}</button>
             <button class="song" data-select="${i}"><span class="cut">${esc(s.name)}</span>
             <time>${time((s.dt||s.duration||0)/1000)}</time></button><button data-menu="${i}" aria-label="更多操作">${icon('more')}</button></div>`;
           continue;
         }
-        html+='<div class="row" data-index="'+i+'"><button class="index" data-play="'+i+'">'+(i+1)+'</button><button class="song" data-play="'+i+'"><span class="cut">'+esc(s.name)+'</span>'+
-          '<small class="cut">'+esc(artists(s))+'</small>'+'<time>'+time((s.dt||s.duration||0)/1000)+'</time></button><button data-menu="'+i+'" aria-label="更多操作">'+icon('more')+'</button></div>';
+        html+='<div class="row with-art" data-index="'+i+'"><button class="index" data-play="'+i+'" aria-label="播放 '+esc(s.name)+'">'+indexMarkup(i)+'</button>'+
+          '<button class="song" data-play="'+i+'">'+cover(songInfo(s,100).coverUrl,'thumb')+
+          '<span class="song-meta"><span class="cut title">'+esc(s.name)+'</span><small class="cut">'+esc(artists(s))+'</small></span>'+
+          '<time>'+time((s.dt||s.duration||0)/1000)+'</time></button><button data-menu="'+i+'" aria-label="更多操作">'+icon('more')+'</button></div>';
       }
       return html;
     }
     function highlight(){
-      if(currentRow){currentRow.classList.remove('current');currentRow.firstElementChild.textContent=Number(currentRow.dataset.index)+1;}
+      if(currentRow){currentRow.classList.remove('current');currentRow.firstElementChild.innerHTML=indexMarkup(Number(currentRow.dataset.index),false);}
       const i=state.song?tracks.findIndex(s=>String(s.id)===String(state.song.id)):-1;
       currentRow=main.querySelector('[data-index="'+i+'"]');
-      if(currentRow){currentRow.classList.add('current');currentRow.firstElementChild.innerHTML=icon('bars');}
+      if(currentRow){currentRow.classList.add('current');currentRow.firstElementChild.innerHTML=indexMarkup(i,true);}
     }
     // Only repaint on library or navigation changes. Progress updates stay in sync().
     function render(){
@@ -349,7 +365,8 @@ const appleMusicTheme = (() => {
         html='<h1>'+names[page]+'</h1>';
         if(items.length){
           html+='<div class="actions"><button data-play="0">'+icon('play')+'播放</button><button data-shuffle>'+icon('shuffle')+'随机播放</button></div>';
-          html+='<div class="grid">'+items.map((s,i)=>'<button data-play="'+i+'">'+cover(songInfo(s,400).coverUrl)+
+          html+='<div class="grid">'+items.map((s,i)=>'<button data-play="'+i+'"><span class="tile-art">'+cover(songInfo(s,400).coverUrl)+
+            '<span class="play-badge" aria-hidden="true">'+icon('play')+'</span></span>'+
             '<b class="cut">'+esc(s.name)+'</b><small class="cut">'+esc(artists(s))+'</small></button>').join('')+'</div>';
         }
       }else if(kind){
@@ -379,27 +396,39 @@ const appleMusicTheme = (() => {
     }
     function popup(content,anchor){
       dialog.className='popup';
+      dialog.tabIndex=-1;
       dialog.innerHTML=content;
       dialog.showModal();
-      const rect=anchor.getBoundingClientRect();
-      dialog.style.left=Math.max(6,Math.min(innerWidth-dialog.offsetWidth-8,rect.right-dialog.offsetWidth))+'px';
-      dialog.style.top=Math.max(6,rect.bottom+dialog.offsetHeight>innerHeight?rect.top-dialog.offsetHeight:rect.bottom)+'px';
+      const rect=anchor?.getBoundingClientRect?anchor.getBoundingClientRect():anchor||{left:innerWidth/2,right:innerWidth/2,top:innerHeight/2,bottom:innerHeight/2};
+      const w=dialog.offsetWidth, h=dialog.offsetHeight, gap=6;
+      const left=Math.max(8,Math.min(innerWidth-w-8,rect.right-w));
+      const below=rect.bottom+gap+h<=innerHeight-8;
+      const top=below?rect.bottom+gap:Math.max(8,rect.top-gap-h);
+      dialog.style.left=left+'px';
+      dialog.style.top=top+'px';
+      dialog.focus({preventScroll:true});
     }
     function article(title,body){
       dialog.className='article';
+      dialog.tabIndex=-1;
       dialog.innerHTML='<div class="article-head"><b class="cut">'+esc(title)+'</b><button data-action="cancel">完成</button></div><p>'+esc(body)+'</p>';
       dialog.showModal();
+      dialog.focus({preventScroll:true});
+    }
+    function menuItem(page,label,id){
+      return '<button data-page="'+page+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
     }
     function menu(song,anchor){
       menuSong=song;
       const liked=model.likes.ids.has(String(song.id));
-      const content='<strong class="cut">'+esc(song.name)+'</strong><button data-action="next">下一首播放</button>'+
+      const links=(album(song).id>0?menuItem('album','查看专辑',album(song).id):'')+
+        (song.ar||song.artists||[]).filter(a=>a.id>0).map(a=>menuItem('artist','艺人 · '+a.name,a.id)).join('');
+      const content='<strong class="cut">'+esc(song.name)+'</strong>'+
+        '<button data-action="next">下一首播放</button>'+
         (library.canLike(song)?'<button data-action="like">'+(liked?'取消喜欢':'喜欢歌曲')+'</button>':'')+
-        (album(song).id>0?chip('album','查看专辑',album(song).id):'')+
-        (song.ar||song.artists||[]).filter(a=>a.id>0).map(a=>chip('artist','艺人 · '+a.name,a.id)).join('')+
-        '<button data-action="cancel">取消</button>';
-      if(route.page==='album')popup(content,anchor);
-      else{dialog.innerHTML=content;dialog.showModal();}
+        (links?'<hr>'+links:'')+
+        '<hr><button class="subtle" data-action="cancel">取消</button>';
+      popup(content,anchor);
     }
     function selectRow(i){
       main.querySelector('.selected')?.classList.remove('selected');
@@ -411,9 +440,10 @@ const appleMusicTheme = (() => {
     };
     main.oncontextmenu=e=>{
       const row=e.target.closest('.row');
-      if(!row||route.page!=='album')return;
-      e.preventDefault();selectRow(row.dataset.index);
-      menu(tracks[+row.dataset.index],row.querySelector('[data-menu]'));
+      if(!row)return;
+      e.preventDefault();
+      if(route.page==='album')selectRow(row.dataset.index);
+      menu(tracks[+row.dataset.index],{left:e.clientX,right:e.clientX+200,top:e.clientY,bottom:e.clientY});
     };
     main.onkeydown=e=>{
       const button=e.target.closest('[data-select]');
@@ -511,6 +541,7 @@ const appleMusicTheme = (() => {
         $('#play').innerHTML=icon(playing?'pause':'play');
         $('#play').title=playing?'暂停':'播放';
         $('#play').setAttribute('aria-label',$('#play').title);
+        if(currentRow)currentRow.firstElementChild.innerHTML=indexMarkup(Number(currentRow.dataset.index),true);
       }
       if(old.queue!==queue&&route?.page==='queue')render();
       if(first||old.shuffle!==next.shuffle||old.repeatOne!==next.repeatOne||old.dynamic!==next.dynamic)syncModes();
@@ -557,8 +588,8 @@ const appleMusicTheme = (() => {
       if(d.list)return run(()=>library.load(d.list,d.list,true));
       if(d.page)return visit(d.page,d.id);
       if(d.play!==undefined){
-        if(b.classList.contains('index')&&route.page==='album'){
-          selectRow(+d.play);
+        if(b.classList.contains('index')){
+          if(route.page==='album')selectRow(+d.play);
           if(b.closest('.current'))return toggle();
         }
         return play(+d.play);

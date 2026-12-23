@@ -17,7 +17,8 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     if(lines[0].time>=5)lines.unshift({time:0,intro:true});
     return {...value,lines};
   }
-  let prefs=settings.get(), animations=[], activeWords=[];
+  let prefs=settings.get(), animations=[], activeWords=[], activeEntries=[];
+  const wordMap=new WeakMap();
   const fullscreen=()=>root.fullscreenElement===app;
   const motion=()=>!reduced.matches&&prefs.motion!==false;
   function reveal(){
@@ -69,10 +70,16 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     if(index!==current){
       const previous=current;
       nodes[previous]?.classList.remove('singing');
+      for(const el of activeWords){
+        el.fraction=undefined;
+        el.style.removeProperty('--glow');
+        el.classList.remove('active-word','held');
+      }
       current=index;
       const node=nodes[current];
       node?.classList.add('singing');
       activeWords=node?Array.from(node.querySelectorAll('.syllable')):[];
+      activeEntries=(node&&wordMap.get(node))||[];
       for(let i=0;i<nodes.length;i++){
         const distance=Math.abs(i-Math.max(0,current));
         nodes[i].classList.toggle('near',distance<=1);
@@ -81,22 +88,52 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
       align(previous>=0&&Math.abs(previous-index)===1);
     }
     if(!activeWords.length)return;
-    const words=lines[current].words;
     activeWords.forEach((el,i)=>{
-      const word=words[i], duration=Math.max(.001,word.endTime-word.time);
-      const fraction=Math.min(1,Math.max(0,(t-word.time)/duration));
+      const entry=activeEntries[i];
+      if(!entry)return;
+      const duration=Math.max(.001,entry.endTime-entry.time);
+      let fraction;
+      if(entry.parts){
+        const parts=entry.parts;
+        if(t<=parts[0].time)fraction=0;
+        else if(t>=parts[parts.length-1].endTime)fraction=1;
+        else{
+          fraction=0;
+          for(let k=0;k<parts.length;k++){
+            const p=parts[k];
+            if(t<=p.endTime){
+              const local=Math.min(1,Math.max(0,(t-p.time)/Math.max(.001,p.endTime-p.time)));
+              fraction=p.startRatio+(p.endRatio-p.startRatio)*local;
+              break;
+            }
+            fraction=p.endRatio;
+          }
+        }
+      }else{
+        fraction=Math.min(1,Math.max(0,(t-entry.time)/duration));
+      }
       if(el.fraction===fraction)return;
       el.fraction=fraction;
       el.style.setProperty('--sung',(fraction*100).toFixed(1)+'%');
-      el.classList.toggle('held',duration>.45&&fraction>0&&fraction<1);
+      const active=fraction>0&&fraction<1;
+      const held=duration>.65&&active;
+      if(active){
+        const e=Math.sin(fraction*Math.PI);
+        const shadow=held
+          ?`drop-shadow(0 0 ${(.08+.22*e).toFixed(3)}em rgba(255,255,255,${(.14+.34*e).toFixed(3)}))`
+          :`drop-shadow(0 0 ${(.14*e).toFixed(3)}em rgba(255,255,255,${(.22*e).toFixed(3)}))`;
+        el.style.setProperty('--glow',shadow);
+      }else el.style.removeProperty('--glow');
+      el.classList.toggle('active-word',active);
+      el.classList.toggle('held',held);
     });
   }
   function tick(){
     frame=0;
     if(!visible||disposed||doc.hidden)return;
-    const elapsed=playing?Math.min(1.1,(performance.now()-stamp)/1000):0;
+    const elapsed=playing?Math.min(2,(performance.now()-stamp)/1000):0;
     highlight(position+elapsed);
-    if(playing&&activeWords.length&&elapsed<1.1&&!reduced.matches)frame=requestAnimationFrame(tick);
+    if(playing&&activeWords.length&&elapsed<2&&!reduced.matches)frame=requestAnimationFrame(tick);
   }
   function sync(state){
     if(!visible)return;
@@ -132,7 +169,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     data=value=performanceLyrics(source);
     if(!visible)return;
     clearAnimations();
-    current=-2;activeWords=[];nodes=[];
+    current=-2;activeWords=[];activeEntries=[];nodes=[];
     scroll.scrollTop=0;
     const lines=value?.lines||[];
     const aux=prefs.lyricsDisplay||'translation';
@@ -142,16 +179,64 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
       scroll.innerHTML='<div class="blank">'+label+(value?.status==='error'?'<button data-reload>重新载入</button>':'')+'</div>';
       return;
     }
+    const latinJoin=/[A-Za-z0-9\u00C0-\u024F'’\-]$/;
+    const latinLead=/^[A-Za-z0-9\u00C0-\u024F'’\-]/;
+    const visualWeight=text=>{
+      let sum=0;
+      for(const ch of text)sum+=/[iljtI1'’.,!|]/.test(ch)?.52:/[mwMW]/.test(ch)?1.45:1;
+      return Math.max(.4,sum);
+    };
+    const lineEntries=[];
+    function renderWords(words,entries){
+      let html='', i=0;
+      while(i<words.length){
+        const group=[];
+        let chars=0;
+        while(i<words.length){
+          const w=words[i], raw=String(w.text??'');
+          const m=raw.match(/^([\s\S]*?)(\s*)$/);
+          const core=m[1], space=m[2];
+          group.push({core,space,time:w.time,endTime:w.endTime});
+          chars+=core.length;
+          i++;
+          if(space||!core||!latinJoin.test(core)||chars>32||i>=words.length)break;
+          const next=String(words[i].text??'');
+          if(!latinLead.test(next))break;
+        }
+        const tail=group[group.length-1].space;
+        if(group.length>1){
+          const weights=group.map(p=>visualWeight(p.core));
+          const total=weights.reduce((a,b)=>a+b,0)||1;
+          let acc=0;
+          const parts=group.map((p,idx)=>{
+            const startRatio=acc/total;
+            acc+=weights[idx];
+            return {time:p.time,endTime:p.endTime,startRatio,endRatio:acc/total};
+          });
+          entries.push({time:group[0].time,endTime:group[group.length-1].endTime,parts});
+          const merged=group.map(p=>p.core).join('');
+          html+='<span class="syllable word-group">'+esc(merged)+'</span>'+esc(tail);
+        }else{
+          const only=group[0];
+          entries.push({time:only.time,endTime:only.endTime});
+          html+='<span class="syllable">'+esc(only.core)+'</span>'+esc(tail);
+        }
+      }
+      return html;
+    }
     scroll.innerHTML=lines.map((line,i)=>{
-      if(line.intro)return '<div class="verse intro" aria-label="前奏"><i></i><i></i><i></i></div>';
+      if(line.intro){lineEntries.push(null);return '<div class="verse intro" aria-label="前奏"><i></i><i></i><i></i></div>';}
       const words=value.synced&&prefs.wordGlow&&line.words?.length;
-      const text=words?line.words.map(w=>'<span class="syllable">'+esc(w.text)+'</span>').join(''):esc(line.text);
+      const entries=[];
+      const text=words?renderWords(line.words,entries):esc(line.text);
+      lineEntries.push(words?entries:null);
       const translation=(aux==='both'||aux==='translation')&&line.translation;
       const roman=(aux==='both'||aux==='romanization')&&line.romanization;
       return '<button class="verse" data-line="'+i+'" dir="auto"><span class="phrase">'+text+'</span>'+
         (translation?'<small>'+esc(translation)+'</small>':'')+(roman?'<small>'+esc(roman)+'</small>':'')+'</button>';
     }).join('');
     nodes=Array.from(scroll.children);
+    nodes.forEach((node,i)=>{if(lineEntries[i])wordMap.set(node,lineEntries[i]);});
     sync(music.player.getState());
     align(false);
   }
