@@ -156,7 +156,7 @@
     .icon-button { display:inline-flex; justify-content:center; align-items:center; flex-shrink:0; width:34px; height:34px; border-radius:6px; padding:6px; color:#6e6e75; }
     .icon-button:hover:not(:disabled) { background:var(--hover); color:var(--accent); }
     .icon-button[aria-pressed="true"],.icon-button[aria-expanded="true"] { color:var(--accent); background:#d92d4c0d; }
-    .favorite[aria-pressed="true"] svg { fill:currentColor; }
+    .favorite[aria-pressed="true"] svg, #now-favorite[aria-pressed="true"] svg { fill:currentColor; }
     main { overflow:auto; min-height:0; padding:22px 36px 38px; scrollbar-width:thin; scrollbar-color:#c8c8ce transparent; scroll-behavior:auto; }
     .page-heading { display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:25px; gap:12px; }
     .eyebrow { color:var(--secondary); font-size:0.6875rem; font-weight:550; letter-spacing:.035em; margin-bottom:7px; }
@@ -849,8 +849,6 @@
     mute: '<path d="M11 4 6 8H3v8h3l5 4Zm5 5 6 6m0-6-6 6"/>',
     queue: '<rect x="3" y="4" width="18" height="5" rx="2.5"/><path d="M3 14h18M3 19h18"/>',
     microphone: '<circle cx="16" cy="7" r="4.5"/><path d="m11.6 7.8-8.3 9.4a2.3 2.3 0 0 0 3.5 3l8.4-8.8"/>',
-    save: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
-    saved: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m7 12 3.2 3.2 6.8-7" stroke="#121212" stroke-width="2"/>',
     mini: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/>',
     fullscreen: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
     exitFullscreen: '<path d="M4 9h5V4m6 0v5h5M9 20v-5H4m16 0h-5v5"/>',
@@ -968,7 +966,7 @@
           <aside class="queue-panel" id="queue-panel" aria-label="待播清单" hidden><div class="section-heading"><h2>待播清单</h2><button class="icon-button" id="close-queue" aria-label="关闭待播清单">${icon("close")}</button></div><p class="section-detail" id="queue-detail">选择一首歌曲开始播放</p><div id="queue-scroll" tabindex="0" aria-label="待播歌曲"><div id="queue-tracks" role="list"></div></div></aside>
         </div>
         <footer class="player" aria-label="音乐播放器">
-          <div class="now-playing"><button id="cover-toggle" class="cover-toggle" aria-label="打开歌词" aria-expanded="false" aria-controls="lyrics-view" title="打开歌词"><span id="now-cover">${cover({})}</span></button><div class="now-info"><strong id="now-title">让音乐陪着你</strong><span id="now-artist">选择一首喜欢的歌曲</span></div><button id="now-favorite" class="icon-button" aria-label="喜欢当前歌曲" aria-pressed="false" disabled>${icon("save")}</button></div>
+          <div class="now-playing"><button id="cover-toggle" class="cover-toggle" aria-label="打开歌词" aria-expanded="false" aria-controls="lyrics-view" title="打开歌词"><span id="now-cover">${cover({})}</span></button><div class="now-info"><strong id="now-title">让音乐陪着你</strong><span id="now-artist">选择一首喜欢的歌曲</span></div><button id="now-favorite" class="icon-button" aria-label="喜欢当前歌曲" aria-pressed="false" disabled>${icon("heart")}</button></div>
           <div class="playback"><div class="playback-buttons"><button class="icon-button minor" id="shuffle" aria-label="随机播放" aria-pressed="false">${icon("shuffle")}</button><button class="icon-button" id="previous" aria-label="上一首" disabled>${icon("previous")}</button><button class="play-button" id="play" aria-label="播放" disabled>${icon("play")}</button><button class="icon-button" id="next" aria-label="下一首" disabled>${icon("next")}</button><button class="icon-button minor" id="repeat" aria-label="单曲循环" aria-pressed="false">${icon("repeat")}</button></div><div class="timeline"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="100" value="0" step="0.1" aria-label="播放进度" disabled><span id="duration">0:00</span></div></div>
           <div class="player-tools">
             <button class="icon-button" id="lyrics-toggle" aria-label="打开歌词" aria-pressed="false" aria-controls="lyrics-view" title="歌词">${icon("microphone")}</button>
@@ -1782,7 +1780,6 @@
       if (state.view === "cloud") drawCloud(songs);
       $("#play").disabled = !state.current && !songs.length;
       var liked = !!state.current && model.likes.ids.has(String(state.current.id));
-      buttonIcon("#now-favorite", liked ? "saved" : "save");
       $("#now-favorite").setAttribute("aria-pressed", String(liked));
       $("#now-favorite").setAttribute("aria-label", liked ? "取消喜欢当前歌曲" : "喜欢当前歌曲");
       $("#now-favorite").disabled = !catalog.canLike(state.current);
