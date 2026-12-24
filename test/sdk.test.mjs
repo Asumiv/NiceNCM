@@ -772,10 +772,14 @@ test('原版停止超时保留原界面，重试收到停止回调后才切换',
   await assert.rejects(ui.setMode('spotify'), /停止超时/);
   assert.equal(env.metrics.reloads, 0);
   assert.equal(env.storageMap.getItem('NiceNCM.frontend'), null);
+  await env.settle();
+  assert.equal(env.calls.some(c => c.name === 'winhelper.setNativeWindowShow'), false);
   channel.call = call;
   await ui.setMode('spotify');
   assert.deepEqual(env.audio.stops, ['handle']);
   assert.equal(env.metrics.reloads, 1);
+  await env.settle();
+  assert.deepEqual(env.calls.filter(c => c.name === 'winhelper.setNativeWindowShow').map(c => JSON.parse(JSON.stringify(c.args))), [['desktop_lyrics', false, {}]]);
 });
 
 test('界面切换先确认已捕获原生启动配置，缺配置时不会卡在接管模式', async () => {
@@ -792,6 +796,8 @@ test('界面切换先确认已捕获原生启动配置，缺配置时不会卡�
   ui.setMode('spotify');
   assert.equal(env.storageMap.getItem('NiceNCM.frontend'), 'spotify');
   assert.equal(env.metrics.reloads, 1);
+  await env.settle();
+  assert.deepEqual(env.calls.filter(c => c.name === 'winhelper.setNativeWindowShow').map(c => JSON.parse(JSON.stringify(c.args))), [['desktop_lyrics', false, {}]]);
 
   const missing = createSdkEnvironment({
     api: createApi(),

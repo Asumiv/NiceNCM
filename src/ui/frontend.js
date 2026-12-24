@@ -64,6 +64,7 @@
     store.removeItem(pending);
     store.removeItem(errorKey);
     store.setItem(key, next);
+    app.sdk.window.hideDesktopLyrics?.();
     if (mode() !== 'original') {
       returning = reloadTheme().finally(() => { returning = null; });
       return returning;
@@ -479,6 +480,7 @@
     const files = app._localFiles.attach();
     await app.sdk.window.initialize();
     if (failed) { files.dispose(); return; }
+    app.sdk.window.hideDesktopLyrics?.();
     const host = document.createElement('div');
     host.id = 'nicencm-' + mode;
     document.body.appendChild(host);

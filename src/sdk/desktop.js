@@ -68,6 +68,16 @@
         if (namespace.log) namespace.log("Taskbar icon: " + (error.code || error.message));
       });
   }
+  function hideDesktopLyrics() {
+    // CloudMusic keeps its native DesktopLyrics window alive across document
+    // reloads, where a themed UI cannot receive its close actions. This Native
+    // command is fire-and-forget and never invokes its JS callback.
+    if (!bridge.ready()) return;
+    bridge.callArgs("winhelper.setNativeWindowShow", ["desktop_lyrics", false, {}])
+      .catch(function (error) {
+        if (namespace.log) namespace.log("Desktop lyrics: " + (error.code || error.message));
+      });
+  }
   var windowInitialization = null;
   function observeWindowState(listener, doc = root.document) {
     const controls = this;
@@ -181,6 +191,7 @@
     setFullscreenFrame,
     setWindowCorners,
     watchWindowCorners,
+    hideDesktopLyrics,
     observeState: observeWindowState,
     initialize: function () {
       if (windowInitialization) return windowInitialization;
