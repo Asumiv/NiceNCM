@@ -306,7 +306,7 @@ test('托盘右键菜单在工作区内独立打开，只接受当前菜单的�
   const [url, bounds, flags] = env.calls.find(c => c.name === 'winhelper.launchWindow').args;
   const token = new URL(url).searchParams.get('nicencm-tray');
   assert.ok(token && !flags.taskbarButton && !flags.visible);
-  assert.ok(bounds.x + bounds.width <= 1920 && bounds.y + bounds.height <= 1040 && bounds.width === 264 && bounds.height === 174);
+  assert.ok(bounds.x + bounds.width <= 1920 && bounds.y + bounds.height <= 1040 && bounds.width === 280 && bounds.height === 184);
   const send = id => env.window.dispatchEvent({ type:'storage', key:'nicencm.trayMenu.action.v1',
     newValue:JSON.stringify({token:id, action:'exit'}) });
   send('stale');

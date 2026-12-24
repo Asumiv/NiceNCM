@@ -162,7 +162,7 @@
       <header><h2></h2><button id="cc-close" class="icon" aria-label="关闭控制中心">${icon('M6 6l12 12M6 18 18 6')}</button></header>
       <div class="cc-body">
         <div id="cc-page-themes" data-screen="themes">
-          <div class="cc-pair">${preview('original','网易云原版','官方默认界面')}${preview('spotify','Spotify','深色卡片与听歌报告')}${preview('apple','Apple Music','玻璃底栏与沉浸歌词')}</div>
+          <div class="cc-pair">${preview('original','网易云原版','官方默认界面')}${preview('spotify','Spotify','Spotify 风格的界面')}${preview('apple','Apple Music','Apple Music 风格的界面')}</div>
           <div class="cc-line"><small id="cc-client"></small></div>
           <small id="cc-message" role="alert" hidden></small>
         </div>

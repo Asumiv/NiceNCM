@@ -283,7 +283,7 @@
   function createMediaSession(onAction, onShellAction) {
     var desired = null, applied = null, running = null;
     var enabled = false, closed = false, unloading = false;
-    var coverLoad = null, trayToken = null, trayCheck = null;
+    var coverLoad = null, trayToken = null, trayCheck = null, trayProgress = null;
     const smtc = namespace._smtc.create(onAction);
     var release = bridge.subscribe("player.onaction", function (action, from) {
       if (!closed && ["play", "pause", "stop", "prev", "next"].includes(action)) onAction(action, from);
@@ -368,7 +368,8 @@
         playing: !!(desired && desired.status === 0),
         title: desired && desired.info.songName || "网易云音乐",
         artist: desired?.info.artistName || "",
-        cover: desired?.cover?.startsWith("orpheus://localmusic/pic?") ? desired.cover : artwork.getUrl(desired?.cover, 48),
+        cover: desired?.cover?.startsWith("orpheus://localmusic/pic?") ? desired.cover : artwork.getUrl(desired?.cover, 96),
+        progress: trayProgress,
         liked: !!likeState.liked, canLike: !!likeState.canLike };
       trayToken = state.token;
       if (trayCheck) root.clearTimeout(trayCheck);
@@ -527,18 +528,27 @@
       }
       return running;
     }
+    function trackProgress(job, state) {
+      if (!job || !job.active || !state || !(state.duration > 0)) return null;
+      var current = Number(state.current);
+      if (!Number.isFinite(current) || current < 0) return 0;
+      return Math.max(0, Math.min(1, current / state.duration));
+    }
     return Object.freeze({
       update(song, state) {
         if (closed) return Promise.resolve();
         const job = mediaJob(song, state);
+        trayProgress = trackProgress(job, state);
         smtc.update(job.info, state);
         return publish(job);
       },
       timeline(song, state) {
-        if (!closed && desired && song && String(song.id) === desired.info.playId)
+        if (!closed && desired && song && String(song.id) === desired.info.playId) {
+          trayProgress = trackProgress(desired, state);
           smtc.update(desired.info, state);
+        }
       },
-      clear() { smtc.update(null, null); return publish(mediaJob(null, null)); },
+      clear() { trayProgress = null; smtc.update(null, null); return publish(mediaJob(null, null)); },
       dispose: function (options) { closed = true; unloading = Boolean(options?.unloading);
         release(); releaseThumbnail(); releaseTrayClick(); releaseTrayRightClick();
         if (coverLoad && coverLoad.cancel) coverLoad.cancel();

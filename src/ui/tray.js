@@ -5,23 +5,47 @@
   var actionKey = "nicencm.trayMenu.action.v1";
   var readyKey = "nicencm.trayMenu.ready.v1";
   var currentFallback = null;
-  const size = Object.freeze({ width:264, height:174, radius:12 });
-  var icons = {
-    mini: '<rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/>',
-    open: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18"/>',
-    previous: '<path d="M5 5v14m14-14L8 12l11 7z"/>',
-    play: '<path d="m8 5 12 7-12 7z"/>',
-    pause: '<path d="M9 5v14m6-14v14"/>',
-    next: '<path d="M19 5v14M5 5l11 7-11 7z"/>',
-    like: '<path d="M20.8 10.6C24 4.5 15.9 1.3 12 6.2 8.1 1.3 0 4.5 3.2 10.6c1.5 2.8 4.5 5.6 8.8 9 4.3-3.4 7.3-6.2 8.8-9Z"/>',
-    exit: '<path d="M12 3v8M6.4 5.6a8 8 0 1 0 11.2 0"/>'
+  const size = Object.freeze({ width:280, height:184, radius:14 });
+  var strokeIcons = {
+    mini: '<rect x="2.5" y="4.5" width="19" height="15" rx="3"/><rect x="12.5" y="11" width="6" height="5.5" rx="1"/>',
+    open: '<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M3 9.5h18"/>',
+    like: '<path d="M19.5 12.6 12 20l-7.5-7.4a5 5 0 0 1 7.1-7.1l.4.4.4-.4a5 5 0 0 1 7.1 7.1Z"/>',
+    exit: '<path d="M12 3.5v7.5M6.7 6.2a7.5 7.5 0 1 0 10.6 0"/>'
+  };
+  var fillIcons = {
+    previous: '<rect x="5" y="5.5" width="2.4" height="13" rx="1.2"/><path d="M18.1 6.1c.76-.46 1.7.09 1.7.97v9.86c0 .88-.94 1.43-1.7.97l-8.2-4.93a1.12 1.12 0 0 1 0-1.94l8.2-4.93Z"/>',
+    play: '<path d="M9 5.5c0-.96 1.04-1.56 1.88-1.08l9.8 5.64a1.25 1.25 0 0 1 0 2.16l-9.8 5.64c-.84.48-1.88-.12-1.88-1.08V5.5Z"/>',
+    pause: '<rect x="6.5" y="5" width="4" height="14" rx="1.6"/><rect x="13.5" y="5" width="4" height="14" rx="1.6"/>',
+    next: '<rect x="16.6" y="5.5" width="2.4" height="13" rx="1.2"/><path d="M5.9 6.1c-.76-.46-1.7.09-1.7.97v9.86c0 .88.94 1.43 1.7.97l8.2-4.93a1.12 1.12 0 0 0 0-1.94L5.9 6.1Z"/>'
   };
 
-  function menuItem(action, icon, label, checked) {
+  function parseHex(hex) {
+    var raw = String(hex || "").replace(/^#/, "");
+    if (raw.length === 3 || raw.length === 4) raw = raw[0] + raw[0] + raw[1] + raw[1] + raw[2] + raw[2];
+    else if (raw.length === 8) raw = raw.slice(0, 6);
+    if (!/^[0-9a-f]{6}$/i.test(raw)) return [30, 215, 96];
+    return [parseInt(raw.slice(0, 2), 16), parseInt(raw.slice(2, 4), 16), parseInt(raw.slice(4, 6), 16)];
+  }
+
+  function contrastInk(rgb) {
+    var chan = rgb.map(function (v) {
+      var s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    var lum = 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2];
+    return lum > 0.38 ? "#111315" : "#ffffff";
+  }
+
+  function menuItem(action, icon, label, checked, active) {
     var role = checked === undefined ? 'role="menuitem"' : 'role="menuitemcheckbox" aria-checked="' + checked + '"';
-    return `<button type="button" ${role} data-action="${action}" title="${label}" aria-label="${label}">
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75"
-        stroke-linecap="round" stroke-linejoin="round">${icons[icon]}</svg><span>${label}</span>
+    var stateAttr = active ? ' data-active="true"' : "";
+    var filled = Object.prototype.hasOwnProperty.call(fillIcons, icon);
+    var body = filled ? fillIcons[icon] : strokeIcons[icon];
+    var attrs = filled
+      ? 'fill="currentColor" stroke="none"'
+      : 'fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"';
+    return `<button type="button" ${role}${stateAttr} data-action="${action}" title="${label}" aria-label="${label}">
+      <svg viewBox="0 0 24 24" aria-hidden="true" ${attrs}>${body}</svg><span>${label}</span>
     </button>`;
   }
 
@@ -30,64 +54,105 @@
   function paint(host, state, onAction, popup) {
     var shadow = host.attachShadow({ mode: "open" });
     var accent = /^#[0-9a-f]{3,8}$/i.test(state.accent || "") ? state.accent : (state.light ? "#087743" : "#1ed760");
-    var toggleInk = state.light ? "#ffffff" : "#101010";
+    var rgb = parseHex(accent);
+    var accentRgb = rgb.join(", ");
+    var toggleInk = contrastInk(rgb);
+    var hasProgress = Number.isFinite(state.progress) && state.progress >= 0 && state.progress <= 1;
+    var progressPct = hasProgress ? (state.progress * 100).toFixed(2) + "%" : "0%";
     host.dataset.scheme = state.light ? "light" : "dark";
     host.style.cssText = popup ? "display:block;width:100%;height:100%;" :
       "position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
     shadow.innerHTML = `<style>
-      :host { font:13px/1.35 "Segoe UI","Microsoft YaHei UI",sans-serif; color-scheme:dark; color:#fff;
-        --line:#ffffff1c; --muted:#b3b3b3; --hover:#ffffff14; --liked:${accent}; --accent:${accent}; }
+      :host { font:13px/1.35 "Segoe UI","Microsoft YaHei UI",sans-serif; color-scheme:dark; color:#ffffff;
+        -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+        --accent:${accent}; --accent-rgb:${accentRgb}; --liked:${accent};
+        --line:rgba(255,255,255,.09); --border:rgba(255,255,255,.12); --specular:rgba(255,255,255,.11);
+        --muted:rgba(255,255,255,.64); --hover:rgba(255,255,255,.10); --track:rgba(255,255,255,.13);
+        --footer-bg:rgba(0,0,0,.22); --art-ring:rgba(255,255,255,.14); --art-shadow:0 6px 16px rgba(0,0,0,.38);
+        --danger:#ff6b7a; --danger-bg:rgba(255,82,106,.15);
+        --ambient-opacity:.38; --glow-alpha:.22;
+        --scrim:linear-gradient(180deg, rgba(24,24,24,.30) 0%, rgba(24,24,24,.78) 54%, rgba(18,18,18,.95) 100%); }
       :host([data-scheme="light"]) { color-scheme:light; color:#172026;
-        --line:#142f441c; --muted:#516069; --hover:#142f4410; --liked:${accent}; --accent:${accent}; }
+        --line:rgba(20,47,68,.09); --border:rgba(20,47,68,.12); --specular:rgba(255,255,255,.88);
+        --muted:rgba(23,32,38,.60); --hover:rgba(20,47,68,.07); --track:rgba(20,47,68,.10);
+        --footer-bg:rgba(20,47,68,.035); --art-ring:rgba(20,47,68,.08); --art-shadow:0 4px 12px rgba(20,47,68,.15);
+        --danger:#d62845; --danger-bg:rgba(214,40,69,.10);
+        --ambient-opacity:.22; --glow-alpha:.12;
+        --scrim:linear-gradient(180deg, rgba(255,255,255,.58) 0%, rgba(255,255,255,.88) 56%, rgba(255,255,255,.97) 100%); }
       * { box-sizing:border-box; }
       #panel {
         position:${popup ? "relative" : "absolute"};
         right:${popup ? "auto" : "8px"}; bottom:${popup ? "auto" : "8px"};
         width:${popup ? "100%" : "min(" + size.width + "px, calc(100% - 16px))"};
         height:${popup ? "100%" : size.height + "px"}; pointer-events:auto; user-select:none;
-        border:1px solid var(--line); border-radius:${size.radius}px; background:${background(state)};
-        box-shadow:${popup ? "none" : "0 8px 22px rgba(0,0,0,.28)"}; }
-      #menu { height:100%; display:grid; grid-template-rows:66px 1fr 44px; outline:none; }
+        overflow:hidden; border:1px solid var(--border); border-radius:${size.radius}px;
+        background:${background(state)};
+        box-shadow:${popup ? "inset 0 1px 0 var(--specular)" : "inset 0 1px 0 var(--specular), 0 12px 30px rgba(0,0,0,.32)"}; }
+      .ambient, .scrim { position:absolute; inset:0; pointer-events:none; }
+      .ambient { z-index:0; background:radial-gradient(ellipse 85% 75% at 18% 12%, rgba(var(--accent-rgb), var(--glow-alpha)), transparent 72%); }
+      .ambient img { display:block; width:100%; height:100%; object-fit:cover; object-position:center 25%;
+        filter:blur(26px) saturate(1.55); transform:scale(1.36); opacity:0; transition:opacity .25s ease; }
+      .ambient img.loaded { opacity:var(--ambient-opacity); }
+      .scrim { z-index:1; background:var(--scrim); }
+      #menu { position:relative; z-index:2; height:100%; display:grid; grid-template-rows:68px 12px 1fr 44px; outline:none; }
       .track,.transport,footer,button { display:flex; align-items:center; }
-      .track { gap:12px; padding:10px 12px 0 16px; min-width:0; }
-      .art { flex:none; width:48px; height:48px; border-radius:6px; overflow:hidden;
+      .track { gap:12px; padding:13px 12px 0 14px; min-width:0; }
+      .art { position:relative; flex:none; width:50px; height:50px; border-radius:10px; overflow:hidden;
         background:radial-gradient(circle,#141414 2px,var(--accent) 2.5px 7px,transparent 7.5px),
           radial-gradient(circle,#181818 8px,#353535 9px,#141414 10px,#303030 12px,#141414 13px,#323232 15px,#141414 16px 19px,transparent 19.5px),
-          linear-gradient(145deg,#353944,#171a20); box-shadow:0 2px 7px #0002; }
+          linear-gradient(145deg,#353944,#171a20); box-shadow:var(--art-shadow); }
+      .art::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1px var(--art-ring); pointer-events:none; }
       .art img { display:block; width:100%; height:100%; object-fit:cover; }
       .meta { flex:1; min-width:0; }
       .meta div { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-      #song-title { font-size:15px; font-weight:650; }
-      #artist { color:var(--muted); font-size:12px; margin-top:4px; }
-      button { flex:none; justify-content:center; gap:7px; width:34px; height:34px; padding:0;
-        border:0; border-radius:50%; color:inherit; background:transparent; font:inherit; cursor:pointer; }
+      #song-title { font-size:14px; font-weight:600; line-height:1.32; letter-spacing:-.01em; }
+      #artist { color:var(--muted); font-size:12px; line-height:1.3; margin-top:3px; }
+      .progress { display:flex; align-items:center; padding:8px 14px 0; }
+      .progress-track { width:100%; height:3px; border-radius:999px; background:var(--track); overflow:hidden; opacity:${hasProgress ? "1" : ".45"}; }
+      .progress-fill { height:100%; width:${progressPct}; border-radius:inherit; background:var(--accent); }
+      button { flex:none; justify-content:center; gap:6px; width:34px; height:34px; padding:0;
+        border:0; border-radius:50%; color:inherit; background:transparent; font:inherit; cursor:pointer;
+        transition:transform .16s cubic-bezier(.22,1,.36,1), background-color .15s ease, color .15s ease, filter .15s ease, box-shadow .15s ease; }
       button:hover { background:var(--hover); }
-      button:focus-visible { outline:2px solid var(--liked); outline-offset:1px; }
-      button svg { width:19px; height:19px; }
-      .track button { color:var(--muted); }
+      button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+      button svg { width:18px; height:18px; flex:none; }
+      .track button { width:32px; height:32px; color:var(--muted); }
+      .track button:hover { color:inherit; }
       button[aria-checked="true"] { color:var(--liked); }
-      button[aria-checked="true"] svg, .transport svg { fill:currentColor; }
+      button[aria-checked="true"] svg { fill:currentColor; filter:drop-shadow(0 0 6px rgba(var(--accent-rgb), .42)); }
       .track button span,.transport span { display:none; }
-      .transport { justify-content:center; gap:20px; padding-bottom:4px; }
+      .transport { justify-content:center; gap:22px; padding:2px 0; }
+      .transport button { width:36px; height:36px; }
+      .transport button svg { width:20px; height:20px; }
       .transport button:hover { transform:scale(1.06); }
-      [data-action="toggle"] { width:42px; height:42px; color:${toggleInk}; background:var(--accent); }
-      [data-action="toggle"]:hover { filter:brightness(1.1); background:var(--accent); }
-      [data-action="toggle"] svg { width:22px; height:22px; stroke-width:2.5; }
-      button:active,.transport button:active { transform:scale(.96); }
-      footer { border-top:1px solid var(--line); margin:0 10px; gap:4px; }
-      footer button { flex:1; height:32px; color:var(--muted); border-radius:6px; font-size:12px; }
+      [data-action="toggle"] { width:42px; height:42px; color:${toggleInk}; background:var(--accent);
+        box-shadow:0 4px 14px rgba(var(--accent-rgb), .38), inset 0 1px 0 rgba(255,255,255,.22); }
+      [data-action="toggle"]:hover { filter:brightness(1.08); background:var(--accent);
+        box-shadow:0 6px 18px rgba(var(--accent-rgb), .48), inset 0 1px 0 rgba(255,255,255,.28); }
+      [data-action="toggle"] svg { width:21px; height:21px; }
+      button:active,.transport button:active { transform:scale(.94); }
+      footer { border-top:1px solid var(--line); background:var(--footer-bg); padding:0 8px; gap:4px; }
+      footer button { flex:1; height:30px; padding:0 8px; color:var(--muted); border-radius:8px; font-size:12px; font-weight:500; gap:5px; white-space:nowrap; }
       footer button:hover { color:inherit; }
-      footer svg { width:15px; height:15px; }
-      footer [data-action="mini"] { flex:0 0 30px; }
+      footer svg { width:14.5px; height:14.5px; }
+      footer [data-action="mini"] { position:relative; flex:0 0 32px; padding:0; margin-right:5px; }
+      footer [data-action="mini"]::after { content:""; position:absolute; right:-5px; top:7px; bottom:7px; width:1px; background:var(--line); pointer-events:none; }
       footer [data-action="mini"] span { display:none; }
-      footer button { gap:3px; white-space:nowrap; }
+      footer [data-action="mini"][data-active="true"] { color:var(--accent); background:rgba(var(--accent-rgb), .16); }
+      footer [data-action="mini"][data-active="true"]:hover { background:rgba(var(--accent-rgb), .24); }
+      footer [data-action="exit"]:hover { color:var(--danger); background:var(--danger-bg); }
     </style>
     <section id="panel">
+      <div class="ambient" aria-hidden="true"></div>
+      <div class="scrim" aria-hidden="true"></div>
       <div id="menu" role="menu" aria-label="网易云音乐托盘菜单" tabindex="-1">
         <div class="track">
           <div class="art" aria-hidden="true"></div>
           <div class="meta"><div id="song-title"></div><div id="artist"></div></div>
           ${state.canLike ? menuItem("like", "like", state.liked ? "取消喜欢" : "喜欢当前歌曲", !!state.liked) : ""}
+        </div>
+        <div class="progress" aria-hidden="true">
+          <div class="progress-track"><div class="progress-fill"></div></div>
         </div>
         <div class="transport">
           ${menuItem("previous", "previous", "上一首")}
@@ -95,7 +160,7 @@
           ${menuItem("next", "next", "下一首")}
         </div>
         <footer>
-          ${menuItem("mini", "mini", state.mini ? "关闭迷你播放器" : "打开迷你播放器")}
+          ${menuItem("mini", "mini", state.mini ? "关闭迷你播放器" : "打开迷你播放器", undefined, !!state.mini)}
           ${menuItem("open", "open", "显示主窗口")}
           ${menuItem("exit", "exit", "退出网易云音乐")}
         </footer>
@@ -110,6 +175,12 @@
       image.onerror = () => image.remove();
       image.src = state.cover;
       shadow.querySelector(".art").appendChild(image);
+      const glow = root.document.createElement("img");
+      glow.alt = "";
+      glow.onload = () => glow.classList.add("loaded");
+      glow.onerror = () => glow.remove();
+      glow.src = state.cover;
+      shadow.querySelector(".ambient").appendChild(glow);
     }
     var menu = shadow.getElementById("menu");
     var items = Array.from(menu.querySelectorAll("[data-action]"));

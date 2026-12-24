@@ -21,9 +21,11 @@
     if (token === 'above') window.__NiceNCMTrayPoint = {x:-280, y:920, work};
     if (token === 'edge') window.__NiceNCMTrayPoint = {x:-25, y:120, work};
     const values = new Map([['nicencm.trayMenu.state.v1', JSON.stringify({
-      token, light:token === 'edge', title:token === 'normal' ? '这是一首很长的歌名，需要截断' : '晚风里的信',
+      token, light:token === 'edge', accent:token === 'above' ? '#fa233b' : '',
+      title:token === 'normal' ? '这是一首很长的歌名，需要截断' : '晚风里的信',
       artist:'白昼航线', playing:token !== 'edge', canLike:token !== 'normal', liked:token === 'above',
-      bounds:{x:0, y:0, width:264, height:174, factor:1}
+      mini:token === 'above', progress:token === 'normal' ? null : (token === 'edge' ? 0.34 : 0.62),
+      bounds:{x:0, y:0, width:280, height:184, factor:1}
     })]]);
     Object.defineProperty(window, 'localStorage', { value:{
       getItem: key => values.get(key), setItem: (key,value) => values.set(key,value)
@@ -47,9 +49,9 @@
   }
   async function checkMenu(scenario) {
     const frame = document.createElement('iframe');
-    frame.style.cssText = 'border:0;border-radius:12px;box-shadow:0 5px 15px #142f4424';
-    frame.width = 264;
-    frame.height = 174;
+    frame.style.cssText = 'border:0;border-radius:14px;box-shadow:0 12px 30px #142f442e';
+    frame.width = 280;
+    frame.height = 184;
     frame.src = '?nicencm-tray=' + scenario;
     document.body.appendChild(frame);
     const child = frame.contentWindow;
