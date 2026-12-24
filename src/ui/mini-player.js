@@ -4,9 +4,12 @@
   const paths = {
     prev: 'M5 5v14m14-14L8 12l11 7z', next: 'M19 5v14M5 5l11 7-11 7z',
     play: 'M7 4l12 8-12 8z', pause: 'M6 5h4v14H6zM14 5h4v14h-4z',
-    pin: 'M8 3h8l-1 9 4 3H5l4-3zM12 15v6',
-    compact: 'M4 8h16v8H4z', standard: 'M3 4h18v16H3zM7 9h3v6H7zM14 10h3m-3 4h3',
-    main: 'M9 5H4v15h15v-5M12 12l8-8m-7 0h7v7', close: 'M6 6l12 12M6 18L18 6'
+    lyrics: 'M5.5 4.5h13a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4 3v-3h-.5A2.5 2.5 0 0 1 3 15V7a2.5 2.5 0 0 1 2.5-2.5ZM7.5 9.5h9M7.5 13h5.5',
+    pin: 'M14.5 4.5l5 5M15.5 5.5l-5 5-2-1 6 6-1-2 5-5M11.5 12.5L5 19',
+    compact: 'M6 7.5h12a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3ZM7.5 12h1.2M11.5 12h5',
+    standard: 'M5.5 4.5h13a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17V7a2.5 2.5 0 0 1 2.5-2.5ZM6.5 9.5h4v5h-4ZM13.5 10h4M13.5 14h3',
+    main: 'M10 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V14M13.5 10.5L20 4M15 4h5v5',
+    close: 'M7 7l10 10M17 7L7 17'
   };
   function icon(name) {
     return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[name] + '"/></svg>';
@@ -59,8 +62,10 @@
     body.innerHTML = `<style>
       *{box-sizing:border-box}
       body{margin:0;--accent:#66e699;--ink:#fafafa;--ink-dim:rgba(250,250,250,.36);--ink-near:rgba(250,250,250,.50);--ink-far:rgba(250,250,250,.24);
-        --sub:#b6bac2;--hairline:rgba(255,255,255,.07);--drawer-bg:rgba(15,16,19,.34);--hover:#ffffff18;--pill-bg:rgba(30,32,37,.82);--pill-border:rgba(255,255,255,.12);
-        --ambient-opacity:.18;overflow:hidden;user-select:none;color:var(--ink);font:13px "PingFang SC","Segoe UI","Microsoft YaHei UI",sans-serif}
+        --sub:#b6bac2;--hairline:rgba(255,255,255,.07);--drawer-bg:rgba(15,16,19,.34);--hover:#ffffff18;--pill-bg:rgba(30,32,37,.84);--pill-border:rgba(255,255,255,.12);
+        --ambient-opacity:.18;overflow:hidden;user-select:none;color:var(--ink);
+        font:400 13px/1.45 "PingFang SC","苹方-简","SF Pro SC","SF Pro Text","SF Pro Display",-apple-system,BlinkMacSystemFont,"MiSans","HarmonyOS Sans SC","Noto Sans SC","Source Han Sans SC","Segoe UI Variable","Segoe UI","Microsoft YaHei UI",sans-serif;
+        -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
       #card{position:relative;height:100vh;display:flex;flex-direction:column;overflow:hidden;
         background:linear-gradient(120deg,#292c32,#191a1d 80%);box-shadow:inset 0 0 0 1px #ffffff12;border-radius:15px}
       #ambient{position:absolute;inset:112px -24px -24px;pointer-events:none;z-index:0;opacity:0;transition:opacity 240ms ease;
@@ -73,22 +78,27 @@
       img{position:absolute;width:100%;height:100%;object-fit:cover}
       #info,#meta{min-width:0}
       #title,#artist{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;line-height:21px}
-      #title{font-size:15px;font-weight:650;margin-right:124px}
-      #artist{font-size:12px;color:var(--sub)}
+      #title{font-size:14.5px;font-weight:600;letter-spacing:-.01em;margin-right:134px}
+      #artist{font-size:12px;font-weight:400;color:var(--sub)}
       #tools,#controls{display:flex;align-items:center}
-      #tools{position:absolute;top:9px;right:9px}
+      #tools{position:absolute;top:9px;right:9px;gap:2px}
       #controls{justify-content:space-between;margin-top:6px}
-      button{color:#eee;display:grid;place-items:center;padding:0;border:0;background:transparent;width:32px;height:32px;border-radius:50%;cursor:pointer}
-      #tools button{width:24px;height:24px;color:#bfc2c8}
+      button{font:inherit;color:#eee;display:grid;place-items:center;padding:0;border:0;background:transparent;width:32px;height:32px;border-radius:50%;cursor:pointer;
+        transition:background .15s ease,transform .12s ease}
+      button:active{transform:scale(.92)}
+      #tools button{position:relative;width:24px;height:24px;border-radius:7px;color:#bfc2c8}
+      #tools button::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--accent);opacity:0;pointer-events:none;transition:opacity .16s ease}
       #tools [aria-pressed=true]{color:var(--accent)}
+      #tools [aria-pressed=true]::before{opacity:.15}
       button:hover,#tools button:hover{background:#ffffff18;color:white}
-      #tools #close:hover{background:#d34054}
+      #tools [aria-pressed=true]:hover{color:var(--accent)}
+      #tools [aria-pressed=true]:hover::before{opacity:.24}
+      #tools #close:hover{background:#d34054;color:white}
       svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:currentColor}
-      #tools svg{width:14px;height:14px;fill:none}
-      #lyrics-btn span{font-size:12px;font-weight:700;line-height:1}
+      #tools svg{position:relative;z-index:1;width:14.5px;height:14.5px;stroke-width:1.7;fill:none}
       #toggle{background:#f7f8fa;color:#17181a;width:36px;height:36px}
       #toggle:hover{background:var(--accent)}
-      time{font:11px "Segoe UI";font-variant-numeric:tabular-nums;color:var(--sub)}
+      time{font:400 11px "SF Pro Text","Segoe UI Variable","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--sub)}
       input{grid-column:1/-1;appearance:none;width:100%;height:16px;margin:0;cursor:pointer;
         background:linear-gradient(to right,var(--accent) var(--fill,0%),#ffffff30 0) center/100% 3px no-repeat}
       input::-webkit-slider-thumb{appearance:none;border-radius:50%;width:9px;height:9px;background:transparent}
@@ -96,42 +106,43 @@
       #lyrics{position:relative;z-index:2;flex:1;min-height:0;border-top:1px solid var(--hairline);background:var(--drawer-bg);overflow:hidden}
       #lyrics[hidden]{display:none}
       #lyric-view{position:relative;height:100%;overflow:hidden;padding:0 15px;
-        -webkit-mask-image:linear-gradient(transparent 0%,#000 18%,#000 80%,transparent 100%);
-        mask-image:linear-gradient(transparent 0%,#000 18%,#000 80%,transparent 100%)}
-      #lyric-track{position:relative;will-change:transform;transition:transform 360ms cubic-bezier(.22,.82,.2,1);padding:10px 0 64px}
+        -webkit-mask-image:linear-gradient(transparent 0%,#000 16%,#000 82%,transparent 100%);
+        mask-image:linear-gradient(transparent 0%,#000 16%,#000 82%,transparent 100%)}
+      #lyric-track{position:relative;will-change:transform;transition:transform 360ms cubic-bezier(.22,.82,.2,1);padding:12px 0 56px}
       #lyric-track.instant{transition:none}
-      .l-line{display:block;width:calc(100% + 16px);height:auto;border-radius:8px;text-align:left;padding:5px 8px;margin:2px -8px;
+      .l-line{display:block;place-items:normal;width:calc(100% + 16px);height:auto;border-radius:8px;text-align:left;padding:5px 8px;margin:2px -8px;
         color:var(--ink-dim);transition:color 220ms ease,background 140ms ease}
+      .l-line:active{transform:none}
       .l-line:hover{background:var(--hover);color:var(--ink)}
       .l-line.plain{cursor:default;color:var(--ink-near)}
       .l-line.plain:hover{background:transparent;color:var(--ink-near)}
       .l-line.near{color:var(--ink-near)}
       .l-line.far{color:var(--ink-far)}
       .l-line.active{color:var(--ink)}
-      .l-main{display:block;font-size:13.5px;font-weight:600;line-height:1.38;white-space:pre-wrap;overflow-wrap:break-word;
-        transform-origin:left center;transform:scale(.96);transition:transform 300ms cubic-bezier(.22,.82,.2,1)}
-      .l-line.active .l-main{font-size:15px;font-weight:700;transform:scale(1)}
+      .l-main{display:block;font-size:13px;font-weight:400;line-height:1.48;letter-spacing:.01em;white-space:pre-wrap;overflow-wrap:break-word;
+        transform-origin:left center;transform:scale(.97);transition:transform 300ms cubic-bezier(.22,.82,.2,1)}
+      .l-line.active .l-main{font-size:14.5px;font-weight:600;line-height:1.42;letter-spacing:.005em;transform:scale(1)}
       .l-line.active .w{background:linear-gradient(98deg,var(--ink) calc(var(--p,0%) * 1.18 - 18%),var(--ink-dim) calc(var(--p,0%) * 1.18));
         -webkit-background-clip:text;background-clip:text;color:transparent}
-      .l-sub{display:block;font-size:11.5px;font-weight:500;line-height:1.35;margin-top:2px;color:var(--sub);opacity:.74;white-space:pre-wrap}
-      .l-line.active .l-sub{opacity:.94}
-      .l-roma{display:block;font-size:11px;line-height:1.25;margin-bottom:1px;color:var(--sub);opacity:.66;white-space:pre-wrap}
-      .l-dots{display:flex;align-items:center;gap:6px;padding:8px 0 4px;height:26px}
-      .l-dots i{display:block;width:6px;height:6px;border-radius:50%;background:var(--accent);opacity:.26;transform:scale(.85);
+      .l-sub{display:block;font-size:11.5px;font-weight:400;line-height:1.4;margin-top:3px;color:var(--sub);opacity:.76;white-space:pre-wrap}
+      .l-line.active .l-sub{opacity:.92}
+      .l-roma{display:block;font-size:10.5px;font-weight:400;line-height:1.3;letter-spacing:.02em;margin-bottom:1px;color:var(--sub);opacity:.66;white-space:pre-wrap}
+      .l-source{margin-top:12px;font-size:11px;font-weight:400;color:var(--sub);opacity:.55;letter-spacing:.02em}
+      .l-dots{display:flex;align-items:center;gap:6px;padding:6px 0 6px;height:24px;overflow:hidden;
+        transition:height 260ms ease,padding 260ms ease,opacity 220ms ease}
+      .l-dots.done{height:0;padding:0;opacity:0}
+      .l-dots i{display:block;width:5.5px;height:5.5px;border-radius:50%;background:var(--accent);opacity:.26;transform:scale(.85);
         transition:opacity 200ms ease,transform 200ms ease}
       .l-dots i.on{opacity:1;transform:scale(1.12)}
-      .l-empty{height:140px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;color:var(--sub)}
-      .l-empty strong{font-size:13px;font-weight:600;color:var(--ink);opacity:.82}
+      .l-empty{height:136px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;color:var(--sub)}
+      .l-empty strong{font-size:13px;font-weight:500;color:var(--ink);opacity:.82}
       .l-empty .l-retry{width:auto;height:auto;border-radius:999px;padding:4px 12px;font-size:12px;background:var(--hover);color:var(--ink)}
       .l-empty .l-retry:hover{background:var(--accent);color:#fff}
-      #lyric-bar{position:absolute;left:12px;right:10px;bottom:8px;z-index:4;display:flex;align-items:center;justify-content:space-between;
+      #lyric-bar{position:absolute;right:10px;bottom:8px;z-index:4;display:flex;align-items:center;
         pointer-events:none;opacity:0;transform:translateY(3px);transition:opacity 160ms ease,transform 160ms ease}
       #lyrics:hover #lyric-bar,#lyrics:focus-within #lyric-bar{opacity:1;transform:translateY(0)}
-      #lyric-source{font-size:11px;color:var(--sub);background:var(--pill-bg);border:1px solid var(--pill-border);
-        padding:2px 7px;border-radius:999px;backdrop-filter:blur(8px)}
-      #lyric-source:empty{display:none}
-      #lyric-pills{display:flex;gap:4px;margin-left:auto;pointer-events:auto}
-      #lyric-pills button{width:auto;height:22px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;
+      #lyric-pills{display:flex;gap:4px;pointer-events:auto}
+      #lyric-pills button{width:auto;height:22px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:500;
         color:var(--sub);background:var(--pill-bg);border:1px solid var(--pill-border);backdrop-filter:blur(8px)}
       #lyric-pills button:hover{color:var(--ink);background:var(--pill-bg)}
       #lyric-pills button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
@@ -147,7 +158,7 @@
       [data-apple] :is(#artist,time,#tools button){color:var(--sub)}
       [data-apple] button{color:inherit}
       [data-apple] button:hover,[data-apple] #tools button:hover{background:var(--hover);color:var(--ink)}
-      [data-apple] #tools button[aria-pressed=true]{color:var(--accent)}
+      [data-apple] #tools button[aria-pressed=true],[data-apple] #tools button[aria-pressed=true]:hover{color:var(--accent)}
       [data-apple] #tools #close:hover{background:#d34054;color:white}
       [data-apple] #toggle{background:var(--ink);color:var(--surface)}
       [data-apple] #toggle:hover{background:var(--accent);color:white}
@@ -164,8 +175,9 @@
       .compact time,.compact #tools{display:none}
       .compact #controls{margin:0;gap:1px}
       .compact #toggle{width:32px;height:32px}
-      .compact #tools{position:static;grid-column:2;grid-row:1}
-      .compact #tools button{width:22px;height:22px}
+      .compact #tools{position:static;grid-column:2;grid-row:1;gap:1px}
+      .compact #tools button{width:22px;height:22px;border-radius:6px}
+      .compact #tools svg{width:13.5px;height:13.5px}
       .compact #head:hover #tools,.compact.show #tools{display:flex}
       .compact #head:hover #meta,.compact.show #meta{display:none}
       .compact input{position:absolute;bottom:0;left:14px;width:calc(100% - 28px);height:8px;background-size:100% 2px}
@@ -176,7 +188,7 @@
         <div id="art" title="双击显示主窗口">♫<img hidden alt="" referrerpolicy="no-referrer"></div>
         <div id="info">
           <div id="meta"><div id="title">NiceNCM</div><div id="artist">暂无播放</div></div>
-          <div id="tools"><button id="lyrics-btn" title="显示歌词" aria-label="显示歌词" aria-pressed="false"><span>词</span></button>${button('pin','置顶')}${button('mode','极简模式','compact')}${button('main','显示主窗口')}${button('close','关闭迷你播放器')}</div>
+          <div id="tools">${button('lyrics-btn','显示歌词','lyrics')}${button('pin','置顶')}${button('mode','极简模式','compact')}${button('main','显示主窗口')}${button('close','关闭迷你播放器')}</div>
           <div id="controls"><time id="elapsed">0:00</time>${button('prev','上一首')}${button('toggle','播放','play')}${button('next','下一首')}<time id="total">0:00</time></div>
         </div>
         <input type="range" aria-label="播放进度" min="0" value="0" step="0.1">
@@ -184,7 +196,6 @@
       <section id="lyrics" aria-label="歌词" hidden>
         <div id="lyric-view"><div id="lyric-track"></div></div>
         <div id="lyric-bar">
-          <span id="lyric-source"></span>
           <div id="lyric-pills">
             <button id="trans" title="翻译" aria-label="翻译" aria-pressed="true" hidden>译</button>
             <button id="roma" title="罗马音" aria-label="罗马音" aria-pressed="false" hidden>音</button>
@@ -195,7 +206,7 @@
 
     const $ = selector => body.querySelector(selector);
     const seek = $('input'), image = $('img'), lyricsBox = $('#lyrics');
-    const lyricView = $('#lyric-view'), lyricTrack = $('#lyric-track'), lyricSource = $('#lyric-source');
+    const lyricView = $('#lyric-view'), lyricTrack = $('#lyric-track');
     const transBtn = $('#trans'), romaBtn = $('#roma'), metaEl = $('#meta'), titleEl = $('#title'), artistEl = $('#artist');
     image.onerror = () => { image.hidden = true; };
 
@@ -284,7 +295,6 @@
       romaBtn.hidden = !hasRoma;
       transBtn.setAttribute('aria-pressed', prefs.translation);
       romaBtn.setAttribute('aria-pressed', prefs.romanization);
-      lyricSource.textContent = doc.source || '';
 
       function showEmpty(message, retryable) {
         const box = root.document.createElement('div');
@@ -338,6 +348,12 @@
           row.appendChild(sub);
         }
         lyricTrack.appendChild(row);
+      }
+      if (doc.source) {
+        const src = root.document.createElement('div');
+        src.className = 'l-source';
+        src.textContent = '歌词来源：' + doc.source;
+        lyricTrack.appendChild(src);
       }
       root.requestAnimationFrame(() => lyricTrack.classList.remove('instant'));
       updateLyricsFrame();
@@ -403,6 +419,7 @@
 
       const intro = $('#l-intro');
       if (intro) {
+        intro.classList.toggle('done', idx >= 0);
         const frac = Math.min(1, pos / Math.max(0.1, doc.lines[0].time));
         const dots = intro.children;
         for (let i = 0; i < dots.length; i++) {
