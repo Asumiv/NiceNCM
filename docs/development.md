@@ -194,7 +194,7 @@ themes/
 plugins/NiceNCM/       共用顶栏按钮、状态面板与控制中心入口
 examples/ApiDemo/      官方插件自检示例
 installer/             Windows WPF 安装器源码（C# / XAML / manifest / 构建脚本）
-third_party/           CEF 91 头文件、MinHook、AMLL TTML、fflate
+third_party/           CEF 91 头文件、MinHook 1.3.4、AMLL TTML、fflate
 tools/                 JS/DLL 构建脚本（build-js.mjs、build.mjs）与诊断工具
 test/                  Node 集成测试与 C++ 原生测试固件
 test-utils/            页面模拟与 SDK 假 native/网络环境

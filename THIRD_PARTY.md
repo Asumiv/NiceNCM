@@ -24,7 +24,7 @@ AGPL-3.0-only；原始许可证全文保留在文件开头。NiceNCM 只调用�
 
 - `third_party/cef/`：CEF 91.1.23 C API 头文件，保留原始 BSD 风格版权声明，详见
   `third_party/cef/README.md`。
-- `third_party/minhook/`：MinHook 1.3.3，BSD 2-Clause，详见
+- `third_party/minhook/`：MinHook 1.3.4，BSD 2-Clause，详见
   `third_party/minhook/README.md` 与 `third_party/minhook/LICENSE.txt`。
 
 ## LRCLIB

@@ -27,7 +27,7 @@ npm test
 .\build.ps1 --check-plugins --check-updates --check-window-frame
 ```
 
-- `/W4 /WX` 严格零警告编译 MinHook 与 `native/*.cpp` 并链接 `build/msimg32.dll`；
+- 以 `/W3` 零警告编译 MinHook 1.3.4、以 `/W4 /WX` 严格零警告编译 `native/*.cpp` 并链接 `build/msimg32.dll`；
 - 运行 `test/plugins-native.cpp`、`test/update-check-native.cpp`、`test/window-frame-native.cpp` 原生固件测试（可选加 `--check-smtc` 验证 `test/smtc.cpp`）；
 - 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v0.12.0-Installer.exe`）。
 
