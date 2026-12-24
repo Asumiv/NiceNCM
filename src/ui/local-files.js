@@ -31,7 +31,10 @@
       }
       if (!songs.length) { report("无法读取本地音乐，请检查文件是否存在及格式是否受支持。"); return; }
       try {
-        await player.play(songs[0], { queue: player.getState().queue.concat(songs), source: "local" });
+        var existing = player.getState().queue;
+        var seen = new Set(existing.map(function (item) { return String(item.id); }));
+        var added = songs.filter(function (item) { return !seen.has(String(item.id)); });
+        await player.play(songs[0], { queue: existing.concat(added), source: "local" });
         if (disposed || current !== version) return;
         root.dispatchEvent(new root.CustomEvent("nicencm:localmusic"));
         if (failed) report("已打开 " + songs.length + " 首本地音乐，" + failed + " 个文件读取失败。");

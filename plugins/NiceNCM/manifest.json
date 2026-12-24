@@ -3,7 +3,7 @@
   "name": "NiceNCM",
   "slug": "NiceNCM",
   "version": "0.11.0",
-  "description": "提供 NiceNCM 音乐 SDK、Spotify 接管界面入口以及原版状态与设置面板。",
+  "description": "提供 NiceNCM 音乐 SDK、Spotify 与 Apple Music 主题界面入口，以及原版状态、迷你播放器与控制中心面板。",
   "injects": {
     "Main": [{ "file": "main.js" }]
   }

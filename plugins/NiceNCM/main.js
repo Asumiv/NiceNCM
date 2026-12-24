@@ -168,8 +168,9 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
 
   function applyPreferences() {
     const rgb = getComputedStyle(host).color.match(/\d+/g);
+    const autoDark = inTheme ? ui.colorScheme === 'dark' : Number(rgb?.[1]) > 160;
     panel.classList.toggle('dark', preferences.theme === 'dark' ||
-      (preferences.theme === 'auto' && Number(rgb?.[1]) > 160));
+      (preferences.theme === 'auto' && autoDark));
     center.setDark(panel.classList.contains('dark'));
     trigger.classList.toggle('highlight', preferences.highlight);
     for (const input of themes) input.checked = input.value === preferences.theme;

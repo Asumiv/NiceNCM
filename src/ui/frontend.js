@@ -4,15 +4,41 @@
   const pending = 'NiceNCM.mountPending';
   const errorKey = 'NiceNCM.startError';
   let settings = app.sdk.themeSettings.create('spotify', spotifySettings);
-  let renderer, lastError, dialog, session, cleanup, starting, failed = false;
+  const themes = new Map();
+  if (typeof appleMusicTheme === 'object' && appleMusicTheme && typeof appleMusicTheme.mount === 'function')
+    themes.set('apple', appleMusicTheme);
+  let lastError, dialog, session, cleanup, starting, failed = false;
   const mode = () => app._entry?.active ? (app._entry.mode || 'spotify') : 'original';
+  const palettes = {
+    spotify: {
+      dark: { rose:'#ff526a', green:'#1ed760', blue:'#74caff', violet:'#c5a6ff', peach:'#ffa487' },
+      light: { rose:'#d62845', green:'#0d8a3f', blue:'#0b74b8', violet:'#6d3fd4', peach:'#c4512b' }
+    },
+    apple: {
+      dark: { blue:'#0a84ff', rose:'#fa233b', green:'#30d158', violet:'#bf5af2', peach:'#ff9f0a' },
+      light: { blue:'#007aff', rose:'#d60017', green:'#248a3d', violet:'#8944ab', peach:'#c93400' }
+    }
+  };
+  function colorScheme() {
+    const appearance = settings.get().appearance;
+    if (appearance === 'system') return root.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    return appearance === 'light' ? 'light' : 'dark';
+  }
+  function accentColor(scheme = colorScheme()) {
+    const current = mode();
+    const map = (palettes[current] || palettes.spotify)[scheme] || palettes.spotify.dark;
+    const picked = settings.get().accent;
+    return map[picked] || (current === 'apple' ? map.blue : map.green);
+  }
 
   app.themes = Object.freeze({
     register(theme) {
-      if (renderer || theme.apiVersion !== app.sdkVersion || typeof theme.mount !== 'function')
+      const id = theme?.id || 'spotify';
+      if (themes.has(id) || theme?.apiVersion !== app.sdkVersion || typeof theme.mount !== 'function')
         throw new Error('不兼容的主题');
-      renderer = theme;
-    }
+      themes.set(id, theme);
+    },
+    list() { return Array.from(themes.keys()); }
   });
 
   let returning, entering, stopOriginal;
@@ -84,66 +110,69 @@
     const shadow = host.attachShadow({ mode: 'open' });
     const groups = [
       ['visual','外观','M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7c-1.3-1-.8-3.3 1-3.3h3a3 3 0 0 0 3-3 9 9 0 0 0-9-8ZM7 11h.4M10 7.5h.4M15 8h.4'],
-      ['library','音乐库与主页','M4 4v16M9 4v16M14 5l6 14'],
+      ['library', mode() === 'apple' ? '音乐库' : '音乐库与主页','M4 4v16M9 4v16M14 5l6 14'],
       ['lyrics','播放页与歌词','M3 12v1m4-6v10m5-14v18m5-14v10m4-6v2'],
       ['service','NowPlaying','M3 16V5h18v11H3Zm5 4h8m-4-4v4']
     ];
-    const colors = { rose:'#ff526a', green:'#1ed760', blue:'#74caff', violet:'#c5a6ff', peach:'#ffa487' };
+    const colors = (palettes[mode()] || palettes.spotify).dark;
     shadow.innerHTML = `<style>
       * { box-sizing:border-box }
       [hidden] { display:none!important }
-      dialog { --accent:#1ed760; width:min(756px,calc(100vw - 40px)); height:min(494px,calc(100vh - 44px));
+      dialog { --accent:#1ed760; --bg:#1b1b1b; --nav:#141414; --ink:#f6f6f6; --sub:#aaa; --line:#ffffff10; --control:#303030; --track:#111; --active:#393939; --off:#505050;
+        width:min(756px,calc(100vw - 40px)); height:min(494px,calc(100vh - 44px));
         max-width:none; max-height:none; padding:0; overflow:hidden; border:1px solid #ffffff1a;
-        background:#1b1b1b; color:#f6f6f6; color-scheme:dark; font:14px/1.5 "Microsoft YaHei UI",sans-serif;
+        background:var(--bg); color:var(--ink); color-scheme:dark; font:14px/1.5 "Microsoft YaHei UI",sans-serif;
         border-radius:18px; box-shadow:0 24px 100px #000a }
+      dialog.light { --bg:#ffffff; --nav:#f5f6f8; --ink:#1c1e24; --sub:#666c78; --line:#00000012; --control:#eef0f4; --track:#eceef2; --active:#ffffff; --off:#c4c8d1;
+        border-color:#0000001a; color-scheme:light; box-shadow:0 24px 90px #0003 }
       dialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto }
       dialog::backdrop { background:#000a; backdrop-filter:blur(4px) }
-      header { display:flex; align-items:center; justify-content:space-between; padding:18px 24px; border-bottom:1px solid #ffffff10 }
+      header { display:flex; align-items:center; justify-content:space-between; padding:18px 24px; border-bottom:1px solid var(--line) }
       h2,h3,p { margin:0 }
       h2 { font-size:20px; letter-spacing:.02em }
       button,select,input { font:inherit; color:inherit; cursor:pointer; margin:0; border:none }
       button { background:transparent; padding:0 }
       :focus { outline:none; }
-      #done { padding:7px 23px; font-weight:700; border-radius:30px; color:#08150d; background:var(--accent) }
-      #done:hover { filter:brightness(1.1) }
+      #done { padding:7px 23px; font-weight:700; border-radius:30px; color:#fff; background:var(--accent) }
+      #done:hover { filter:brightness(1.08) }
       .layout { display:grid; grid-template-columns:190px minmax(0,1fr); min-height:0 }
-      nav { padding:20px 12px; background:#141414; overflow:auto }
+      nav { padding:20px 12px; background:var(--nav); overflow:auto }
       nav button { display:flex; align-items:center; gap:11px; width:100%; padding:12px 14px; margin-bottom:5px;
-        border-radius:9px; font-weight:500; color:#bebebe; white-space:nowrap }
+        border-radius:9px; font-weight:500; color:var(--sub); white-space:nowrap }
       nav svg { width:19px; height:19px; flex:none }
-      nav button:hover { color:white; background:#ffffff09 }
-      nav button[aria-selected=true] { color:var(--accent); background:#ffffff0e; font-weight:700 }
+      nav button:hover { color:var(--ink); background:#8881 }
+      nav button[aria-selected=true] { color:var(--accent); background:#8882; font-weight:700 }
       section { padding:21px 28px; min-width:0; overflow:auto }
       ::-webkit-scrollbar { width:5px; height:5px }
-      ::-webkit-scrollbar-thumb { background:#ffffff35; border-radius:6px }
-      h3 { color:#aaa; font-size:12px; font-weight:600; margin:0 0 6px; letter-spacing:.05em }
+      ::-webkit-scrollbar-thumb { background:#8885; border-radius:6px }
+      h3 { color:var(--sub); font-size:12px; font-weight:600; margin:0 0 6px; letter-spacing:.05em }
       .row+h3 { margin-top:20px }
       .row { min-height:47px; display:flex; align-items:center; gap:12px; padding:6px 0 }
       #library .row { min-height:42px }
-      .row+.row { border-top:1px solid #ffffff0f }
+      .row+.row { border-top:1px solid var(--line) }
       .row>span:first-child { flex:1; min-width:0 }
       label.row { cursor:pointer }
-      select { font-size:13px; padding:7px 10px; border:1px solid #ffffff10; border-radius:8px; background:#303030; width:152px }
-      .choices { display:flex; gap:4px; padding:3px; background:#111; border-radius:9px }
-      .choices button { padding:5px 13px; color:#aaa; font-size:13px; border-radius:7px }
-      .choices button[aria-pressed=true] { color:white; background:#393939; box-shadow:0 1px 4px #0004 }
-      .swatches { display:flex; align-items:center; gap:14px; padding-right:4px; font-size:12px; color:#bdbdbd }
+      select { font-size:13px; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:var(--control); width:152px }
+      .choices { display:flex; gap:4px; padding:3px; background:var(--track); border-radius:9px }
+      .choices button { padding:5px 13px; color:var(--sub); font-size:13px; border-radius:7px }
+      .choices button[aria-pressed=true] { color:var(--ink); background:var(--active); box-shadow:0 1px 4px #0002 }
+      .swatches { display:flex; align-items:center; gap:14px; padding-right:4px; font-size:12px; color:var(--sub) }
       .swatches button { width:22px; height:22px; background:var(--color); border-radius:50% }
-      .swatches button[aria-pressed=true] { box-shadow:0 0 0 3px #1b1b1b,0 0 0 5px var(--color) }
+      .swatches button[aria-pressed=true] { box-shadow:0 0 0 3px var(--bg),0 0 0 5px var(--color) }
       .swatches button:hover { transform:scale(1.1) }
       input { appearance:none; -webkit-appearance:none; flex:none }
-      input[type=checkbox] { position:relative; width:38px; height:22px; border-radius:12px; background:#505050 }
-      input[type=checkbox]::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#eee }
+      input[type=checkbox] { position:relative; width:38px; height:22px; border-radius:12px; background:var(--off) }
+      input[type=checkbox]::after { content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff }
       input:checked { background:var(--accent) }
-      input:checked::after { transform:translateX(16px); background:#101010 }
+      input:checked::after { transform:translateX(16px); background:#fff }
       input[type=range] { width:min(162px,30vw); height:24px; background:transparent }
-      input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:3px; background:linear-gradient(to right,var(--accent) var(--fill),#494949 var(--fill)) }
-      input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; background:#fff; width:13px; height:13px; border-radius:50%; margin-top:-4.5px }
-      output { min-width:52px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; color:#d5d5d5 }
-      .hint,small,#np-status { display:block; font-size:12px; line-height:1.7; color:#a7a7a7; overflow-wrap:anywhere }
+      input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:3px; background:linear-gradient(to right,var(--accent) var(--fill),var(--off) var(--fill)) }
+      input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; background:var(--ink); width:13px; height:13px; border-radius:50%; margin-top:-4.5px }
+      output { min-width:52px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; color:var(--sub) }
+      .hint,small,#np-status { display:block; font-size:12px; line-height:1.7; color:var(--sub); overflow-wrap:anywhere }
       .hint { margin-bottom:16px }
-      #np-status { margin-top:16px; background:#ffffff07; padding:12px; border-radius:8px }
-      [role=alert]:not(:empty) { padding:10px 20px; color:#ffadb3; overflow-wrap:anywhere }
+      #np-status { margin-top:16px; background:var(--nav); padding:12px; border-radius:8px }
+      [role=alert]:not(:empty) { padding:10px 20px; color:#ff6b7a; overflow-wrap:anywhere }
       @media(max-width:700px) {
         .layout { grid-template-columns:100%; grid-template-rows:auto minmax(0,1fr) }
         nav { display:flex; padding:8px; gap:4px }
@@ -200,7 +229,9 @@
     const paintFields = [];
     const alertNode = shadow.querySelector('[role=alert]');
     function paint(values) {
-      dialog.style.setProperty('--accent', colors[values.accent] || colors.green);
+      const scheme = colorScheme();
+      dialog.classList.toggle('light', scheme === 'light');
+      dialog.style.setProperty('--accent', accentColor(scheme));
       for (const fn of paintFields) fn(values);
     }
     function update(id, value) {
@@ -417,8 +448,9 @@
 
   async function mount(storage, mode) {
     app._entry = Object.freeze({ active: true, storage, mode });
-    const skin = mode === 'apple' ? appleMusicTheme : renderer;
-    if (mode === 'apple') settings = app.sdk.themeSettings.create(mode, skin.fields);
+    const skin = themes.get(mode);
+    if (!skin) throw new Error('未注册的主题：' + mode);
+    if (skin.fields) settings = app.sdk.themeSettings.create(mode, skin.fields);
     const routeTray = app._native.routeSpotifyTray;
     let retry;
     if (!routeTray()) {
@@ -446,23 +478,45 @@
     routeTray();
     const files = app._localFiles.attach();
     await app.sdk.window.initialize();
-    if (failed) return;
+    if (failed) { files.dispose(); return; }
     const host = document.createElement('div');
     host.id = 'nicencm-' + mode;
     document.body.appendChild(host);
     session = app.sdk.music.createSession({
       whenReady: app.whenReady, persist: true, getCloseBehavior: () => settings.get().closeBehavior
     });
+    const syncMiniAppearance = () => app._mini?.setAppearance?.(colorScheme(), accentColor());
+    const unsubMiniSettings = settings.subscribe(syncMiniAppearance);
+    const mediaQuery = root.matchMedia?.('(prefers-color-scheme: light)');
+    const onSchemeChange = () => syncMiniAppearance();
+    if (mediaQuery) {
+      if (mediaQuery.addEventListener) mediaQuery.addEventListener('change', onSchemeChange);
+      else mediaQuery.addListener?.(onSchemeChange);
+    }
+    syncMiniAppearance();
+    const tearDown = () => {
+      unsubMiniSettings();
+      if (mediaQuery) {
+        if (mediaQuery.removeEventListener) mediaQuery.removeEventListener('change', onSchemeChange);
+        else mediaQuery.removeListener?.(onSchemeChange);
+      }
+    };
     root.addEventListener('pagehide', () => {
       clearTimeout(starting);
+      tearDown();
       try { cleanup?.(); } finally { session.dispose({ unloading: true }).catch(console.error); }
     }, { once: true });
     cleanup = await skin.mount({
       root: host.attachShadow({ mode: 'open' }), sdk: app.sdk, music: session.view,
-      theme: { id: mode, name: skin.name, settings,
-        setMiniAppearance: mode === 'apple' ? app._mini.setAppearance : undefined }
+      theme: { id: mode, name: skin.name, settings, setMiniAppearance: app._mini.setAppearance }
     });
-    if (failed) return;
+    if (failed) {
+      tearDown();
+      try { cleanup?.(); } catch (_) {}
+      files.dispose();
+      session.dispose({ unloading: true }).catch(() => {});
+      return;
+    }
     try { root.document.title = skin.name + ' · NiceNCM'; } catch (_) {}
     app._mini.spotify(session.view.player, session.view);
     app._globalHotkeys.start(app.sdk.player.getActiveSession());
@@ -525,11 +579,8 @@
     start, setMode, openSettings,
     get lastError() { return lastError; },
     get mode() { return mode(); },
-    get colorScheme() {
-      const appearance = settings.get().appearance;
-      if (appearance === 'system') return root.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-      return appearance === 'light' ? 'light' : 'dark';
-    },
+    get colorScheme() { return colorScheme(); },
+    get accentColor() { return accentColor(); },
     get music() { return session?.view; }
   });
 })(framework, window);

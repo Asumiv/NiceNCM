@@ -15,7 +15,8 @@
     return '<button id="' + id + '" title="' + label + '" aria-label="' + label + '">' + icon(name) + '</button>';
   }
   function time(n) {
-    return Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
+    const total = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
   }
   app._startMiniPlayer = async function (token) {
     const { settings, save, placement, call } = app._mini;
@@ -201,10 +202,17 @@
     image.draggable = false;
     body.onmousedown = event => {
       if (event.button || event.target.closest('button,input')) return;
-      body.onmousemove = move => {
-        if (!(move.buttons & 1)) { body.onmousemove = null; return; }
-        if (Math.hypot(move.screenX - event.screenX, move.screenY - event.screenY) < 4) return;
+      const clearDrag = () => {
         body.onmousemove = null;
+        root.removeEventListener('mouseup', clearDrag);
+        root.removeEventListener('blur', clearDrag);
+      };
+      root.addEventListener('mouseup', clearDrag);
+      root.addEventListener('blur', clearDrag);
+      body.onmousemove = move => {
+        if (!(move.buttons & 1)) { clearDrag(); return; }
+        if (Math.hypot(move.screenX - event.screenX, move.screenY - event.screenY) < 4) return;
+        clearDrag();
         call('dragWindow').then(() => call('getWindowPosition')).then(({ x, y }) => {
           if (Number.isFinite(x) && Number.isFinite(y)) save(prefs = { ...prefs, x, y });
         }).catch(app.log);

@@ -48,7 +48,7 @@
       #cc-close { margin-left:auto; background:var(--track); width:30px; height:30px }
       .cc-body { overflow:auto; padding:0 2px 22px; scrollbar-width:thin; flex:1; min-height:0 }
       .cc-body p { color:var(--dim); font-size:13px; margin:0 0 15px }
-      .cc-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-bottom:12px }
+      .cc-pair { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:12px }
       .cc-card { position:relative; display:flex; flex-direction:column; min-width:0; border-radius:12px; border:1px solid var(--line); overflow:hidden }
       .cc-card[data-active=true] { border-color:var(--accent) }
       .cc-card:has(.cc-theme:not([aria-disabled=true]):hover) { background:var(--tint); border-color:var(--accent) }
@@ -109,7 +109,7 @@
         .cc-brand,#control-center nav small,#control-center nav button svg { display:none }
         .cc-content { padding:14px 14px 0 }
         .cc-art { height:84px }
-        .cc-pair { gap:8px }
+        .cc-pair { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
         .cc-name { padding:8px; font-size:13px }
       }
     </style>
@@ -182,11 +182,12 @@
     }
     for (const name of ['compact', 'pinned']) {
       $('#mini-' + name).onclick = () => {
+        if (!app._mini) return;
         app._mini.configure({ [name]: !app._mini.settings()[name] });
         refreshMini();
       };
     }
-    $('#mini-reset').onclick = () => app._mini.configure({ x: null, y: null });
+    $('#mini-reset').onclick = () => { if (app._mini) app._mini.configure({ x: null, y: null }); };
     window.addEventListener('storage', event => {
       if (dialog.open && event.key === 'NiceNCM.mini.v1') refreshMini();
     });

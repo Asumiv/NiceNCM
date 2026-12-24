@@ -29,14 +29,16 @@
 
   function paint(host, state, onAction, popup) {
     var shadow = host.attachShadow({ mode: "open" });
+    var accent = /^#[0-9a-f]{3,8}$/i.test(state.accent || "") ? state.accent : (state.light ? "#087743" : "#1ed760");
+    var toggleInk = state.light ? "#ffffff" : "#101010";
     host.dataset.scheme = state.light ? "light" : "dark";
     host.style.cssText = popup ? "display:block;width:100%;height:100%;" :
       "position:fixed;inset:0;z-index:2147483647;pointer-events:none;";
     shadow.innerHTML = `<style>
       :host { font:13px/1.35 "Segoe UI","Microsoft YaHei UI",sans-serif; color-scheme:dark; color:#fff;
-        --line:#ffffff1c; --muted:#b3b3b3; --hover:#ffffff14; --liked:#1ed760; }
+        --line:#ffffff1c; --muted:#b3b3b3; --hover:#ffffff14; --liked:${accent}; --accent:${accent}; }
       :host([data-scheme="light"]) { color-scheme:light; color:#172026;
-        --line:#142f441c; --muted:#516069; --hover:#142f4410; --liked:#087743; }
+        --line:#142f441c; --muted:#516069; --hover:#142f4410; --liked:${accent}; --accent:${accent}; }
       * { box-sizing:border-box; }
       #panel {
         position:${popup ? "relative" : "absolute"};
@@ -49,9 +51,9 @@
       .track,.transport,footer,button { display:flex; align-items:center; }
       .track { gap:12px; padding:10px 12px 0 16px; min-width:0; }
       .art { flex:none; width:48px; height:48px; border-radius:6px; overflow:hidden;
-        background:radial-gradient(circle,#141414 2px,#1ed760 2.5px 7px,transparent 7.5px),
+        background:radial-gradient(circle,#141414 2px,var(--accent) 2.5px 7px,transparent 7.5px),
           radial-gradient(circle,#181818 8px,#353535 9px,#141414 10px,#303030 12px,#141414 13px,#323232 15px,#141414 16px 19px,transparent 19.5px),
-          linear-gradient(145deg,#4ca880,#16372e); box-shadow:0 2px 7px #0002; }
+          linear-gradient(145deg,#353944,#171a20); box-shadow:0 2px 7px #0002; }
       .art img { display:block; width:100%; height:100%; object-fit:cover; }
       .meta { flex:1; min-width:0; }
       .meta div { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -68,8 +70,8 @@
       .track button span,.transport span { display:none; }
       .transport { justify-content:center; gap:20px; padding-bottom:4px; }
       .transport button:hover { transform:scale(1.06); }
-      [data-action="toggle"] { width:42px; height:42px; color:#101010; background:#1ed760; }
-      [data-action="toggle"]:hover { background:#3be477; }
+      [data-action="toggle"] { width:42px; height:42px; color:${toggleInk}; background:var(--accent); }
+      [data-action="toggle"]:hover { filter:brightness(1.1); background:var(--accent); }
       [data-action="toggle"] svg { width:22px; height:22px; stroke-width:2.5; }
       button:active,.transport button:active { transform:scale(.96); }
       footer { border-top:1px solid var(--line); margin:0 10px; gap:4px; }
@@ -193,7 +195,9 @@
     }
     positionPopup(bounds, root.__NiceNCMTrayPoint);
     function isCurrent() {
-      return !closing && JSON.parse(root.localStorage.getItem(stateKey))?.token === token;
+      if (closing) return false;
+      try { return JSON.parse(root.localStorage.getItem(stateKey))?.token === token; }
+      catch (_) { return false; }
     }
     async function show() {
       var native = namespace._native, size = { x: bounds.width, y: bounds.height };
