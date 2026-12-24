@@ -30,6 +30,11 @@ int main() {
     assert(query(R"("op":"rename","path":"sub/test","to":"sub/ok")") == success);
     assert(query(R"("op":"list","path":"sub")").find("\"name\":\"ok\"") != std::string::npos);
     assert(query(R"("op":"exists","path":"sub/ok")") == success);
+    assert(query(R"("op":"list","path":"sub/")").find("\"name\":\"ok\"") != std::string::npos);
+    assert(query(R"("op":"write","path":"sub/comp.json","data":"e30=")") == success);
+    assert(query(R"("op":"remove","path":"sub/comp.json")") == success);
+    assert(rejected(query(R"("op":"write","path":"sub/COM1.txt","data":"AA==")")));
+    assert(rejected(query(R"("op":"write","path":"sub/LPT9","data":"AA==")")));
     assert(rejected(query(R"("op":"rename","path":"sub/ok","to":"../bad")")));
     assert(rejected(query(R"("op":"write","path":"C:/bad","data":"AA==")")));
     assert(rejected(query(R"("op":"write","path":"../bad","data":"AA==")")));

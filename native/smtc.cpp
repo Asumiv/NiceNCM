@@ -185,7 +185,13 @@ void worker() {
         b.owner = state.owner;
         b.track = ok ? state.track : 0;
         b.lastSeen = Clock::now();
-        session.last = std::move(state);
+        if (ok) {
+            session.last = std::move(state);
+        } else {
+            session.last = {};
+            session.last.owner = state.owner;
+            session.last.sequence = state.sequence;
+        }
         b.outgoing.notify_all();
         job->done.set_value(ok);
     }

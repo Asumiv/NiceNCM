@@ -13,18 +13,22 @@
 namespace nicencm::log {
 
 void line(const wchar_t* format, ...) {
-    wchar_t path[32768];
-    const DWORD pathLength = GetEnvironmentVariableW(
-        L"NICENCM_LOG", path, static_cast<DWORD>(ARRAYSIZE(path)));
-    if (pathLength == 0 || pathLength >= ARRAYSIZE(path)) return;
+    const DWORD pathNeeded = GetEnvironmentVariableW(L"NICENCM_LOG", nullptr, 0);
+    if (pathNeeded == 0 || pathNeeded > 32768) return;
+    std::wstring path(pathNeeded, L'\0');
+    const DWORD pathLength = GetEnvironmentVariableW(L"NICENCM_LOG", path.data(), pathNeeded);
+    if (pathLength == 0 || pathLength >= pathNeeded) return;
+    path.resize(pathLength);
 
     wchar_t message[2048];
+    message[0] = L'\0';
     va_list args;
     va_start(args, format);
-    const int messageLength = _vsnwprintf_s(
+    int messageLength = _vsnwprintf_s(
         message, ARRAYSIZE(message), _TRUNCATE, format, args);
     va_end(args);
-    if (messageLength < 0) return;
+    if (messageLength < 0) messageLength = static_cast<int>(wcslen(message));
+    if (messageLength == 0) return;
 
     SYSTEMTIME time{};
     GetLocalTime(&time);
@@ -55,7 +59,7 @@ void line(const wchar_t* format, ...) {
     }
 
     HANDLE file = CreateFileW(
-        path, FILE_APPEND_DATA,
+        path.c_str(), FILE_APPEND_DATA,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return;

@@ -39,9 +39,11 @@ fs::path dataRoot(const std::wstring& slug) {
 }
 
 fs::path resolve(fs::path root, const std::wstring& path, bool mkdir) {
-    if (path.empty() || path == L".") return root;
-    require(path.size() <= 240 && path.find(L'\0') == std::wstring::npos);
-    const fs::path relative(path);
+    std::wstring trimmed = path;
+    while (!trimmed.empty() && (trimmed.back() == L'/' || trimmed.back() == L'\\')) trimmed.pop_back();
+    if (trimmed.empty() || trimmed == L".") return root;
+    require(trimmed.size() <= 240 && trimmed.find(L'\0') == std::wstring::npos);
+    const fs::path relative(trimmed);
     require(!relative.has_root_path());
     for (const auto& part : relative) {
         const auto& name = part.native();
@@ -50,7 +52,9 @@ fs::path resolve(fs::path root, const std::wstring& path, bool mkdir) {
         const auto stem = name.substr(0, name.find('.'));
         for (const auto reserved : {L"CON", L"NUL", L"PRN", L"AUX", L"CONIN$", L"CONOUT$"})
             require(_wcsicmp(stem.c_str(), reserved) != 0);
-        require(stem.size() != 4 || (_wcsnicmp(stem.c_str(), L"COM", 3) && _wcsnicmp(stem.c_str(), L"LPT", 3)));
+        const bool isPort = stem.size() == 4 && stem[3] >= L'0' && stem[3] <= L'9' &&
+            (_wcsnicmp(stem.c_str(), L"COM", 3) == 0 || _wcsnicmp(stem.c_str(), L"LPT", 3) == 0);
+        require(!isPort);
         root /= part;
         const auto flags = GetFileAttributesW(root.c_str());
         if (flags != INVALID_FILE_ATTRIBUTES) require(!(flags & FILE_ATTRIBUTE_REPARSE_POINT));

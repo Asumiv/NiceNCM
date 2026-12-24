@@ -163,7 +163,7 @@ Reply fetch(Channel channel, bool revalidate = false) {
         reply.timeout = GetLastError() == ERROR_WINHTTP_TIMEOUT || Clock::now() >= deadline;
         return reply;
     };
-    const HttpHandle session{WinHttpOpen(L"NiceNCM-Update", WINHTTP_ACCESS_TYPE_NO_PROXY,
+    const HttpHandle session{WinHttpOpen(L"NiceNCM-Update", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     const int budget = atom ? 1200 : 3000;
     if (!session.value || !WinHttpSetTimeouts(session.value, budget, budget, budget, budget))
@@ -314,7 +314,8 @@ const char* openRelease(std::string_view tag, bool installer) {
     const auto url = releasePageUrl(tag, installer);
     if (url.empty()) return R"({"ok":false,"error":"invalid release tag"})";
     const auto apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    if (FAILED(apartment)) return R"({"ok":false,"error":"browser unavailable"})";
+    const bool comInitialized = SUCCEEDED(apartment);
+    if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return R"({"ok":false,"error":"browser unavailable"})";
     SHELLEXECUTEINFOW open{};
     open.cbSize = sizeof(open);
     open.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
@@ -322,7 +323,7 @@ const char* openRelease(std::string_view tag, bool installer) {
     open.lpFile = url.c_str();
     open.nShow = SW_SHOWNORMAL;
     const bool success = ShellExecuteExW(&open) != FALSE;
-    CoUninitialize();
+    if (comInitialized) CoUninitialize();
     return success ? R"({"ok":true})" : R"({"ok":false,"error":"browser unavailable"})";
 }
 
@@ -349,12 +350,15 @@ std::string releaseNotesJson() {
     if (!lock.owns_lock()) return "{}";
     if (tag == g_atomTag && expires == g_atomExpiry) return g_atomJson;
     auto reply = fetch(Channel::atom);
-    g_atomJson = "{\"xml\":";
-    appendJson(g_atomJson, reply.body);
-    g_atomJson += '}';
-    g_atomTag = std::move(tag);
-    g_atomExpiry = expires;
-    return g_atomJson;
+    std::string response = "{\"xml\":";
+    appendJson(response, reply.body);
+    response += '}';
+    if (!reply.body.empty()) {
+        g_atomJson = response;
+        g_atomTag = std::move(tag);
+        g_atomExpiry = expires;
+    }
+    return response;
 }
 
 }  // namespace nicencm::update_check

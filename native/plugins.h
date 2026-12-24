@@ -89,8 +89,10 @@ inline std::wstring scanDirectory(const fs::path& root, bool metadata = false) {
         };
         try {
             if (folder.is_regular_file() && archive(dir)) {
+                auto budget = remaining;
                 data += metadata ? L"[" + stamp(dir) + L"]," :
-                    L"[" + name + L",null," + quote(base64(readBytes(dir, remaining))) + L"],";
+                    L"[" + name + L",null," + quote(base64(readBytes(dir, budget))) + L"],";
+                remaining = budget;
                 continue;
             }
             if (!folder.is_directory()) continue;
@@ -115,9 +117,10 @@ inline std::wstring scanDirectory(const fs::path& root, bool metadata = false) {
 }
 
 inline std::wstring scan(bool metadata = false) {
-    wchar_t path[32768];
-    const auto length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
-    if (!length || length >= ARRAYSIZE(path)) return {};
+    std::wstring path(32768, L'\0');
+    const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!length || length >= path.size()) return {};
+    path.resize(length);
     return scanDirectory(fs::path(path).parent_path() / L"NiceNCM" / L"Plugins", metadata);
 }
 } // namespace nicencm::plugins

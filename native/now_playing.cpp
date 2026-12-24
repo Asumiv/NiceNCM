@@ -66,10 +66,12 @@ std::set<SOCKET> g_wsClients;
 std::mutex g_tokenMutex;
 std::wstring g_token;
 HMODULE g_module = nullptr;
+std::mutex g_dirMutex;
 std::wstring g_installRoot;
 std::wstring g_outputDirectory;
 std::wstring g_settingsDirectory;
 bool g_directoriesReady = false;
+std::atomic<uint64_t> g_coverGeneration{0};
 
 std::string lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
@@ -95,28 +97,33 @@ using namespace nicencm::fields;
 
 bool jsonBooleanField(const std::string& json, const char* key, bool& output) {
     const std::string needle = std::string("\"") + key + "\"";
-    const size_t position = json.find(needle);
-    if (position == std::string::npos) return false;
-    size_t cursor = position + needle.size();
-    while (cursor < json.size() &&
-           std::isspace(static_cast<unsigned char>(json[cursor]))) {
+    size_t searchFrom = 0;
+    while (true) {
+        const size_t position = json.find(needle, searchFrom);
+        if (position == std::string::npos) return false;
+        searchFrom = position + needle.size();
+        if (position > 0 && json[position - 1] == '\\') continue;
+        size_t cursor = searchFrom;
+        while (cursor < json.size() &&
+               std::isspace(static_cast<unsigned char>(json[cursor]))) {
+            ++cursor;
+        }
+        if (cursor >= json.size() || json[cursor] != ':') continue;
         ++cursor;
+        while (cursor < json.size() &&
+               std::isspace(static_cast<unsigned char>(json[cursor]))) {
+            ++cursor;
+        }
+        if (json.compare(cursor, 4, "true") == 0) {
+            output = true;
+            return true;
+        }
+        if (json.compare(cursor, 5, "false") == 0) {
+            output = false;
+            return true;
+        }
+        return false;
     }
-    if (cursor >= json.size() || json[cursor] != ':') return false;
-    ++cursor;
-    while (cursor < json.size() &&
-           std::isspace(static_cast<unsigned char>(json[cursor]))) {
-        ++cursor;
-    }
-    if (json.compare(cursor, 4, "true") == 0) {
-        output = true;
-        return true;
-    }
-    if (json.compare(cursor, 5, "false") == 0) {
-        output = false;
-        return true;
-    }
-    return false;
 }
 
 bool jsonIntegerField(const std::string& json, const char* key, long long& output) {
@@ -224,22 +231,25 @@ std::wstring joinPath(const std::wstring& directory, const wchar_t* name) {
 }
 
 bool initializeDirectories() {
+    std::lock_guard<std::mutex> lock(g_dirMutex);
     if (g_directoriesReady) return true;
     if (g_module == nullptr) return false;
-    wchar_t modulePath[32768];
-    const DWORD length = GetModuleFileNameW(g_module, modulePath,
-                                            static_cast<DWORD>(std::size(modulePath)));
-    if (length == 0 || length >= std::size(modulePath)) return false;
-    const std::wstring install = parentDirectory(std::wstring(modulePath, length));
+    std::wstring moduleBuffer(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(g_module, moduleBuffer.data(),
+                                            static_cast<DWORD>(moduleBuffer.size()));
+    if (length == 0 || length >= moduleBuffer.size()) return false;
+    const std::wstring install = parentDirectory(moduleBuffer.substr(0, length));
     if (install.empty()) return false;
     std::wstring root = joinPath(install, L"NiceNCM");
     std::wstring outputs = joinPath(root, L"Outputs");
     if (!ensureDirectory(outputs)) {
-        wchar_t local[32768];
-        const DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local,
-                                                          static_cast<DWORD>(std::size(local)));
-        if (localLength == 0 || localLength >= std::size(local)) return false;
-        root = std::wstring(local, localLength) + L"\\NetEase\\CloudMusic\\NiceNCM";
+        const DWORD localNeeded = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+        if (localNeeded == 0 || localNeeded > 32768) return false;
+        std::wstring local(localNeeded, L'\0');
+        const DWORD localLength = GetEnvironmentVariableW(L"LOCALAPPDATA", local.data(),
+                                                          localNeeded);
+        if (localLength == 0 || localLength >= localNeeded) return false;
+        root = local.substr(0, localLength) + L"\\NetEase\\CloudMusic\\NiceNCM";
         outputs = joinPath(root, L"Outputs");
         if (!ensureDirectory(outputs)) return false;
     }
@@ -247,6 +257,14 @@ bool initializeDirectories() {
     g_outputDirectory = outputs;
     g_settingsDirectory = joinPath(root, L"Settings");
     g_directoriesReady = true;
+    return true;
+}
+
+bool getDirectories(std::wstring& outputDir, std::wstring& settingsDir) {
+    std::lock_guard<std::mutex> lock(g_dirMutex);
+    if (!g_directoriesReady) return false;
+    outputDir = g_outputDirectory;
+    settingsDir = g_settingsDirectory;
     return true;
 }
 
@@ -282,8 +300,10 @@ std::string formatTemplate(std::string pattern,
 bool readOutputSettings(std::string& customTemplate) {
     customTemplate = "{author} - {title}";
     if (!initializeDirectories()) return false;
-    ensureDirectory(g_settingsDirectory);
-    const std::wstring path = joinPath(g_settingsDirectory, L"settings-output.json");
+    std::wstring outputDir, settingsDir;
+    if (!getDirectories(outputDir, settingsDir)) return false;
+    ensureDirectory(settingsDir);
+    const std::wstring path = joinPath(settingsDir, L"settings-output.json");
     std::string text;
     if (!readFileBytes(path, text)) {
         writeAtomic(path, defaultOutputSettings());
@@ -304,6 +324,18 @@ bool readOutputSettings(std::string& customTemplate) {
     return true;
 }
 
+bool allowedCoverHost(const std::wstring& host) {
+    std::wstring low = host;
+    for (wchar_t& ch : low) {
+        if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
+    }
+    const auto endsWith = [&](const wchar_t* suffix) {
+        const size_t len = wcslen(suffix);
+        return low.size() > len && low.compare(low.size() - len, len, suffix) == 0;
+    };
+    return endsWith(L".music.126.net") || endsWith(L".126.net") || endsWith(L".127.net");
+}
+
 bool downloadCover(const std::string& url, std::string& bytes) {
     if (url.rfind("http://", 0) != 0 && url.rfind("https://", 0) != 0) return false;
     const std::wstring wideUrl = widen(url);
@@ -322,16 +354,17 @@ bool downloadCover(const std::string& url, std::string& bytes) {
     }
     host[components.dwHostNameLength] = L'\0';
     path[components.dwUrlPathLength] = L'\0';
+    if (!allowedCoverHost(std::wstring(host, components.dwHostNameLength))) return false;
     std::wstring targetPath(path, components.dwUrlPathLength);
     if (targetPath.empty()) targetPath = L"/";
 
     HINTERNET session = WinHttpOpen(L"NiceNCM/17",
-                                   WINHTTP_ACCESS_TYPE_NO_PROXY,
+                                   WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                    WINHTTP_NO_PROXY_NAME,
                                    WINHTTP_NO_PROXY_BYPASS, 0);
     if (session == nullptr) return false;
     WinHttpSetTimeouts(session, 3000, 3000, 3000, 5000);
-    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(session, WINHTTP_OPTION_REDIRECT_POLICY,
                      &redirectPolicy, sizeof(redirectPolicy));
     HINTERNET connection = WinHttpConnect(session, host, components.nPort, 0);
@@ -374,11 +407,14 @@ bool downloadCover(const std::string& url, std::string& bytes) {
 }
 
 void removeGeneratedFiles() {
-    if (!g_directoriesReady) return;
+    g_coverGeneration.fetch_add(1);
+    std::wstring outputDir, settingsDir;
+    if (!getDirectories(outputDir, settingsDir)) return;
+    std::lock_guard<std::mutex> fileLock(g_fileMutex);
     const wchar_t* names[] = {L"title.txt", L"author.txt", L"custom.txt",
                               L"cover.jpg"};
     for (const wchar_t* name : names) {
-        DeleteFileW(joinPath(g_outputDirectory, name).c_str());
+        DeleteFileW(joinPath(outputDir, name).c_str());
     }
 }
 
@@ -388,40 +424,55 @@ void writeOutputs(bool metadataChanged) {
         return;
     }
     if (!initializeDirectories()) return;
-    std::string player, track, progress, lyric;
+    std::wstring outputDir, settingsDir;
+    if (!getDirectories(outputDir, settingsDir)) return;
+    std::string track;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
-        player = g_player;
         track = g_track;
-        progress = g_progress;
-        lyric = g_lyric;
     }
-    (void)player;
-    (void)progress;
-    (void)lyric;
-    std::lock_guard<std::mutex> fileLock(g_fileMutex);
     std::string title, author, album, duration, durationHuman, cover;
     jsonStringField(track, "title", title);
     jsonStringField(track, "author", author);
     jsonStringField(track, "album", album);
     jsonStringField(track, "durationHuman", durationHuman);
     jsonStringField(track, "cover", cover);
-    jsonStringField(track, "duration", duration);
-    if (duration.empty()) duration = "0";
+    long long durationSeconds = 0;
+    if (jsonIntegerField(track, "duration", durationSeconds) && durationSeconds >= 0) {
+        duration = std::to_string(durationSeconds);
+    } else {
+        jsonStringField(track, "duration", duration);
+        if (duration.empty()) duration = "0";
+    }
     std::string customTemplate;
     readOutputSettings(customTemplate);
     const std::string customText = formatTemplate(customTemplate, author, title, album,
                                                   duration, durationHuman);
-    writeAtomic(joinPath(g_outputDirectory, L"title.txt"), title);
-    writeAtomic(joinPath(g_outputDirectory, L"author.txt"), author);
-    writeAtomic(joinPath(g_outputDirectory, L"custom.txt"), customText);
+    {
+        std::lock_guard<std::mutex> fileLock(g_fileMutex);
+        if (!g_fileOutput.load()) return;
+        writeAtomic(joinPath(outputDir, L"title.txt"), title);
+        writeAtomic(joinPath(outputDir, L"author.txt"), author);
+        writeAtomic(joinPath(outputDir, L"custom.txt"), customText);
+    }
     if (!metadataChanged) return;
-    const std::wstring coverPath = joinPath(g_outputDirectory, L"cover.jpg");
-    std::string image;
-    if (!cover.empty() && downloadCover(cover, image)) {
-        writeAtomic(coverPath, image);
-    } else {
-        DeleteFileW(coverPath.c_str());
+    const uint64_t coverGen = g_coverGeneration.fetch_add(1) + 1;
+    const std::wstring coverPath = joinPath(outputDir, L"cover.jpg");
+    if (cover.empty()) {
+        std::lock_guard<std::mutex> fileLock(g_fileMutex);
+        if (g_coverGeneration.load() == coverGen) DeleteFileW(coverPath.c_str());
+        return;
+    }
+    try {
+        std::thread([cover, coverPath, coverGen] {
+            std::string image;
+            const bool ok = downloadCover(cover, image);
+            std::lock_guard<std::mutex> fileLock(g_fileMutex);
+            if (!g_fileOutput.load() || g_coverGeneration.load() != coverGen) return;
+            if (ok) writeAtomic(coverPath, image);
+            else DeleteFileW(coverPath.c_str());
+        }).detach();
+    } catch (...) {
     }
 }
 
@@ -736,20 +787,25 @@ bool readHttpRequest(SOCKET socket, HttpRequest& request, int& status) {
     return true;
 }
 
-std::string statusJson() {
+std::string statusJson(bool includeDirectory = true) {
     std::string directory;
-    for (const unsigned char character : narrow(g_outputDirectory)) {
-        if (character == '\\' || character == '"') {
-            directory.push_back('\\');
-            directory.push_back(static_cast<char>(character));
-        } else if (character >= 0x20) {
-            directory.push_back(static_cast<char>(character));
+    std::wstring outputDir, settingsDir;
+    if (includeDirectory && getDirectories(outputDir, settingsDir)) {
+        for (const unsigned char character : narrow(outputDir)) {
+            if (character == '\\' || character == '"') {
+                directory.push_back('\\');
+                directory.push_back(static_cast<char>(character));
+            } else if (character >= 0x20) {
+                directory.push_back(static_cast<char>(character));
+            }
         }
     }
-    return std::string("{\"ok\":true,\"version\":1,\"webApi\":") +
-           (g_webApi.load() ? "true" : "false") + ",\"fileOutput\":" +
-           (g_fileOutput.load() ? "true" : "false") + ",\"outputDirectory\":\"" +
-           directory + "\"}";
+    std::string body = std::string("{\"ok\":true,\"version\":1,\"webApi\":") +
+        (g_webApi.load() ? "true" : "false") + ",\"fileOutput\":" +
+        (g_fileOutput.load() ? "true" : "false");
+    if (includeDirectory) body += ",\"outputDirectory\":\"" + directory + "\"";
+    body += "}";
+    return body;
 }
 
 std::string badRequest() { return R"({"ok":false,"error":"bad request"})"; }
@@ -865,22 +921,58 @@ bool websocketUpgrade(SOCKET socket, const HttpRequest& request) {
 }
 
 void websocketSession(SOCKET socket) {
+    std::string incoming;
     char buffer[4096];
     while (g_running.load() && g_webApi.load()) {
         const int received = recv(socket, buffer, sizeof(buffer), 0);
         if (received > 0) {
-            const unsigned char opcode = static_cast<unsigned char>(buffer[0]) & 0x0f;
-            if (opcode == 0x8) {
-                sendWebsocketFrame(socket, 0x8, "");
-                break;
+            incoming.append(buffer, static_cast<size_t>(received));
+            if (incoming.size() > 65536) break;
+            bool closed = false;
+            while (incoming.size() >= 2) {
+                const unsigned char b0 = static_cast<unsigned char>(incoming[0]);
+                const unsigned char b1 = static_cast<unsigned char>(incoming[1]);
+                const unsigned char opcode = b0 & 0x0f;
+                const bool masked = (b1 & 0x80) != 0;
+                uint64_t payloadLen = b1 & 0x7f;
+                size_t offset = 2;
+                if (payloadLen == 126) {
+                    if (incoming.size() < 4) break;
+                    payloadLen = (static_cast<uint64_t>(static_cast<unsigned char>(incoming[2])) << 8) |
+                                 static_cast<uint64_t>(static_cast<unsigned char>(incoming[3]));
+                    offset = 4;
+                } else if (payloadLen == 127) {
+                    if (incoming.size() < 10) break;
+                    payloadLen = 0;
+                    for (size_t i = 0; i < 8; ++i) {
+                        payloadLen = (payloadLen << 8) | static_cast<unsigned char>(incoming[2 + i]);
+                    }
+                    offset = 10;
+                }
+                if (payloadLen > 65536) { closed = true; break; }
+                const size_t maskSize = masked ? 4 : 0;
+                const size_t frameSize = offset + maskSize + static_cast<size_t>(payloadLen);
+                if (incoming.size() < frameSize) break;
+                std::string payload(incoming.data() + offset + maskSize, static_cast<size_t>(payloadLen));
+                if (masked) {
+                    const unsigned char* mask = reinterpret_cast<const unsigned char*>(incoming.data() + offset);
+                    for (size_t i = 0; i < payload.size(); ++i) {
+                        payload[i] = static_cast<char>(static_cast<unsigned char>(payload[i]) ^ mask[i & 3]);
+                    }
+                }
+                incoming.erase(0, frameSize);
+                if (opcode == 0x8) {
+                    std::lock_guard<std::mutex> lock(g_wsMutex);
+                    sendWebsocketFrame(socket, 0x8, "");
+                    closed = true;
+                    break;
+                }
+                if (opcode == 0x9) {
+                    std::lock_guard<std::mutex> lock(g_wsMutex);
+                    sendWebsocketFrame(socket, 0xA, payload.substr(0, 125));
+                }
             }
-            if (opcode == 0x9) {
-                // Echo a small ping payload as pong. Browser clients do not
-                // normally send pings, so a best-effort response is sufficient.
-                std::string payload;
-                if (received > 2) payload.assign(buffer + 2, buffer + received);
-                sendWebsocketFrame(socket, 0xA, payload);
-            }
+            if (closed) break;
         } else if (received == 0) {
             break;
         } else {
@@ -1010,7 +1102,7 @@ void handleClient(SOCKET socket) {
             if (!internalAuthorized || token().empty()) respond(socket, 403, type, forbidden());
             else respond(socket, 200, type, plugins::dispatch(request.body));
         } else if (request.path == "/nicencm/status" && request.method == "GET") {
-            respond(socket, 200, "application/json; charset=utf-8", statusJson());
+            respond(socket, 200, "application/json; charset=utf-8", statusJson(internalAuthorized));
         } else if ((request.target == "/nicencm/open-release" || request.target == "/nicencm/download-installer") && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
@@ -1051,7 +1143,8 @@ void handleClient(SOCKET socket) {
                 for (char& character : message) {
                     if (character == '\r' || character == '\n') character = ' ';
                 }
-                log::line(L"[NiceNCM JS] %hs", message.c_str());
+                const std::wstring wide = widen(message);
+                if (!wide.empty()) log::line(L"[NiceNCM JS] %ls", wide.c_str());
               }
               respond(socket, 200, "application/json; charset=utf-8", R"({"ok":true})");
             }
@@ -1184,10 +1277,12 @@ void start(HMODULE module) {
 
 void stop() {
     if (!g_running.exchange(false)) return;
+    closeAllWebsockets();
     if (g_listenSocket != INVALID_SOCKET) {
         closesocket(g_listenSocket);
         g_listenSocket = INVALID_SOCKET;
     }
+    WSACleanup();
 }
 
 }  // namespace nicencm::now_playing
