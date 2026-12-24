@@ -5,7 +5,7 @@ if (![Environment]::Is64BitProcess) {
 }
 
 $node = (Get-Command node -ErrorAction Stop).Source
-& $node (Join-Path $PSScriptRoot 'tools\build.mjs')
+& $node (Join-Path $PSScriptRoot 'tools\build.mjs') @args
 if ($LASTEXITCODE -ne 0) {
     throw "Build failed with exit code $LASTEXITCODE."
 }

@@ -33,7 +33,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="surface" CornerRadius="7" Background="{TemplateBinding Background}">
+      <Border x:Name="surface" CornerRadius="7" Background="{TemplateBinding Background}" BorderThickness="1.5" BorderBrush="Transparent">
        <Grid>
         <Border x:Name="shine" CornerRadius="7"/>
         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -41,6 +41,7 @@
       </Border>
       <ControlTemplate.Triggers>
        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="shine" Property="Background" Value="#19FFFFFF"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="#B0FFFFFF"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="shine" Property="Background" Value="#30000000"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="surface" Property="Opacity" Value="0.4"/></Trigger>
       </ControlTemplate.Triggers>

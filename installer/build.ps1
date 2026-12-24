@@ -1,7 +1,13 @@
-param([ValidatePattern('^[A-Za-z0-9_-]+\.exe$')][string]$OutputName = 'NiceNCM-Installer.exe')
+param([ValidatePattern('^[A-Za-z0-9._-]+\.exe$')][string]$OutputName = 'NiceNCM-Installer.exe')
 $ErrorActionPreference = 'Stop'
+if ($OutputName -match '\.\.') {
+    throw 'OutputName must not contain "..".'
+}
 $compiler = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $dll = Join-Path $PSScriptRoot '..\build\msimg32.dll'
+if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) {
+    throw "Missing $dll. Build msimg32.dll first with node tools\build.mjs or .\build.ps1."
+}
 $output = Join-Path $PSScriptRoot "..\build\$OutputName"
 $wpf = Join-Path (Split-Path $compiler) "WPF"
 $pkg = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json

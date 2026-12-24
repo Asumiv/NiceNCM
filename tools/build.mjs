@@ -72,6 +72,17 @@ function findVisualStudio() {
   return installation;
 }
 
+function compareNumericVersions(a, b) {
+  const pa = a.split('.').map(n => Number(n) || 0);
+  const pb = b.split('.').map(n => Number(n) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (pb[i] || 0) - (pa[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return b.localeCompare(a);
+}
+
 function findMsvcToolset(vsInstall) {
   const toolsRoot = join(vsInstall, 'VC', 'Tools', 'MSVC');
   if (!existsSync(toolsRoot)) throw new Error(`MSVC tools directory not found: ${toolsRoot}`);
@@ -80,7 +91,7 @@ function findMsvcToolset(vsInstall) {
   if (!version || !existsSync(join(toolsRoot, version))) {
     version = readdirSync(toolsRoot).filter(name =>
       statSync(join(toolsRoot, name)).isDirectory()
-    ).sort().reverse()[0];
+    ).sort(compareNumericVersions)[0];
   }
   if (!version) throw new Error('The MSVC toolset directory was not found.');
   return { version, directory: join(toolsRoot, version) };
@@ -113,7 +124,7 @@ function findWindowsSdk() {
   if (!version) {
     version = readdirSync(includeRoot).filter(name =>
       existsSync(join(includeRoot, name, 'um', 'Windows.h'))
-    ).sort().reverse()[0];
+    ).sort(compareNumericVersions)[0];
   }
   if (!version) throw new Error('A usable Windows SDK version was not found.');
   return { version, directory: join(sdkRoot, 'Include', version), root: sdkRoot };

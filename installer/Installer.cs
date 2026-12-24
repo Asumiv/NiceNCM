@@ -74,6 +74,21 @@ public static class Installer
                         if (Valid(dir)) return Path.GetFullPath(dir);
                     }
                 }
+                using (var key = hive.OpenSubKey(prefix + @"Microsoft\Windows\CurrentVersion\Uninstall\网易云音乐"))
+                {
+                    if (key != null)
+                    {
+                        foreach (string name in new[] { "InstallLocation", "DisplayIcon" })
+                        {
+                            string raw = Convert.ToString(key.GetValue(name)).Trim().Trim('"');
+                            if (string.IsNullOrEmpty(raw)) continue;
+                            int comma = raw.IndexOf(',');
+                            if (comma > 0) raw = raw.Substring(0, comma).Trim().Trim('"');
+                            string dir = raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(raw) : raw;
+                            if (Valid(dir)) return Path.GetFullPath(dir);
+                        }
+                    }
+                }
             }
             catch (UnauthorizedAccessException) {}
             catch (System.Security.SecurityException) {}
@@ -83,6 +98,14 @@ public static class Installer
         {
             string dir = Path.Combine(Environment.GetFolderPath(root), @"NetEase\CloudMusic");
             if (Valid(dir)) return dir;
+        }
+        foreach (string drive in new[] { "D:\\", "E:\\" })
+        {
+            foreach (string rel in new[] { @"Program Files\NetEase\CloudMusic", @"NetEase\CloudMusic", @"CloudMusic" })
+            {
+                string dir = Path.Combine(drive, rel);
+                if (Valid(dir)) return dir;
+            }
         }
         return "";
     }
@@ -145,6 +168,19 @@ public static class Installer
         if (!WaitForExit(exe)) throw new IOException("网易云音乐尚未退出，未更改文件。");
     }
 
+    static void RetryFileOp(Action operation)
+    {
+        for (int attempt = 0; ; ++attempt)
+        {
+            try { operation(); return; }
+            catch (Exception ex)
+            {
+                if (!(ex is IOException || ex is UnauthorizedAccessException) || attempt >= 5) throw;
+                System.Threading.Thread.Sleep(200);
+            }
+        }
+    }
+
     static string Apply(string dir, bool remove, Action<double> progress, bool forceIfStillRunning)
     {
         if (!Valid(dir)) throw new IOException("请选择有效的 64 位网易云音乐目录。");
@@ -158,12 +194,12 @@ public static class Installer
         }
         if (progress != null) progress(0.35);
         bool update = File.Exists(target);
-        if (!remove) Directory.CreateDirectory(Path.Combine(dir, "NiceNCM", "Plugins"));
         if (remove && !update) throw new IOException("未找到已安装的文件。");
         if (update)
         {
-            if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("目标 DLL 是链接，已取消安装。");
+            if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0 ||
+                new FileInfo(target).Length > 64 * 1024 * 1024)
+                throw new IOException("目标 DLL 异常或为符号链接，已取消操作。");
             var existing = File.ReadAllBytes(target);
             if (remove && VersionOf(existing) == null) throw new IOException("无法确认文件属于 NiceNCM，已取消卸载。");
             if (!remove && existing.SequenceEqual(bytes)) return "已安装相同版本，无需更新。";
@@ -173,9 +209,10 @@ public static class Installer
         if (progress != null) progress(0.65);
         if (remove)
         {
-            File.Delete(target);
+            RetryFileOp(() => File.Delete(target));
             return "卸载成功，已保留设置。";
         }
+        Directory.CreateDirectory(Path.Combine(dir, "NiceNCM", "Plugins"));
         string temp = Path.Combine(dir, Path.GetRandomFileName());
         using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write))
         {
@@ -186,8 +223,7 @@ public static class Installer
         {
             if (!X64(temp) || !File.ReadAllBytes(temp).SequenceEqual(bytes))
                 throw new IOException("安装文件校验失败。");
-            if (update) File.Replace(temp, target, null);
-            else File.Move(temp, target);
+            RetryFileOp(() => { if (update) File.Replace(temp, target, null); else File.Move(temp, target); });
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
 
@@ -265,7 +301,8 @@ public static class Installer
             install.IsEnabled = remove.IsEnabled = false;
             install.Content = "安装";
             installed.Text = client.Text = "—";
-            folder.ToolTip = folder.Text = dir;
+            folder.Text = dir;
+            folder.ToolTip = string.IsNullOrEmpty(dir) ? null : dir;
             if (!Valid(dir))
             {
                 folder.Text = "请选择 cloudmusic.exe";
@@ -287,7 +324,7 @@ public static class Installer
                 remove.IsEnabled = old != null;
                 install.IsEnabled = !same;
                 install.Content = same ? "已安装" : old == null ? "安装" : old == version ? "重装" :
-                    new Version(old) > new Version(version) ? "回退版本" : "更新";
+                    version == null ? "安装" : new Version(old) > new Version(version) ? "回退版本" : "更新";
                 status.Text = same ? "当前文件与安装包一致。" :
                     !found ? "安装时将关闭网易云音乐，成功后自动启动。" :
                     old == null ? "发现其他同名 DLL，安装会直接覆盖，无法撤销。" :
@@ -299,6 +336,7 @@ public static class Installer
         };
         browse.Click += delegate {
             var picker = new OpenFileDialog { Filter = "网易云音乐|cloudmusic.exe" };
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) picker.InitialDirectory = dir;
             if (picker.ShowDialog(window) != true) return;
             string selected = Path.GetDirectoryName(picker.FileName);
             if (!Valid(selected)) { MessageBox.Show(window, "请选择 64 位网易云音乐所在目录。"); return; }
@@ -330,7 +368,7 @@ public static class Installer
             catch (Exception ex)
             {
                 refresh();
-                status.Text = ex is UnauthorizedAccessException ? "无法写入，请检查安装目录权限和文件保护设置。" : ex.Message;
+                status.Text = ex is UnauthorizedAccessException ? "无法写入，请确认网易云音乐已完全退出，并检查安装目录权限或杀软拦截。" : ex.Message;
                 progress(0);
             }
             finally { busy = false; browse.IsEnabled = true; }
