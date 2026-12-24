@@ -76,12 +76,12 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     footer button:only-child { justify-content:flex-start; gap:9px; margin:0 -8px }
     footer button:hover, footer button:focus-visible, #mini-open[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
     .themes { display:flex; padding:3px; margin:9px 0 12px; border-radius:10px; background:var(--track) }
-    label { flex:1; position:relative; cursor:pointer }
-    input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
-    label span { display:flex; justify-content:center; align-items:center; gap:5px;
+    .themes label { flex:1; position:relative; cursor:pointer }
+    .themes input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
+    .themes label span { display:flex; justify-content:center; align-items:center; gap:5px;
       height:31px; border-radius:7px; color:var(--dim); font-size:12px }
-    label:hover span { color:inherit }
-    input:checked + span { color:var(--accent); background:var(--active); box-shadow:0 1px 4px #161d301a }
+    .themes label:hover span { color:inherit }
+    .themes input:checked + span { color:var(--accent); background:var(--active); box-shadow:0 1px 4px #161d301a }
     [role=switch] { width:100%; min-height:38px; justify-content:space-between }
     [role=switch]:hover { color:var(--accent) }
     [role=switch]::after { content:""; width:32px; height:18px; border-radius:10px;

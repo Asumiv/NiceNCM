@@ -14,53 +14,58 @@
       ['updates','版本更新','M20 10a8 8 0 1 0-1 6M20 4v6h-6M12 16V8m-3 3 3-3 3 3']
     ];
     const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
-    function preview(mode, title) {
+    function preview(mode, title, subtitle) {
       const current = mode === activeMode;
       const canConfigure = mode !== 'original' && current && typeof ui?.openSettings === 'function';
       return '<div class="cc-card cc-'+mode+'"'+(current?' data-active="true"':'')+'>'+
         '<span class="cc-art" aria-hidden="true"><span class="cc-mock"><i></i><span class="cc-mock-content"><b></b><em></em><em></em><em></em></span></span></span>'+
-        '<div class="cc-name"><button type="button" class="cc-theme" data-theme-mode="'+mode+
+        '<div class="cc-name"><div class="cc-head"><button type="button" class="cc-theme" data-theme-mode="'+mode+
         '" aria-pressed="'+current+'" aria-disabled="'+(current || !ui)+'">'+title+'</button>'+
-        ((canConfigure || current) ? '<div class="cc-meta">'+
-          (canConfigure ? '<button type="button" id="cc-theme-settings" class="cc-theme-settings" aria-haspopup="dialog">主题设置</button>' : '')+
-          (current ? '<span class="status" aria-hidden="true">使用中</span>' : '')+
-        '</div>' : '')+'</div></div>';
+        (current ? '<span class="status" aria-hidden="true">使用中</span>' : '')+'</div>'+
+        '<div class="cc-foot">'+
+        (canConfigure ? '<button type="button" id="cc-theme-settings" class="cc-theme-settings" aria-haspopup="dialog">主题设置</button>'
+          : '<span class="cc-desc">'+subtitle+'</span>')+
+        '</div></div></div>';
     }
     dialog.innerHTML = `<style>
-      #control-center { box-sizing:border-box; padding:0; margin:auto; width:min(802px,calc(100vw - 28px)); height:min(502px,calc(100vh - 32px)); max-width:none; max-height:none; border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 20px 85px #0005; color:#202329; background:#fff; font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif; --track:#f4f5f7; --active:white; --line:#e6e8ed; --accent:#d62649; --dim:#656b77; --off:#b7bdc9; --tint:#ffe9ef; -webkit-app-region:no-drag }
-      #control-center.dark { color-scheme:dark; background:#1c1d20; color:#f6f6f8; --dim:#adb0ba; --track:#151619; --line:#ffffff16; --active:#34353a; --accent:#ff8297; --off:#53545e; --tint:#ff63831c }
-      #control-center[open] { display:grid; grid-template-columns:184px minmax(0,1fr); grid-template-rows:minmax(0,1fr) }
+      #control-center { box-sizing:border-box; padding:0; margin:auto; width:min(836px,calc(100vw - 28px)); height:min(492px,calc(100vh - 32px)); max-width:none; max-height:none; border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 20px 85px #0005; color:#202329; background:#fff; font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif; --track:#f4f5f7; --card:#fff; --active:white; --line:#e6e8ed; --accent:#d62649; --dim:#656b77; --off:#b7bdc9; --tint:#ffe9ef; -webkit-app-region:no-drag }
+      #control-center.dark { color-scheme:dark; background:#1c1d20; color:#f6f6f8; --dim:#adb0ba; --track:#151619; --card:#222328; --line:#ffffff16; --active:#34353a; --accent:#ff8297; --off:#53545e; --tint:#ff63831c }
+      #control-center[open] { display:grid; grid-template-columns:176px minmax(0,1fr); grid-template-rows:minmax(0,1fr) }
       #control-center::backdrop { background:#0009; backdrop-filter:blur(8px) }
       #control-center * { box-sizing:border-box }
+      #control-center ::-webkit-scrollbar { width:6px; height:6px }
+      #control-center ::-webkit-scrollbar-track { background:transparent }
+      #control-center ::-webkit-scrollbar-thumb { background:#8884; border-radius:6px }
+      #control-center ::-webkit-scrollbar-thumb:hover { background:#8887 }
       #control-center button { font:inherit; box-sizing:border-box }
       #control-center button:disabled { opacity:.55; cursor:default }
       #control-center button:focus-visible { outline:none; background-color:var(--tint) }
-      #control-center nav { background:var(--track); display:flex; flex-direction:column; padding:25px 12px 17px; gap:5px; overflow:auto; border-right:1px solid var(--line) }
-      .cc-brand { display:flex; align-items:center; gap:10px; margin:0 8px 26px }
+      #control-center nav { background:var(--track); display:flex; flex-direction:column; padding:24px 12px 17px; gap:5px; overflow:auto; border-right:1px solid var(--line) }
+      .cc-brand { display:flex; align-items:center; gap:10px; margin:0 8px 24px }
       #control-center nav button { gap:12px; padding:11px 14px; border-radius:10px; color:var(--dim); white-space:nowrap }
       #control-center nav button:hover { background:#8882 }
       #control-center nav button[aria-current] { color:var(--accent); background:var(--tint); font-weight:600 }
       #control-center nav small { margin:auto 12px 0; padding-top:20px; line-height:1.8 }
       #control-center .cc-dot { margin-left:auto; width:7px; height:7px; background:#ff476a; border-radius:50% }
-      .cc-content { min-width:0; display:flex; flex-direction:column; padding:24px 28px 0 }
+      .cc-content { min-width:0; display:flex; flex-direction:column; padding:24px 26px 0 }
       .cc-content header { flex:none; padding-bottom:18px; margin:0; border:0 }
-      .cc-content h2 { margin:0; font-size:22px; font-weight:700 }
+      .cc-content h2 { margin:0; font-size:21px; font-weight:700 }
       #cc-close { margin-left:auto; background:var(--track); width:30px; height:30px }
-      .cc-body { overflow:auto; padding:0 2px 22px; scrollbar-width:thin; flex:1; min-height:0 }
+      .cc-body { overflow:auto; padding:0 2px 20px; scrollbar-width:thin; flex:1; min-height:0 }
       .cc-body p { color:var(--dim); font-size:13px; margin:0 0 15px }
-      .cc-pair { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:12px }
-      .cc-card { position:relative; display:flex; flex-direction:column; min-width:0; border-radius:12px; border:1px solid var(--line); overflow:hidden }
-      .cc-card[data-active=true] { border-color:var(--accent) }
+      .cc-pair { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-bottom:12px }
+      .cc-card { position:relative; display:flex; flex-direction:column; min-width:0; border-radius:13px; border:1px solid var(--line); background:var(--card); overflow:hidden; transition:border-color .15s,box-shadow .15s,background-color .15s }
+      .cc-card[data-active=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--tint) }
       .cc-card:has(.cc-theme:not([aria-disabled=true]):hover) { background:var(--tint); border-color:var(--accent) }
       .cc-card:has(.cc-theme:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px }
-      #control-center .cc-theme { position:static; font-weight:600; text-align:left; border-radius:0; background:none }
+      #control-center .cc-theme { position:static; font-weight:650; font-size:14px; text-align:left; border-radius:0; background:none; white-space:nowrap }
       #control-center .cc-theme::after { content:""; position:absolute; inset:0 }
       #control-center .cc-theme[aria-disabled=true] { cursor:default }
       #control-center .cc-theme[aria-busy=true] { cursor:wait }
       #control-center .cc-theme:focus-visible { background:none }
-      .cc-art { display:grid; place-items:end center; height:110px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
-      #cc-page-themes:not([hidden]) { min-height:100%; display:flex; flex-direction:column }
-      #cc-page-themes .cc-line { margin:auto 0 0 }
+      .cc-art { display:grid; place-items:end center; height:102px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
+      #cc-page-themes:not([hidden]) { height:100%; display:flex; flex-direction:column }
+      #cc-page-themes .cc-line { margin:auto 0 0; padding-top:12px }
       .cc-apple .cc-art { background:linear-gradient(135deg,#ffd9df,#fa3657) }
       .cc-apple .cc-mock-content { display:block; background:repeating-linear-gradient(#eee 0 2px,transparent 2px 10px) 0 100%/100% 32% no-repeat }
       .cc-apple .cc-mock b { width:36%; height:auto; aspect-ratio:1; background:radial-gradient(circle at 50% 44%,#ffb581 0 16%,transparent 17%),linear-gradient(#dda4b0,#ff8d80 55%,#627394 55%,#27334c); box-shadow:0 3px 9px #dc37532e }
@@ -76,25 +81,61 @@
       .cc-mock em { display:inline-block; width:30%; aspect-ratio:1; border-radius:4px; background:linear-gradient(45deg,#7c5ba2,#f1c5a9) }
       .cc-mock em+em { margin-left:5%; background:linear-gradient(45deg,#225166,#91c6cc) }
       .cc-mock em:last-child { background:linear-gradient(45deg,#b5525d,#ffce82) }
-      .cc-name { padding:11px 13px; display:flex; align-items:center; justify-content:space-between; font-weight:600; gap:8px; flex-wrap:wrap }
-      .cc-meta { display:flex; align-items:center; gap:10px; margin-left:auto }
-      #control-center .cc-theme-settings { position:relative; z-index:1; padding:2px 8px; border-radius:6px; font-size:12px; font-weight:600; line-height:1.4; color:var(--accent); background:var(--tint); white-space:nowrap }
+      .cc-name { flex:1; padding:12px 13px 13px; display:flex; flex-direction:column; justify-content:space-between; gap:10px }
+      .cc-head { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:22px }
+      .cc-foot { display:flex; align-items:center; min-height:26px }
+      .cc-desc { font-size:12px; color:var(--dim); font-weight:400; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+      #control-center .cc-theme-settings { position:relative; z-index:1; padding:4px 11px; border-radius:7px; font-size:12px; font-weight:600; line-height:1.4; color:var(--accent); background:var(--tint); white-space:nowrap }
       #control-center .cc-theme-settings:hover { filter:brightness(.95) }
       #control-center.dark .cc-theme-settings:hover { filter:brightness(1.12) }
       #control-center .cc-theme-settings:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
-      .cc-name .status { font-size:12px; color:var(--dim); font-weight:400; white-space:nowrap }
+      .cc-head .status { font-size:11.5px; color:var(--dim); font-weight:500; white-space:nowrap; flex:none; gap:5px }
+      .cc-head .status:before { width:6px; height:6px }
       .cc-line { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; margin-bottom:12px }
-      .cc-box { background:var(--track); padding:16px; border-radius:12px; margin-bottom:12px; overflow-wrap:anywhere }
-      .cc-box p { margin:6px 0 0 }
-      .cc-box .cc-line { margin:0 }
-      .cc-box b { font-size:16px }
-      .cc-box small { margin-left:8px }
-      #cc-rescan { margin-top:10px }
-      .cc-box > label { display:inline-flex; align-items:center; gap:5px; margin:10px 0 0 12px; cursor:pointer }
-      .cc-box > label input { accent-color:var(--accent); margin:0; width:15px; height:15px; position:static; opacity:1 }
-      .cc-box .cc-config { margin:10px 0 0 10px }
+      .cc-box { background:var(--track); padding:15px 16px; border-radius:12px; margin-bottom:12px; overflow-wrap:anywhere }
+      .cc-box p { margin:8px 0 0; line-height:1.6 }
+      .cc-box .cc-line { margin:0; gap:10px }
+      .cc-box b { font-size:15px; font-weight:650 }
+      .cc-box code { font-family:Consolas,"Cascadia Mono",monospace; font-size:12px; padding:1px 6px; border-radius:5px; background:#8882; color:inherit }
+      .cc-ver { display:inline-block; margin-left:7px; padding:1px 7px; border-radius:99px; font-size:11.5px; font-weight:500; color:var(--dim); background:#8882; vertical-align:1px }
+      .cc-badge { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:550; background:#8882; color:var(--dim); white-space:nowrap }
+      .cc-badge::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor }
+      .cc-badge[data-status=loaded] { background:#21ba811f; color:#21ba81 }
+      .cc-badge[data-status=failed] { background:#ff476a1f; color:var(--accent) }
+      .cc-badge[data-status=loading] { background:#3b82f61f; color:#4f94ff }
+      .cc-import-watch { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:12px; padding-top:11px; border-top:1px solid var(--line); cursor:pointer }
+      .cc-import-watch .cc-watch-copy { display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left }
+      .cc-import-watch .cc-watch-title { font-size:13.5px; font-weight:500; color:inherit }
+      .cc-import-watch small { font-size:12px; color:var(--dim) }
+      #cc-watch { appearance:none; -webkit-appearance:none; position:relative; flex:none; opacity:1; width:34px; height:19px; margin:0; border-radius:10px; background:var(--off); cursor:pointer; transition:background-color .15s }
+      #cc-watch::after { content:""; position:absolute; top:2.5px; left:2.5px; width:14px; height:14px; border-radius:50%; background:#fff; transition:transform .15s }
+      #cc-watch:checked { background:#fa4059 }
+      #cc-watch:checked::after { transform:translateX(15px) }
+      #cc-count { font-size:12px; font-weight:600; color:var(--dim); margin:14px 2px 8px }
+      .cc-plugin-foot { display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px; margin-top:11px; padding-top:10px; border-top:1px solid var(--line) }
+      .cc-plugin-foot [role=switch] { width:auto; min-height:28px; gap:10px; font-size:13px; margin-right:auto }
+      .cc-plugin-foot label { display:inline-flex; align-items:center; gap:6px; padding:4px 9px; border-radius:7px; background:#8881; font-size:12px; color:var(--dim); cursor:pointer }
+      .cc-plugin-foot label:hover { color:inherit; background:#8882 }
+      .cc-plugin-foot label input { accent-color:var(--accent); margin:0; width:14px; height:14px; position:static; opacity:1 }
+      .cc-core-note { font-size:12px; color:var(--dim) }
+      .cc-plugin-err { color:var(--accent) !important; font-size:12.5px }
       .cc-config-panel { margin-top:12px; padding-top:12px; border-top:1px solid var(--line) }
+      .cc-note { font-size:12px !important; margin:6px 2px 0 !important }
       #control-center .cc-action,#control-center #check-update { color:var(--accent); background:var(--tint); padding:7px 12px; font-size:13px; font-weight:600 }
+      #control-center .cc-action:hover:not(:disabled),#control-center #check-update:hover:not(:disabled) { filter:brightness(.95) }
+      #control-center.dark .cc-action:hover:not(:disabled),#control-center.dark #check-update:hover:not(:disabled) { filter:brightness(1.12) }
+      #panel-options .cc-pref-group { background:var(--track); border-radius:12px; padding:14px 16px; margin-bottom:14px }
+      #panel-options .cc-pref-title { font-size:12px; font-weight:600; color:var(--dim); margin:0 0 8px }
+      #panel-options .themes { margin:0 0 10px; background:#0000000c }
+      #control-center.dark #panel-options .themes { background:#00000038 }
+      #panel-options [role=switch] { min-height:44px; border-top:1px solid var(--line) }
+      #panel-options .cc-pref-group > [role=switch]:first-of-type { border-top:0 }
+      #panel-options .themes + [role=switch] { border-top:1px solid var(--line) }
+      #panel-options .cc-pref-row { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:48px; padding-top:6px; border-top:1px solid var(--line) }
+      #panel-options .cc-pref-label { display:flex; flex-direction:column; gap:2px; min-width:0 }
+      #panel-options .cc-pref-label span { font-size:14px }
+      #panel-options .cc-pref-label small { font-size:12px; color:var(--dim) }
+      #mini-reset { flex:none; border-radius:8px; padding:6px 13px; font-size:12.5px }
       #cc-error { color:var(--accent) }
       #control-center .update { border:0; padding:0; margin:0 }
       #control-center .update .row { padding:20px; gap:12px; flex-wrap:wrap; background:var(--track); border-radius:12px; margin-bottom:16px }
@@ -121,37 +162,52 @@
       <header><h2></h2><button id="cc-close" class="icon" aria-label="关闭控制中心">${icon('M6 6l12 12M6 18 18 6')}</button></header>
       <div class="cc-body">
         <div id="cc-page-themes" data-screen="themes">
-          <div class="cc-pair">${preview('original','网易云原版')}${preview('spotify','Spotify')}${preview('apple','Apple Music')}</div>
+          <div class="cc-pair">${preview('original','网易云原版','官方默认界面')}${preview('spotify','Spotify','深色卡片与听歌报告')}${preview('apple','Apple Music','玻璃底栏与沉浸歌词')}</div>
           <div class="cc-line"><small id="cc-client"></small></div>
           <small id="cc-message" role="alert" hidden></small>
         </div>
         <div id="cc-page-plugins" data-screen="plugins" hidden>
-          <div class="cc-box"><b>导入本地插件</b>
-            <p>将可信插件文件夹、.zip 或 .plugin 放入网易云音乐安装目录下的 <code>NiceNCM/Plugins</code>，再点击重新扫描。</p>
-            <button type="button" class="cc-action" id="cc-rescan">重新扫描</button>
-            <label><input type="checkbox" id="cc-watch"> 自动重载变更</label>
+          <div class="cc-box">
+            <div class="cc-line">
+              <b>导入本地插件</b>
+              <button type="button" class="cc-action" id="cc-rescan">重新扫描</button>
+            </div>
+            <p>将可信插件文件夹、<code>.zip</code> 或 <code>.plugin</code> 放入网易云音乐安装目录下的 <code>NiceNCM/Plugins</code>，再点击重新扫描。</p>
+            <label class="cc-import-watch">
+              <div class="cc-watch-copy"><div class="cc-watch-title">自动重载变更</div><small>检测到插件文件改动时自动重新加载</small></div>
+              <input type="checkbox" id="cc-watch">
+            </label>
           </div>
           <p id="cc-count"></p><div id="cc-list"></div>
-          <p>开关在下次启动或重新加载界面时生效。核心插件保持启用。</p>
+          <p class="cc-note">开关在下次启动或重新加载界面时生效，核心插件保持启用。</p>
         </div>
         <div id="cc-page-options" data-screen="options" hidden>
-          <div id="panel-options"><div id="theme-label">面板主题</div>
-          <div class="themes" role="radiogroup" aria-labelledby="theme-label">
-            <label><input type="radio" name="theme" value="auto"><span title="跟随网易云音乐">
-              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-                <rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14v3M6 17h8"/></svg>跟随</span></label>
-            <label><input type="radio" name="theme" value="light"><span>
-              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="10" cy="10" r="4"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3M4 4l2 2m8 8 2 2M4 16l2-2m8-8 2-2"/></svg>浅色</span></label>
-            <label><input type="radio" name="theme" value="dark"><span>
-              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
-                stroke-linejoin="round"><path d="M17.5 12A7.8 7.8 0 018 2.5 7.8 7.8 0 1017.5 12Z"/></svg>深色</span></label>
-          </div>
-          <button role="switch" id="highlight">高亮顶栏声波图标</button>
-          <button role="switch" id="mini-compact">迷你播放器使用极简模式</button>
-          <button role="switch" id="mini-pinned">迷你播放器始终置顶</button>
-          <button id="mini-reset">重置迷你播放器位置</button>
-          <small role="status" id="save-status" hidden></small>
+          <div id="panel-options">
+            <div class="cc-pref-group">
+              <div class="cc-pref-title" id="theme-label">面板主题与顶栏</div>
+              <div class="themes" role="radiogroup" aria-labelledby="theme-label">
+                <label><input type="radio" name="theme" value="auto"><span title="跟随网易云音乐">
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14v3M6 17h8"/></svg>跟随</span></label>
+                <label><input type="radio" name="theme" value="light"><span>
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+                    <circle cx="10" cy="10" r="4"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3M4 4l2 2m8 8 2 2M4 16l2-2m8-8 2-2"/></svg>浅色</span></label>
+                <label><input type="radio" name="theme" value="dark"><span>
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
+                    stroke-linejoin="round"><path d="M17.5 12A7.8 7.8 0 018 2.5 7.8 7.8 0 1017.5 12Z"/></svg>深色</span></label>
+              </div>
+              <button role="switch" id="highlight">高亮顶栏声波图标</button>
+            </div>
+            <div class="cc-pref-group">
+              <div class="cc-pref-title">迷你播放器</div>
+              <button role="switch" id="mini-compact">使用极简模式</button>
+              <button role="switch" id="mini-pinned">窗口始终置顶</button>
+              <div class="cc-pref-row">
+                <div class="cc-pref-label"><span>窗口位置</span><small>恢复到屏幕默认右下角</small></div>
+                <button type="button" id="mini-reset" class="cc-action">重置位置</button>
+              </div>
+            </div>
+            <small role="status" id="save-status" hidden></small>
           </div>
         </div>
         <div id="cc-page-updates" data-screen="updates" hidden>
@@ -187,7 +243,15 @@
         refreshMini();
       };
     }
-    $('#mini-reset').onclick = () => { if (app._mini) app._mini.configure({ x: null, y: null }); };
+    let resetTimer;
+    $('#mini-reset').onclick = () => {
+      if (!app._mini) return;
+      app._mini.configure({ x: null, y: null });
+      const btn = $('#mini-reset');
+      btn.textContent = '已重置';
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => { btn.textContent = '重置位置'; }, 1500);
+    };
     window.addEventListener('storage', event => {
       if (dialog.open && event.key === 'NiceNCM.mini.v1') refreshMini();
     });
@@ -221,21 +285,28 @@
         const enabled = app.pluginEnabled(slug);
         const card = document.createElement('div');
         card.className = 'cc-box';
-        card.innerHTML = '<div class="cc-line"><div><b></b><small></small></div><span></span></div><p></p>';
+        card.innerHTML = '<div class="cc-line"><div><b></b><small class="cc-ver"></small></div><span class="cc-badge"></span></div><p></p>';
         const line = card.firstElementChild;
         line.querySelector('b').textContent = info.name || slug;
-        line.querySelector('small').textContent = 'v' + info.version;
-        line.querySelector('span').textContent = names[status] || status;
+        line.querySelector('.cc-ver').textContent = 'v' + info.version;
+        const badge = line.querySelector('.cc-badge');
+        badge.textContent = names[status] || status;
+        badge.dataset.status = status;
         card.querySelector('p').textContent = info.description || slug;
         if (cause) {
           const message = document.createElement('p');
+          message.className = 'cc-plugin-err';
           message.textContent = String(cause.message || cause);
           card.appendChild(message);
         }
+        const foot = document.createElement('div');
+        foot.className = 'cc-plugin-foot';
         if (core) {
-          const label = document.createElement('p');
+          const label = document.createElement('span');
+          label.className = 'cc-core-note';
           label.textContent = '核心插件 · 始终启用';
-          card.appendChild(label);
+          foot.appendChild(label);
+          card.appendChild(foot);
         } else {
           const toggle = document.createElement('button');
           toggle.type = 'button';
@@ -249,7 +320,7 @@
               renderPlugins();
             } catch (_) { error.textContent = '无法保存插件状态，请检查本机存储。'; }
           };
-          card.appendChild(toggle);
+          foot.appendChild(toggle);
           for (const name of new Set(info.permissions || [])) {
             const label = document.createElement('label');
             const input = document.createElement('input');
@@ -260,22 +331,23 @@
               catch (cause) { input.checked = !input.checked; error.textContent = cause.message; }
             };
             label.append(input, name === 'fs' ? '读写插件数据' : '调用原生接口');
-            card.appendChild(label);
+            foot.appendChild(label);
           }
           const plugin = status === 'loaded' && app.getPlugin?.(slug);
+          let settingsPanel = null;
           if (plugin?.renderConfig) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'cc-action cc-config';
             button.textContent = '插件设置';
             button.setAttribute('aria-expanded', 'false');
-            const settings = document.createElement('div');
-            settings.className = 'cc-config-panel';
-            settings.hidden = true;
+            settingsPanel = document.createElement('div');
+            settingsPanel.className = 'cc-config-panel';
+            settingsPanel.hidden = true;
             button.onclick = async () => {
-              if (!settings.hidden) {
-                settings.replaceChildren();
-                settings.hidden = true;
+              if (!settingsPanel.hidden) {
+                settingsPanel.replaceChildren();
+                settingsPanel.hidden = true;
                 button.setAttribute('aria-expanded', 'false');
                 return;
               }
@@ -283,16 +355,16 @@
               try {
                 const element = await plugin.renderConfig();
                 if (!(element instanceof HTMLElement)) throw new Error('插件设置须返回 HTML 元素');
-                settings.replaceChildren(element);
+                settingsPanel.replaceChildren(element);
               } catch (cause) {
-                settings.textContent = '设置加载失败 · ' + (cause?.message || String(cause));
+                settingsPanel.textContent = '设置加载失败 · ' + (cause?.message || String(cause));
               } finally {
-                settings.hidden = false;
+                settingsPanel.hidden = false;
                 button.disabled = false;
                 button.setAttribute('aria-expanded', 'true');
               }
             };
-            card.append(button, settings);
+            foot.appendChild(button);
           }
           if (status === 'failed' && enabled) {
             const retry = document.createElement('button');
@@ -305,8 +377,10 @@
               catch (cause) { error.textContent = cause.message; }
               finally { renderPlugins(); }
             };
-            card.appendChild(retry);
+            foot.appendChild(retry);
           }
+          card.appendChild(foot);
+          if (settingsPanel) card.appendChild(settingsPanel);
         }
         list.appendChild(card);
       }

@@ -9,7 +9,7 @@ const appleMusicStyles = `
   --primary-bg:#1d1d1f;--primary-ink:#ffffff;--secondary-bg:rgba(0,0,0,.065);--secondary-ink:#1d1d1f;
   --bar:rgba(250,250,252,.86);
   --size:13.5px;--pad:clamp(24px,2.8vw,48px);--sidebar:clamp(210px,15.5vw,248px);
-  --float:16px;--player:54px;--height:calc(var(--player) + 2 * var(--float));
+  --float:18px;--player:68px;--height:calc(var(--player) + 2 * var(--float));
   display:grid;height:100vh;grid-template-columns:var(--sidebar) minmax(0,1fr);grid-template-rows:minmax(0,1fr);
   font:400 var(--size)/1.45 "PingFang SC","苹方-简","SF Pro SC","SF Pro Text","SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue","MiSans","Segoe UI Variable","Microsoft YaHei UI",sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;background:var(--bg);color:var(--ink);user-select:none;overflow:hidden
@@ -167,9 +167,9 @@ h2{font-size:18px;letter-spacing:-.02em;font-weight:700}
 aside,main{padding-bottom:var(--height);scroll-padding-bottom:var(--height)}
 footer{position:absolute;z-index:3}
 .am:not(.immersive) footer{
-  inset:auto 16px var(--float);margin:auto;width:min(620px,calc(100vw - 32px));height:var(--player);
-  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;
-  padding:0 14px 0 12px;
+  inset:auto 16px var(--float);margin:auto;width:min(860px,calc(100vw - 32px));height:var(--player);
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:18px;
+  padding:0 20px 0 16px;
   border-radius:999px;
   border:1px solid rgba(255,255,255,.72);
   background:linear-gradient(180deg,rgba(255,255,255,.75),rgba(255,255,255,.2) 55%),var(--bar);
@@ -177,17 +177,17 @@ footer{position:absolute;z-index:3}
   box-shadow:inset 0 1px 0 rgba(255,255,255,.92),0 0 0 .5px rgba(0,0,0,.08),0 10px 30px rgba(0,0,0,.14)
 }
 .am.dark:not(.immersive) footer{
-  background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.01) 52%),var(--bar);
-  border-color:rgba(255,255,255,.16);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.14),inset 0 -1px 0 rgba(0,0,0,.35),0 12px 36px rgba(0,0,0,.72)
+  background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.015) 52%),var(--bar);
+  border-color:rgba(255,255,255,.17);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.15),inset 0 -1px 0 rgba(0,0,0,.35),0 14px 40px rgba(0,0,0,.74)
 }
-.sound,.extras{display:flex;align-items:center;gap:2px}
+.sound,.extras{display:flex;align-items:center;gap:4px}
 .am:not(.immersive) .track{
-  position:relative;min-width:0;height:40px;
-  display:grid;grid-template-columns:36px minmax(0,1fr) auto;grid-template-rows:1fr auto;
-  align-items:center;column-gap:10px;padding:0
+  position:relative;min-width:0;height:50px;
+  display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-rows:1fr auto;
+  align-items:center;column-gap:12px;padding:0
 }
-.am:not(.immersive) #cover-full{grid-area:1/1/3/2;position:relative;width:36px;height:36px;overflow:hidden;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.am:not(.immersive) #cover-full{grid-area:1/1/3/2;position:relative;width:48px;height:48px;overflow:hidden;border-radius:9px;box-shadow:0 3px 10px rgba(0,0,0,.32)}
 #cover-full .cover{width:100%;height:100%;border-radius:inherit}
 .expand-art{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.52);color:white;opacity:0;transition:opacity .18s}
 .expand-art svg{width:50%;height:50%;stroke-width:2;transform:scale(.82);transition:transform .18s}
@@ -197,45 +197,50 @@ footer{position:absolute;z-index:3}
 .am:not(.immersive) #now:hover{background:none}
 .am:not(.immersive) #now:hover b{color:var(--ink)}
 .am:not(.immersive) #now>.cut{display:flex;flex-direction:column;align-items:flex-start;width:100%;overflow:hidden}
-.am:not(.immersive) #now b{font-size:12.5px;font-weight:600;max-width:100%;color:var(--ink)}
-.am:not(.immersive) #now small{margin:1px 0 0;font-size:11.5px;font-weight:400;max-width:100%;color:var(--sub)}
+.am:not(.immersive) #now b{font-size:14px;font-weight:600;max-width:100%;color:var(--ink)}
+.am:not(.immersive) #now small{margin:2px 0 0;font-size:12.5px;font-weight:400;max-width:100%;color:var(--sub)}
 .am:not(.immersive) #now small:after{content:attr(data-album)}
-.am:not(.immersive) .track-actions{grid-area:1/3;display:flex;align-items:center;gap:2px;opacity:0;transition:opacity .16s ease}
+.am:not(.immersive) .track-actions{grid-area:1/3;display:flex;align-items:center;gap:4px;opacity:.75;transition:opacity .16s ease}
 .am:not(.immersive) .track:hover .track-actions,.am:not(.immersive) .track-actions:focus-within{opacity:1}
-.am:not(.immersive) .track-actions button{width:24px;height:24px;border-radius:50%;color:var(--sub)}
+.am:not(.immersive) .track-actions button{width:28px;height:28px;border-radius:50%;color:var(--sub)}
 .am:not(.immersive) .track-actions button:enabled:hover{color:var(--ink)}
 .am:not(.immersive) .track-actions #favorite[aria-pressed=true]{color:var(--accent)}
-.am:not(.immersive) .track-actions svg{width:13px;height:13px}
-.am:not(.immersive) .timeline{grid-area:2/2/3/4;gap:5px;font-size:10px;line-height:1;margin-top:2px;height:8px}
-.am:not(.immersive) .timeline #elapsed,.am:not(.immersive) .timeline #duration{display:none}
-.am:not(.immersive) .track:hover .timeline #elapsed,.am:not(.immersive) .track:hover .timeline #duration{display:block}
+.am:not(.immersive) .track-actions svg{width:15px;height:15px}
+.am:not(.immersive) .timeline{grid-area:2/2/3/4;gap:7px;font-size:11px;line-height:1;margin-top:4px;height:12px}
+.am:not(.immersive) .timeline #elapsed,.am:not(.immersive) .timeline #duration{display:block}
 .am:not(.immersive) #full,.immersive #cover-full{display:none}
-.am:not(.immersive) .transport{justify-content:flex-start;gap:1px}
+.am:not(.immersive) .transport{justify-content:flex-start;gap:4px}
 .am:not(.immersive) footer button{border-radius:50%}
-.am:not(.immersive) .transport button{width:28px;height:28px;color:var(--ink)}
-.am:not(.immersive) .transport svg{width:17px;height:17px}
-.am:not(.immersive) .transport [data-mode]{color:var(--sub);width:26px;height:26px}
+.am:not(.immersive) .transport button{width:34px;height:34px;color:var(--ink)}
+.am:not(.immersive) .transport svg{width:20px;height:20px}
+.am:not(.immersive) .transport [data-mode]{color:var(--sub);width:30px;height:30px}
 .am:not(.immersive) .transport [data-mode].active{color:var(--accent);background:var(--soft-strong)}
-.transport [data-mode] svg{width:13.5px;height:13.5px}
-.am:not(.immersive) #play{width:30px;height:30px}
-.am:not(.immersive) #play svg{width:19px;height:19px}
-.am:not(.immersive) input[type=range]{height:10px}
-.am:not(.immersive) input[type=range]::-webkit-slider-runnable-track{height:2px;background:linear-gradient(to right,var(--ink) var(--fill,0%),rgba(142,142,147,.32) var(--fill,0%));transition:height .15s}
-.am:not(.immersive) .track:hover input[type=range]::-webkit-slider-runnable-track,.am:not(.immersive) .sound:hover input[type=range]::-webkit-slider-runnable-track{height:3px}
+.transport [data-mode] svg{width:15px;height:15px}
+.am:not(.immersive) #play{width:38px;height:38px}
+.am:not(.immersive) #play svg{width:22px;height:22px}
+.am:not(.immersive) input[type=range]{height:12px}
+.am:not(.immersive) input[type=range]::-webkit-slider-runnable-track{height:3px;background:linear-gradient(to right,var(--ink) var(--fill,0%),rgba(142,142,147,.32) var(--fill,0%));transition:height .15s}
+.am:not(.immersive) .track:hover input[type=range]::-webkit-slider-runnable-track,.am:not(.immersive) .sound:hover input[type=range]::-webkit-slider-runnable-track{height:4px}
 .am:not(.immersive) input[type=range]:not(:hover):not(:focus-visible)::-webkit-slider-thumb{transform:scale(0)}
-.am:not(.immersive) .tools{gap:2px}
-.am:not(.immersive) .tools button{width:28px;height:28px;color:var(--ink-soft)}
+.am:not(.immersive) .tools{gap:4px}
+.am:not(.immersive) .tools button{width:34px;height:34px;color:var(--ink-soft)}
 .am:not(.immersive) .tools button:enabled:hover{color:var(--ink)}
-.am:not(.immersive) .tools svg{width:16px;height:16px}
-/* Keep the right cluster sleek like Apple Music; smoothly reveal the volume slider on hover/focus. */
-.am:not(.immersive) .sound{gap:0}
-.am:not(.immersive) .sound #volume{width:0;opacity:0;margin:0;pointer-events:none;transition:width .2s cubic-bezier(.2,.8,.2,1),opacity .16s ease,margin .2s ease}
-.am:not(.immersive) .sound:hover #volume,.am:not(.immersive) .sound:focus-within #volume{width:64px;opacity:1;margin:0 4px 0 4px;pointer-events:auto}
-@media(min-width:920px){.am:not(.immersive) footer{left:var(--sidebar);right:0;width:min(620px,calc(100vw - var(--sidebar) - 36px))}}
+.am:not(.immersive) .tools svg{width:18px;height:18px}
+.am:not(.immersive) .sound{gap:4px}
+.am:not(.immersive) .sound #volume{width:78px;opacity:1;margin:0 4px 0 2px;pointer-events:auto;transition:width .2s cubic-bezier(.2,.8,.2,1),opacity .16s ease,margin .2s ease}
+@media(max-width:999px){
+  .am:not(.immersive) .sound{gap:0}
+  .am:not(.immersive) .sound #volume{width:0;opacity:0;margin:0;pointer-events:none}
+  .am:not(.immersive) .sound:hover #volume,.am:not(.immersive) .sound:focus-within #volume{width:68px;opacity:1;margin:0 4px;pointer-events:auto}
+}
+@media(min-width:920px){
+  .am:not(.immersive) footer{left:var(--sidebar);right:0;width:min(860px,calc(100vw - var(--sidebar) - 48px))}
+  .am.on-stage:not(.immersive) footer{right:var(--dock);width:min(760px,calc(100vw - var(--sidebar) - var(--dock) - 36px))}
+}
 @media(max-width:740px){
   .am:not(.immersive) .track-actions{display:none}
   .am:not(.immersive) .transport [data-mode]{display:none}
-  .am:not(.immersive) footer{gap:8px;padding:0 10px}
+  .am:not(.immersive) footer{gap:10px;padding:0 12px}
 }
 @media(max-width:520px){
   .am:not(.immersive) :is(#elapsed,#duration,#now small){display:none}
