@@ -3,7 +3,7 @@
   const app = root.NiceNCM;
   const key = 'NiceNCM.mini.v1';
   const listeners = new Set();
-  let session, read, control, last, appearance;
+  let session, read, control, last, appearance, listenersBound = false;
   function setAppearance(scheme, accent) {
     if (appearance?.scheme === scheme && appearance?.accent === accent) return;
     appearance = { scheme, accent };
@@ -65,6 +65,7 @@
   }
   async function toggle() {
     if (session) return stop();
+    if (!read || !control) return;
     const token = Date.now() + '-' + Math.random().toString(36).slice(2);
     const bus = new root.BroadcastChannel('NiceNCM.mini.' + token);
     const own = session = { bus, started: Date.now(), seen: Date.now() };
@@ -95,12 +96,14 @@
       if (session !== own) return;
       await call('launchWindow', 'orpheus://orpheus/pub/app.html?nicencm-mini=' + token, rect,
         { visible: false, resizable: false, taskbarButton: true, spec_window: true,
-          bk_color: '#191a1d', corner_size: 16 });
+          bk_color: appearance?.scheme === 'light' ? '#faf9fb' : '#191a1d', corner_size: 16 });
     } catch (error) { if (session === own) stop(error); }
   }
   function attach(snapshot, dispatch) {
     read = snapshot;
     control = dispatch;
+    if (listenersBound) return;
+    listenersBound = true;
     root.addEventListener('pagehide', () => stop(), { once: true });
     root.addEventListener('keydown', event => {
       if (event.code === 'KeyM' && event.ctrlKey && event.shiftKey && !event.altKey && !event.repeat) {

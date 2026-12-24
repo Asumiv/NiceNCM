@@ -145,8 +145,8 @@
     }
     async function prepareExit() {
       exiting = true; cancelTimer();
-      if (volumeJob) await volumeJob;
-      if (restoreJob) await restoreJob;
+      if (volumeJob) { try { await volumeJob; } catch (_) {} }
+      if (restoreJob) { try { await restoreJob; } catch (_) {} }
       dirty = true;
       await flush();
       if (dirty) await flush();
@@ -177,7 +177,7 @@
         const track = cleanSong(song);
         if (!track) return false;
         items = [track, ...items.filter(item => String(item.id) !== String(track.id))].slice(0, 100);
-        storage.setItem(key, JSON.stringify(items));
+        try { storage.setItem(key, JSON.stringify(items)); } catch (_) {}
         return true;
       },
       clear() {

@@ -337,6 +337,7 @@
         });
         return true;
       } catch (error) {
+        try { await entry.dispose?.(); } catch (_) {}
         entry.status = 'failed';
         entry.error = error;
         this._report('error', '[NiceNCM] 插件 "' + entry.slug + '" 加载失败:', error);

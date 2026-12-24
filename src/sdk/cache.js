@@ -51,13 +51,16 @@
     if (flights.has(token)) return deserialize(await flights.get(token));
     var job = (async function () {
       var entry = memory.get(fullKey), ttl = options.ttl || 300000;
-      if (!entry && epoch === 0 && !options.refresh) {
+      if (!entry && !options.refresh) {
         try {
-          await ready();
-          var rows = await sql("SELECT jsonStr,updatedAt FROM " + table + " WHERE id=" + quote(fullKey) + " LIMIT 1;");
-          if (rows[0]) {
-            JSON.parse(rows[0].jsonStr);
-            entry = { json: rows[0].jsonStr, time: Number(rows[0].updatedAt) };
+          if (epoch > 0) await writes;
+          if (epoch === (epochs.get(owner) || 0)) {
+            await ready();
+            var rows = await sql("SELECT jsonStr,updatedAt FROM " + table + " WHERE id=" + quote(fullKey) + " LIMIT 1;");
+            if (rows[0]) {
+              JSON.parse(rows[0].jsonStr);
+              entry = { json: rows[0].jsonStr, time: Number(rows[0].updatedAt) };
+            }
           }
         } catch (_) { stats.failures++; }
       }

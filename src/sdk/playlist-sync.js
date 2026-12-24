@@ -46,7 +46,8 @@
         job.page = page;
         job.listeners.forEach(function (listener) { listener(page); });
       }
-      // A transient request failure should resume the same batch without user input.
+      // A transient request failure should resume the same batch without user input,
+      // up to a bounded retry count so offline sessions surface an error and retry action.
       async function request(load) {
         for (var attempt = 0; ; attempt++) {
           check();
@@ -56,8 +57,8 @@
             var code = error.code;
             var transient = ["NETWORK_ERROR", "NETWORK_INIT_FAILED", "TIMEOUT"].includes(code) ||
               Number(code) === 429 || (code >= 500 && code < 600);
-            if (!transient && (code != null || attempt >= 2)) throw error;
-            await waitForRetry(current, Math.min(60000, 400 * Math.pow(2, Math.min(attempt, 8))));
+            if ((!transient && (code != null || attempt >= 2)) || attempt >= 6) throw error;
+            await waitForRetry(current, Math.min(30000, 400 * Math.pow(2, Math.min(attempt, 6))));
           }
         }
       }

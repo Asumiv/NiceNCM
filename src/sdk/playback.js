@@ -169,8 +169,20 @@
     cancelLoad();
     cancelControl();
     if (state.playId) {
+      var previousPlayId = state.playId;
+      var previousStatus = state.status;
       var previousReport = activeReport;
-      await command("audioplayer.stop", [state.playId]);
+      activeReport = null;
+      disposeEvents();
+      update({ playId: null });
+      if (previousStatus === "ended") {
+        // Retired handles may never invoke the stop callback; notify without blocking next play.
+        bridge.callArgs("audioplayer.stop", [previousPlayId]).catch(function () {});
+      } else {
+        await command("audioplayer.stop", [previousPlayId]).catch(function (cause) {
+          if (currentGeneration === generation) throw cause;
+        });
+      }
       finishReport(previousReport, "ui");
     }
     if (currentGeneration !== generation) throw error("playback was superseded", "CANCELLED");

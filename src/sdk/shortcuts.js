@@ -173,7 +173,7 @@
     return result;
   }
 
-  function publishStatus() { statusListeners.forEach(function (listener) { listener(shortcutStatus()); }); }
+  function publishStatus() { statusListeners.forEach(function (listener) { try { listener(shortcutStatus()); } catch (error) { log("shortcut status listener failed: " + error.message); } }); }
 
   function releaseBinding(session, name) {
     var id = requestPrefix + (++serial);
@@ -246,7 +246,7 @@
     session.apply = function (value) {
       if (value) settings = value;
       var ticket = ++revision;
-      job = job.then(async function () {
+      job = job.catch(function () {}).then(async function () {
         if (active !== session || !settings || ticket !== revision) return;
         var wanted = bindings(settings, session.capturing), releases = [];
         session.registered.forEach(function (registration, name) {

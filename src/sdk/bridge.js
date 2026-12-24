@@ -55,8 +55,8 @@
     channel.registerCall = function (event, callback, ...extra) {
       if (event !== trayEvent || typeof callback !== "function")
         return Reflect.apply(register, this, arguments);
+      if (!callback._nicencmBridge) original = callback;
       if (bound) return result;
-      if (!events[trayEvent]) original = callback;
       result = register.call(this, event, dispatch, ...extra);
       bound = true;
       return result;
@@ -81,6 +81,7 @@
       };
       // The desktop frontend marks its registerCall callbacks as websdk.
       Object.defineProperty(callback, "_from", { value: "websdk" });
+      Object.defineProperty(callback, "_nicencmBridge", { value: true });
       events[event] = listeners;
       try { root.channel.registerCall(event, callback); }
       catch (error) { delete events[event]; throw error; }

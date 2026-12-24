@@ -60,13 +60,8 @@
         const entries = day(key);
         let item = entries.get(active.id);
         if (!item) {
-          item = { id: active.id, name: active.name, artists: active.artists, ms: 0, first:cursor, plays:0, hours:{} };
-          {
-            item.legacy = item.legacy || !Number.isSafeInteger(item.plays);
-            if (item.legacy && !Number.isSafeInteger(item.plays)) item.plays = 0;
-            if (!item.hours || typeof item.hours !== "object") item.hours = {};
-            entries.set(item.id,item);
-          }
+          item = { id: active.id, name: active.name, artists: active.artists, ms: 0, first: cursor, plays: 0, hours: {} };
+          entries.set(item.id, item);
         }
         // Count a native playback handle only once, even after pause, buffering or midnight.
         if (countedHandle !== active.handle) {
@@ -169,7 +164,7 @@
       }
       const songs = [...tracks.values()];
       const first = songs.filter(song => song.firstDay === songs[0]?.firstDay)
-        .sort((a,b) => (a.first || 0)-(b.first || 0))[0];
+        .sort((a,b) => (a.first ?? Infinity) - (b.first ?? Infinity))[0];
       return { tracks, longest, ms, first, anniversary, memories:memories.sort((a,b)=>b.ms-a.ms), failed };
     }
     function clear() {

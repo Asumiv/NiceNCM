@@ -155,12 +155,19 @@
         queue = Object.freeze(queue.concat([selected]));
       }
       song = queue.find(function (item) { return String(item.id) === String(selected.id); });
+      var previousRestored = restoredPosition;
       restoredPosition = null; resumeAt = settings.startPosition || 0;
       var current = ++version; loading = true; publish();
       try {
         if (options.preparePlayback) await options.preparePlayback();
         if (disposed || current !== version) throw new Error("Playback was cancelled");
         await playback.play(song.localPath ? song : song.id, { level: settings.level || options.defaultLevel || "standard", startPosition: resumeAt });
+      } catch (cause) {
+        if (!disposed && current === version && previousRestored !== null && settings.startPosition === previousRestored) {
+          restoredPosition = previousRestored;
+          resumeAt = previousRestored;
+        }
+        throw cause;
       }
       finally { if (!disposed && current === version) { loading = false; nativeState = playback.getState(); publish(); } }
       return snapshot();
@@ -205,7 +212,9 @@
             items = items.items;
           }
           append(items, expectedSource);
-          if (index + 1 < queue.length) return play(queue[index + 1]);
+          var currentIndex = queue.findIndex(function (item) { return song && String(item.id) === String(song.id); });
+          if (currentIndex >= 0 && currentIndex + 1 < queue.length) return play(queue[currentIndex + 1]);
+          if (currentIndex < 0 && index + 1 < queue.length) return play(queue[index + 1]);
           if (!loadMore) return settings.ended ? snapshot() : play(queue[0]);
           var cause = new Error("No new recommendations"); cause.code = "NO_RECOMMENDATIONS"; throw cause;
         })();
@@ -316,8 +325,8 @@
       }
       var stopTask = options && options.unloading && !playback.getState().playId ? Promise.resolve() : playback.stop();
       disposeJob = Promise.all([stopTask, media ? media.dispose(options) : Promise.resolve()])
-        .then(function () { if (activeSession === api) activeSession = null; })
-        .catch(function (cause) { disposeJob = null; throw cause; });
+        .catch(function (cause) { disposeJob = null; throw cause; })
+        .finally(function () { if (activeSession === api) activeSession = null; });
       return disposeJob;
     }
     var api = Object.freeze({ getState: snapshot, subscribe: function (listener) {

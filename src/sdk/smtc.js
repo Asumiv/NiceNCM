@@ -85,13 +85,14 @@
     }
     function update(info, state) {
       if (closed || !available()) return;
+      state = state || {};
       const id = info?.playId && ['playing', 'paused', 'loading'].includes(state.status)
         ? String(info.playId) : '';
       if (!id && !current?.track) return;
       const durationMs = id ? ms(state.duration) : 0;
       const next = {
         owner, track: id ? (current?.id === id ? current.track : ++serial) : 0,
-        durationMs, positionMs: Math.min(durationMs, ms(state.current)),
+        durationMs, positionMs: id ? Math.min(durationMs, ms(state.current)) : 0,
         playing: !!id && state.status === 'playing' && !state.buffering,
         rateMilli: Math.max(100, Math.min(8000, ms(state.rate || 1))),
         title: String(info?.songName || '').slice(0, 512), artist: String(info?.artistName || '').slice(0, 512),

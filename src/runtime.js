@@ -60,6 +60,9 @@
     window.addEventListener('error', event => {
       postDiagnostic('window.error', event.error || (event.message + ' @ ' + event.filename + ':' + event.lineno));
     });
+    window.addEventListener('unhandledrejection', event => {
+      postDiagnostic('window.unhandledrejection', event.reason || 'Unhandled promise rejection');
+    });
   }
 
   try {

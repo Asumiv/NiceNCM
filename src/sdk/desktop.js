@@ -364,6 +364,7 @@
       try { likeState = shellAction("getLikeState") || {}; } catch (_) {}
       var state = { token: String(Date.now()) + "-" + Math.random().toString(36).slice(2),
         mini: namespace._mini.active, light: namespace.ui.colorScheme === "light",
+        accent: namespace.ui.accentColor || "",
         playing: !!(desired && desired.status === 0),
         title: desired && desired.info.songName || "网易云音乐",
         artist: desired?.info.artistName || "",
@@ -518,10 +519,10 @@
         if (coverLoad && coverLoad.url !== job.cover && coverLoad.cancel) coverLoad.cancel();
       }
       if (!running) {
-        var failed = false;
-        running = drain().catch(function (error) { failed = true; throw error; }).finally(function () {
+        var failed = false, failedJob = null;
+        running = drain().catch(function (error) { failed = true; failedJob = desired; throw error; }).finally(function () {
           running = null;
-          if (!unloading && !failed && desired && (!applied || applied.key !== desired.key)) return publish(desired);
+          if (!unloading && desired && (!failed || desired !== failedJob) && (!applied || applied.key !== desired.key)) return publish(desired);
         });
       }
       return running;

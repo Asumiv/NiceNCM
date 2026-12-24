@@ -29,6 +29,7 @@
   var lastTrackSong = null, lastTrackDuration = null, lastTrack = null;
   var serializedTrack = null, trackJson = "", serializedLyric = null, lyricJson = "";
   var lastPublication = null;
+  var likeResolver = null;
   var listeners = new Set();
 
   function copySettings(value) {
@@ -107,7 +108,7 @@
       seekbarCurrentPosition: Math.floor(current),
       seekbarCurrentPositionHuman: formatTime(current),
       statePercent: Math.round(percent * 10000) / 10000,
-      likeStatus: snapshot && snapshot.song && snapshot.song.liked === true ? "LIKED" : "INDIFFERENT",
+      likeStatus: snapshot && snapshot.song && (snapshot.song.liked === true || (typeof likeResolver === "function" && likeResolver(snapshot.song) === true)) ? "LIKED" : "INDIFFERENT",
       repeatType: snapshot && snapshot.repeatOne ? "ONE" : "NONE"
     };
   }
@@ -261,10 +262,15 @@
     listener(stateSnapshot());
     return function () { listeners.delete(listener); };
   }
+  function setLikeResolver(fn) {
+    likeResolver = typeof fn === "function" ? fn : null;
+    if (latestSnapshot) publish(latestSnapshot);
+  }
   var api = Object.freeze({
     configure: configure,
     publish: publish,
     clear: clear,
+    setLikeResolver: setLikeResolver,
     getSettings: function () { return copySettings(settings); },
     getState: stateSnapshot,
     subscribe: subscribe,

@@ -14,11 +14,14 @@
     }
   }
 
+  let parserAttemptedModules = -1, parserProbeId = 0;
   function findParser() {
     const chunks = root.webpackJsonp;
     if (!Array.isArray(chunks) || chunks.push === Array.prototype.push) return;
+    if (chunks.length === parserAttemptedModules) return;
+    parserAttemptedModules = chunks.length;
     let parse;
-    const key = "NiceNCM_LrcParser";
+    const key = "NiceNCM_LrcParser_" + (++parserProbeId);
     chunks.push([[], { [key](_module, _exports, require) {
       for (const [id, factory] of Object.entries(require.m)) {
         if (!require.c[id]) continue;

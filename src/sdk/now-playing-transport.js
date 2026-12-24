@@ -10,7 +10,20 @@
     lastError: null, native: false, outputDirectory: "" };
   var listeners = new Set();
   var configVersion = 0, enabled = false, pending = null, sending = false, scheduled = null;
-  var configuring = false;
+  var configuring = false, retryTimer = null, retryDelay = 5000;
+
+  function cancelRetry() {
+    if (retryTimer !== null) { root.clearTimeout(retryTimer); retryTimer = null; }
+  }
+  function scheduleRetry() {
+    if (!enabled || state.available || configuring || retryTimer !== null) return;
+    var delay = retryDelay;
+    retryDelay = Math.min(30000, retryDelay * 2);
+    retryTimer = root.setTimeout(function () {
+      retryTimer = null;
+      if (enabled && !state.available && !configuring) configureNowPlayingService(state.webApi, state.fileOutput);
+    }, delay);
+  }
 
   function copyState() { return Object.freeze(Object.assign({}, state)); }
   function notify() {
@@ -51,16 +64,19 @@
     state.available = false;
     state.lastError = String(error && error.message || error || "NowPlaying service is unavailable");
     notify();
+    scheduleRetry();
   }
   function flush() {
     if (sending || !pending || !enabled || !state.available) return;
     var payload = pending;
     pending = null;
     sending = true;
-    request("publish", payload, 1800).then(function (result) {
+    request("publish", payload, 3500).then(function (result) {
       if (!result || result.ok !== true) throw new Error("NowPlaying service rejected the update");
       state.available = true;
       state.lastError = null;
+      retryDelay = 5000;
+      cancelRetry();
     }).catch(function (error) {
       pending = null;
       failure(error);
@@ -79,7 +95,8 @@
     state.fileOutput = fileOutput === true;
     enabled = state.webApi || state.fileOutput;
     state.enabled = enabled;
-    if (!enabled) { pending = null; state.available = false; state.lastError = null; }
+    cancelRetry();
+    if (!enabled) { pending = null; state.available = false; state.lastError = null; retryDelay = 5000; }
     if (configuring) return;
     configuring = true;
     request("configure", { webApi: state.webApi, fileOutput: state.fileOutput }, 2500).then(function (result) {
@@ -87,6 +104,7 @@
       if (version !== configVersion) return;
       state.available = enabled;
       state.lastError = null;
+      retryDelay = 5000;
       state.outputDirectory = typeof result.outputDirectory === "string" ? result.outputDirectory : "";
     }).catch(function (error) {
       if (version !== configVersion) return;

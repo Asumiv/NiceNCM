@@ -23,6 +23,12 @@
     if (!options.player && options.persist !== false) persistence = sdk.persistence?.attach(player, { onError: report });
     library = ns._createLibrarySession(sdk, player, whenReady,
       (owner, verified) => Promise.resolve(persistence?.restore(owner, verified)).catch(report), report);
+    if (ns._nowPlaying && typeof ns._nowPlaying.setLikeResolver === "function") {
+      ns._nowPlaying.setLikeResolver(song => !!(song && library.getState().likes.ids.has(String(song.id))));
+      releases.push(library.subscribe((_state, patch) => {
+        if (patch && patch.likes) ns._nowPlaying.publish(player.getState());
+      }));
+    }
     const lyrics = sdk.lyrics.createSession(player);
     let nativeVolume = player.getState().playback.volume;
     releases.push(player.subscribe(state => {
@@ -137,6 +143,7 @@
     function dispose(disposeOptions) {
       if (!closing) {
         closing = true;
+        if (ns._nowPlaying && typeof ns._nowPlaying.setLikeResolver === "function") ns._nowPlaying.setLikeResolver(null);
         lyrics.dispose(); library.dispose();
         releases.forEach(fn => fn?.()); listeners.clear();
       }

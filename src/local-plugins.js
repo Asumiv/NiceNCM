@@ -114,7 +114,7 @@ function unpack(data, budget) {
     return /(^|\/)manifest\.json$|\.js$/i.test(name);
   } });
   const names = Object.keys(entries);
-  const manifests = names.filter(name => /(^|\/)manifest\.json$/.test(name));
+  const manifests = names.filter(name => /(^|\/)manifest\.json$/i.test(name));
   if (manifests.length !== 1 || manifests[0].split('/').length > 2)
     throw new Error('压缩包需要在根目录或一级子目录中包含一个 manifest.json');
   const prefix = manifests[0].slice(0, -'manifest.json'.length);
@@ -193,8 +193,9 @@ async function refresh() {
   for (const [slug, old] of locals) {
     if (next.get(slug)?.snapshot === old.snapshot) continue;
     const entry = app._entryBySlug.get(slug);
-    await entry.dispose?.();
-    app._entries.splice(app._entries.indexOf(entry), 1);
+    await entry?.dispose?.();
+    const index = app._entries.indexOf(entry);
+    if (index !== -1) app._entries.splice(index, 1);
     app._entryBySlug.delete(slug);
     delete app.loadedPlugins[slug];
   }
@@ -212,29 +213,34 @@ async function refresh() {
 }
 app.reloadPlugins = () => job || (job = refresh().finally(() => { job = null; }));
 
-let timer, lastStamp;
+let timer, lastStamp, pollGen = 0;
 app.autoReload = () => {
   try { return window.localStorage.getItem('NiceNCM.autoReload') === '1'; }
   catch (_) { return false; }
 };
-async function poll() {
+async function poll(gen) {
   try {
     const current = await request('stamp');
-    if (current !== lastStamp && app.autoReload()) {
+    if (gen !== pollGen || !app.autoReload()) return;
+    if (lastStamp === undefined) {
+      lastStamp = current;
+    } else if (current !== lastStamp) {
       await app.reloadPlugins();
       lastStamp = current;
     }
   } catch (error) { app._report('error', '插件自动刷新失败', error); }
+  if (gen !== pollGen) return;
   clearTimeout(timer);
-  if (app.autoReload()) timer = setTimeout(poll, 1500);
+  if (app.autoReload()) timer = setTimeout(() => poll(gen), 1500);
 }
 app.setAutoReload = enabled => {
   window.localStorage.setItem('NiceNCM.autoReload', enabled ? '1' : '0');
   clearTimeout(timer);
-  if (enabled) poll();
+  const gen = ++pollGen;
+  if (enabled) poll(gen);
 };
 app.on('ready', () => {
-  if (app.autoReload()) poll();
+  if (app.autoReload()) poll(++pollGen);
 });
 window.addEventListener?.('pagehide', () => {
   clearTimeout(timer);

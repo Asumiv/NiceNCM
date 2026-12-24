@@ -315,10 +315,10 @@
     return liked ? playlistGetTracks(liked.id, options) : [];
   }
 
-  async function songsGetLikedIds() {
+  async function songsGetLikedIds(options) {
     var liked = await playlistGetLiked();
     if (!liked) return [];
-    var playlist = await playlistIndex(liked.id);
+    var playlist = await playlistIndex(liked.id, options?.refresh !== false);
     return (playlist && playlist.trackIds || []).map(function (track) {
       return id(track.id, "track ID");
     });
@@ -335,10 +335,10 @@
 
   async function playlistGetTracks(value, options) {
     options = options || {};
-    var owner = cacheOwner;
     var limit = integer(options.limit, "limit", playlistTrackPageSize, 1000);
     var offset = integer(options.offset, "offset", 0, Number.MAX_SAFE_INTEGER);
     var playlist = await playlistGet(value);
+    var owner = cacheOwner;
     var refs = (playlist && playlist.trackIds || []).slice(offset, offset + limit);
     return loadPlaylistTracks(owner, id(value, "playlist ID"), refs);
   }
@@ -361,7 +361,6 @@
     var playlistId = id(value, "playlist ID");
     keyword = searchKeyword(keyword);
     options = options || {};
-    var owner = cacheOwner;
     var limit = positiveInteger(options.limit, "limit", 50, 500);
     var offset = integer(options.offset, "offset", 0, Number.MAX_SAFE_INTEGER);
     var signal = options.signal;
@@ -375,6 +374,7 @@
     checkAborted();
     var playlist = await playlistGet(playlistId);
     checkAborted();
+    var owner = cacheOwner;
     if (!playlist || !Array.isArray(playlist.trackIds)) throw new Error("无法读取歌单曲目");
     var refs = playlist.trackIds, items = [];
     while (offset < refs.length && items.length < limit) {

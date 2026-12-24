@@ -27,7 +27,11 @@
   function normalize(response, page, limit, cursor, type) {
     const data = response.data;
     if (!Array.isArray(data?.comments)) throw new Error("评论数据不完整");
-    const items = data.comments.map(comment);
+    const items = [];
+    for (const raw of data.comments) {
+      if (!raw) continue;
+      try { items.push(comment(raw)); } catch (_) {}
+    }
     const total = Number(data.totalCount ?? data.total);
     const next = type === "floor" ? data.time ?? items[items.length-1]?.time :
       type === "hot" ? "normalHot#" + page*limit : data.cursor ?? items[items.length-1]?.time;
