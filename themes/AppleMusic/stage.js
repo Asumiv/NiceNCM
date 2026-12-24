@@ -175,7 +175,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     const aux=prefs.lyricsDisplay||'translation';
     stage.classList.toggle('plain',!value?.synced);
     if(!lines.length){
-      const label=!music.player.getState().song?'选择一首歌曲':value?.status==='loading'?'正在载入歌词…':value?.instrumental?'纯音乐':'暂无歌词';
+      const label=!music.player.getState().song?'选择一首歌曲':value?.status==='loading'?'正在载入歌词…':value?.status==='error'?'歌词加载失败':value?.instrumental?'纯音乐':'暂无歌词';
       scroll.innerHTML='<div class="blank">'+label+(value?.status==='error'?'<button data-reload>重新载入</button>':'')+'</div>';
       return;
     }
@@ -234,8 +234,8 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
       const roman=(aux==='both'||aux==='romanization')&&line.romanization;
       return '<button class="verse" data-line="'+i+'" dir="auto"><span class="phrase">'+text+'</span>'+
         (translation?'<small>'+esc(translation)+'</small>':'')+(roman?'<small>'+esc(roman)+'</small>':'')+'</button>';
-    }).join('');
-    nodes=Array.from(scroll.children);
+    }).join('')+(value?.source==='LRCLIB'?'<div class="lyric-source">歌词来源 · LRCLIB</div>':'');
+    nodes=Array.from(scroll.querySelectorAll('.verse'));
     nodes.forEach((node,i)=>{if(lineEntries[i])wordMap.set(node,lineEntries[i]);});
     sync(music.player.getState());
     align(false);
@@ -260,7 +260,6 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     app.classList.toggle('immersive',active);
     $('aside').inert=$('section').inert=active;
     if(!active)app.classList.remove('quiet');
-    if(visible)render(source);
     reveal();resized();
   }
   function show(open){
@@ -320,13 +319,22 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   configure();
   doc.addEventListener('fullscreenchange',changed);
   doc.addEventListener('visibilitychange',visibilityChanged);
-  for(const key of ['pointermove','pointerdown','focusin','keydown'])app.addEventListener(key,reveal);
-  return {show,sync,fullscreen,toggleFullscreen,get visible(){return visible;},dispose(){
+  function preview(seconds){
+    if(!visible||!data?.synced||!Number.isFinite(seconds))return;
+    base=seconds;baseAt=performance.now();playing=false;
+    paint(seconds);
+  }
+  const revealEvents=['pointermove','pointerdown','focusin','keydown'];
+  for(const key of revealEvents)app.addEventListener(key,reveal);
+  return {show,sync,preview,fullscreen,toggleFullscreen,get visible(){return visible;},dispose(){
     disposed=true;visible=false;
     unsubscribe();unpref();observer.disconnect();
     clearTimeout(idle);clearTimeout(resume);clearTimeout(pulse);cancelAnimationFrame(frame);clearAnimations();
     doc.removeEventListener('fullscreenchange',changed);
     doc.removeEventListener('visibilitychange',visibilityChanged);
+    for(const key of revealEvents)app.removeEventListener(key,reveal);
+    scroll.removeEventListener('wheel',suspend);
+    scroll.removeEventListener('touchmove',suspend);
     if(fullscreen()){controls.setFullscreenFrame?.(false);doc.exitFullscreen().catch(()=>{});}
   }};
 }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 
 import { createSdkEnvironment, waitFor } from '../test-utils/sdk-environment.mjs';
 
@@ -1390,4 +1392,241 @@ test('切回原版前先释放全局热键和圆角，pagehide 卸载期不再�
   assert.deepEqual(env.calls.slice(callsBeforeNav).map(c => c.name), [],
     'pagehide 卸载期间不向即将销毁的 V8 上下文发起新的 channel.call');
   await session.dispose();
+});
+
+test('读取喜欢歌曲 ID 绕过短期索引缓存，能及时同步其他主题的改动', async () => {
+  const likedTrackIds = [101, 102];
+  const baseApi = createApi();
+  const env = await boot({
+    api: async (path, params) => {
+      if (path === '/api/v6/playlist/detail' && String(params.id) === '9000') {
+        return {
+          code: 200,
+          playlist: {
+            id: 9000, name: '我喜欢的音乐', specialType: 5, subscribed: false,
+            creator: { userId: TEST_USER.userId }, trackCount: likedTrackIds.length,
+            trackIds: likedTrackIds.map(id => ({ id, v: 1 }))
+          }
+        };
+      }
+      return baseApi(path, params);
+    }
+  });
+  const app = env.window.NiceNCM;
+  app._entry = { active: true, storage: { downloadDir: 'D:/Music', cacheDir: 'D:/Cache', capacity: 1024 } };
+  const channel = env.window.channel, origCall = channel.call;
+  channel.call = function (name, callback, args) {
+    if (name === 'storage.execsql') {
+      queueMicrotask(() => env.emit('storage.onexecsqldone', args[0], 0, []));
+      return;
+    }
+    return origCall.call(this, name, callback, args);
+  };
+  assert.deepEqual(Array.from(await app.sdk.songs.getLikedIds()), ['101', '102']);
+  likedTrackIds.push(103);
+  assert.deepEqual(Array.from(await app.sdk.songs.getLikedIds()), ['101', '102', '103']);
+});
+
+test('Apple Music 主题在已有喜欢快照时启动即同步，进入喜欢页时也会触发刷新', async () => {
+  const source = readFileSync(new URL('../themes/AppleMusic/theme.js', import.meta.url), 'utf8');
+  const loaded = [];
+  const makeEl = () => {
+    const listeners = new Map(), attrs = new Map(), classes = new Set();
+    return {
+      innerHTML: '', textContent: '', value: '', hidden: false, disabled: false, scrollTop: 0,
+      dataset: {}, style: { setProperty() {}, removeProperty() {} },
+      classList: { toggle(k, v) { v === undefined ? (classes.has(k) ? classes.delete(k) : classes.add(k)) : (v ? classes.add(k) : classes.delete(k)); }, add(k) { classes.add(k); }, remove(k) { classes.delete(k); } },
+      setAttribute(k, v) { attrs.set(k, String(v)); }, getAttribute(k) { return attrs.get(k) ?? null; }, removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+      removeEventListener(type, fn) { listeners.set(type, (listeners.get(type) || []).filter(item => item !== fn)); },
+      dispatch(type, event = {}) { for (const fn of listeners.get(type) || []) fn(event); },
+      insertAdjacentHTML(pos, html) { this.innerHTML += html; },
+      querySelector() { return null; }, querySelectorAll() { return []; },
+      append() {}, replaceChildren() {}, remove() {}, closest() { return null; }, cloneNode() { return makeEl(); },
+      firstElementChild: { style: {}, innerHTML: '' }
+    };
+  };
+  const elements = new Map();
+  const bySelector = sel => {
+    if (!elements.has(sel)) elements.set(sel, makeEl());
+    return elements.get(sel);
+  };
+  const root = {
+    innerHTML: '',
+    querySelector: bySelector,
+    querySelectorAll() { return []; }
+  };
+  const model = {
+    account: { userId: '42', profile: { nickname: 'Tester' } },
+    verified: true,
+    likes: { ids: new Set(['101', '102']), pending: new Set(), loaded: true, error: null },
+    created: { key: 'created', loaded: true, loading: false, items: [
+      { id: 9000, name: '我喜欢的音乐', specialType: 5, coverImgUrl: 'https://old.example/cover.jpg' },
+      { id: 9001, name: '我的歌单', specialType: 0, coverImgUrl: 'https://p.example/1.jpg' }
+    ], more: false, error: null },
+    subscribed: { key: 'subscribed', loaded: true, loading: false, items: [
+      { id: 9999, name: '朋友喜欢的音乐', specialType: 5, subscribed: true, coverImgUrl: 'https://friend.example/cover.jpg' }
+    ], more: false, error: null },
+    liked: { key: 'liked', loaded: true, loading: false, items: [songCopy(101)],
+      meta: { id: 9000, name: '我喜欢的音乐', specialType: 5, coverImgUrl: 'https://fresh.example/cover.jpg' },
+      source: 'playlist:9000', error: null },
+    recommended: { key: 'recommended', loaded: true, loading: false, items: [], error: null },
+    playlist: { key: '', loaded: false, loading: false, items: [], error: null },
+    album: { key: '', loaded: false, loading: false, items: [], error: null },
+    queue: { key: 'queue', loaded: true, loading: false, items: [], error: null }
+  };
+  const context = {
+    appleMusicStyles: '', appleStageStyles: '', appleAlbumStyles: '',
+    createAppleStage: () => ({ show() {}, sync() {}, fullscreen: () => false, toggleFullscreen() {}, visible: false, dispose() {} }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    Intl, Map, Set, URL, Promise, Math, Date, Number, String, Array, Object, JSON,
+    setTimeout, clearTimeout, requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
+    localStorage: { getItem: () => null, setItem() {} },
+    document: { createElement: makeEl },
+    window: {
+      matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+      addEventListener() {}, removeEventListener() {},
+      localStorage: { getItem: () => null, setItem() {} },
+      NiceNCM: { _recentTracks: () => ({ list: () => [], record: () => false }) }
+    }
+  };
+  const appleTheme = vm.runInNewContext(source + '\nappleMusicTheme;', context);
+  const cleanup = appleTheme.mount({
+    root,
+    sdk: {
+      window: { observeState: () => ({ dispose() {}, toggleMaximize() {} }) },
+      presentation: {
+        album: song => song?.al || {},
+        artists: song => (song?.ar || []).map(a => a.name).join(' / '),
+        artwork: url => url || '',
+        songInfo: song => ({ coverUrl: song?.al?.picUrl || '' }),
+        time: () => '0:00'
+      }
+    },
+    music: {
+      initialized: Promise.resolve(model.account),
+      onError: () => () => {},
+      volume: () => 0.7,
+      player: {
+        getState: () => ({ song: null, queue: [], source: null, shuffle: false, repeatOne: false, dynamic: false, loading: false, playback: { status: 'idle', current: 0, duration: 0, volume: 0.7 } }),
+        subscribe: () => () => {}
+      },
+      library: {
+        getState: () => model,
+        subscribe: () => () => {},
+        canLike: () => true,
+        load: async name => { loaded.push(name); }
+      }
+    },
+    theme: {
+      settings: { get: () => ({ appearance: 'dark', accent: 'blue', playlistOrder: 'original', motion: false }), subscribe: () => () => {} }
+    }
+  });
+  try {
+    await waitFor(() => loaded.includes('liked'), { message: 'startup should sync liked snapshot' });
+    assert.ok(loaded.includes('created') && loaded.includes('subscribed') && loaded.includes('liked'));
+    assert.ok(bySelector('#lists').innerHTML.includes('https://fresh.example/cover.jpg'), '侧栏优先展示最新同步的喜欢歌单封面');
+    assert.ok(bySelector('#lists').innerHTML.includes('朋友喜欢的音乐'), '侧栏保留收藏的他人的喜欢歌单');
+    const beforeClick = loaded.filter(name => name === 'liked').length;
+    const likedButton = { disabled: false, dataset: { page: 'liked', id: '' }, classList: { contains: () => false }, closest() { return this; } };
+    bySelector('.am').dispatch('click', { target: { closest: () => likedButton } });
+    await waitFor(() => loaded.filter(name => name === 'liked').length === beforeClick + 1, { message: 'visiting liked page should refresh' });
+  } finally {
+    cleanup();
+  }
+});
+
+test('SMTC 清空已播放曲目时不抛空指针且正确发送 track: 0', async () => {
+  const smtcCalls = [];
+  let releasePoll;
+  const env = await boot({
+    smtcToken: 'tok-smtc-clear',
+    fetchNowPlaying: async (url, options) => {
+      if (url.endsWith('/nicencm/smtc')) {
+        smtcCalls.push(JSON.parse(options.body));
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      if (url.endsWith('/nicencm/smtc/poll')) {
+        const data = await new Promise(resolve => { releasePoll = resolve; });
+        return { ok: true, status: 200, json: async () => data };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, version: 1 }) };
+    }
+  });
+  const session = env.window.NiceNCM.sdk.music.createSession({ whenReady: () => {}, persist: false });
+  await session.initialized;
+  await session.view.play(songCopy(101), { queue: [songCopy(101)], source: 'playlist:9001' });
+  await waitFor(() => smtcCalls.some(item => item.track > 0), { message: 'initial SMTC track' });
+  await env.window.NiceNCM.sdk.player.getActiveSession().clearSystemMedia();
+  await waitFor(() => smtcCalls.some(item => item.track === 0), { message: 'SMTC cleared with track 0' });
+  await session.dispose();
+  releasePoll?.({ inactive: true });
+});
+
+test('NowPlaying 的 likeStatus 实时跟随曲库喜欢状态变化', async () => {
+  const env = await boot();
+  const sdk = env.window.NiceNCM.sdk;
+  const session = sdk.music.createSession({ whenReady: () => {}, persist: false });
+  await session.initialized;
+  const first = songCopy(101);
+  await session.view.play(first, { queue: [first], source: 'playlist:9001' });
+  assert.equal(sdk.nowPlaying.getState().player.likeStatus, 'LIKED');
+  await session.view.library.setLiked(first, false);
+  assert.equal(sdk.nowPlaying.getState().player.likeStatus, 'INDIFFERENT');
+  await session.view.library.setLiked(first, true);
+  assert.equal(sdk.nowPlaying.getState().player.likeStatus, 'LIKED');
+  await session.dispose();
+});
+
+test('SQLite 缓存在 clear() 之后写入的新条目仍可命中持久化缓存', async () => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  app._entry = { active: true, storage: { downloadDir: 'D:/Music', cacheDir: 'D:/Cache', capacity: 1024 } };
+  const rows = new Map();
+  const channel = env.window.channel, origCall = channel.call;
+  channel.call = function (name, callback, args) {
+    if (name === 'storage.execsql') {
+      const [id, query] = args;
+      let result = [];
+      const insert = query.match(/INSERT OR REPLACE INTO \S+ \(id,jsonStr,updatedAt\) VALUES \('([^']+)','([\s\S]+)',(\d+)\)/);
+      const select = query.match(/SELECT jsonStr,updatedAt FROM \S+ WHERE id='([^']+)'/);
+      const del = query.match(/DELETE FROM \S+ WHERE id LIKE '([^']+)%'/);
+      if (insert) rows.set(insert[1], { jsonStr: insert[2].replace(/''/g, "'"), updatedAt: Number(insert[3]) });
+      else if (select && rows.has(select[1])) result = [rows.get(select[1])];
+      else if (del) { for (const k of [...rows.keys()]) if (k.startsWith(del[1])) rows.delete(k); }
+      queueMicrotask(() => env.emit('storage.onexecsqldone', id, 0, result));
+      return;
+    }
+    return origCall.call(this, name, callback, args);
+  };
+  await app._libraryCache.clear('u1');
+  let loads = 0;
+  const first = await app._libraryCache.load('u1', 'k1', async () => ({ v: ++loads }));
+  assert.equal(first.v, 1);
+  await waitFor(() => rows.has('u1:k1'), { message: 'persisted to sqlite after clear' });
+  for (let i = 0; i < 205; i++) await app._libraryCache.load('u2', 'pad-' + i, async () => i);
+  const second = await app._libraryCache.load('u1', 'k1', async () => ({ v: ++loads }));
+  assert.equal(second.v, 1);
+  assert.equal(loads, 1);
+});
+
+test('player.dispose() 清理失败后不会永久死锁 activeSession', async () => {
+  const env = await boot();
+  const sdk = env.window.NiceNCM.sdk;
+  const first = sdk.player.createSession({});
+  const origCall = env.window.channel.call;
+  await first.play(songCopy(101), { queue: [songCopy(101)] });
+  env.window.channel.call = function (name, callback, args) {
+    if (name === 'audioplayer.stop') {
+      queueMicrotask(() => callback?.({ code: 500, message: 'stop failed' }));
+      return;
+    }
+    return origCall.call(this, name, callback, args);
+  };
+  await first.dispose().catch(() => {});
+  env.window.channel.call = origCall;
+  assert.equal(sdk.player.getActiveSession(), null);
+  const second = sdk.player.createSession({});
+  assert.equal(sdk.player.getActiveSession(), second);
+  await second.dispose();
 });

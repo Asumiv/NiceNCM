@@ -69,6 +69,7 @@ const appleStageStyles = `
 .am.on-stage:not(.dark):not(.immersive) .stage-tools .on{color:var(--accent);background:rgba(250,35,59,.1)}
 .on-stage:not(.immersive) .verses{font-size:calc(clamp(17px,1.45vw,24px)*var(--scale));padding:28vh 18px 50vh;line-height:1.28;letter-spacing:-.018em;-webkit-mask-image:linear-gradient(transparent 7%,black 18%,black 82%,transparent)}
 .on-stage:not(.immersive) .verse,.on-stage:not(.immersive) .blank{color:inherit}
+.lyric-source{margin-top:24px;padding-inline:12px;font-size:12px;font-weight:500;opacity:.55;letter-spacing:.02em}
 .on-stage:not(.immersive) .verse.near:not(.singing){opacity:.44;filter:blur(.4px)}
 .on-stage:not(.immersive) .verse.far{opacity:.26;filter:blur(.9px)}
 .on-stage:not(.immersive) .verse:hover{background:rgba(255,255,255,.08)}

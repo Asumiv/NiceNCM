@@ -95,13 +95,23 @@ const appleMusicTheme = (() => {
     const app=$('.am'), main=$('main'), sheet=$('.sheet'), dialog=$('dialog'), entry=$('#plugin-entry');
     let state=player.getState(), model=library.getState(), prefs=theme.settings.get();
     let route, history=[], cursor=-1, tracks=[], source, limit=100, disposed=false, leaving=false, timer, drag, seeking=false;
-    let currentRow, menuSong, recent, owner;
-    function historyStore(){
+    let currentRow, menuSong, recent, owner, listening, dragQueueIndex = -1;
+    function listeningEnabled(){
+      try{
+        const saved=JSON.parse(window.localStorage.getItem('NiceNCM.theme.spotify')||'{}');
+        return saved?.recordListening!==false;
+      }catch(_){return true;}
+    }
+    function syncListeningOwner(){
       const id=String(model.account?.userId||'guest');
-      if(owner!==id){
-        owner=id;
-        recent=window.NiceNCM._recentTracks(window.localStorage,id);
-      }
+      if(owner===id&&recent)return;
+      listening?.update?.(null);
+      owner=id;
+      recent=window.NiceNCM._recentTracks(window.localStorage,id);
+      listening=window.NiceNCM?._listening?.create?.(window.localStorage,id)||null;
+    }
+    function historyStore(){
+      syncListeningOwner();
       return recent;
     }
     function savedAlbums(){
@@ -129,6 +139,11 @@ const appleMusicTheme = (() => {
       const accent=({blue:dark?'#52a8ff':'#007aff',violet:dark?'#bf5af2':'#af52de',peach:dark?'#ff7043':'#ff5722',green:dark?'#30d158':'#28cd41'})[prefs.accent]||(dark?'#fa586a':'#fa233b');
       app.style.setProperty('--accent',accent);
       theme.setMiniAppearance?.(dark?'dark':'light',accent);
+      const closeLabel=prefs.closeBehavior==='exit'?'退出网易云音乐':'最小化到系统托盘';
+      for(const id of ['#quit','#stage-quit']){
+        const btn=$(id);
+        if(btn){btn.title=closeLabel;btn.setAttribute('aria-label',closeLabel);}
+      }
       sidebar();
     }
     function notice(error){
@@ -140,11 +155,11 @@ const appleMusicTheme = (() => {
     }
     const run=fn=>Promise.resolve().then(fn).catch(notice);
     function sidebar(){
-      const lists=[...model.created.items,...model.subscribed.items];
-      const liked=lists.find(p=>p.specialType===5)||model.liked.meta;
-      const others=lists.filter(p=>p!==liked&&p.specialType!==5);
-      if(prefs.playlistOrder==='name')others.sort((a,b)=>a.name.localeCompare(b.name));
-      if(prefs.playlistOrder==='count')others.sort((a,b)=>b.trackCount-a.trackCount);
+      const createdLiked=model.created.items.find(p=>Number(p.specialType)===5);
+      const liked=model.liked.meta||createdLiked;
+      const others=[...model.created.items.filter(p=>p!==createdLiked&&Number(p.specialType)!==5),...model.subscribed.items];
+      if(prefs.playlistOrder==='name')others.sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh-CN'));
+      if(prefs.playlistOrder==='count')others.sort((a,b)=>(Number(b.trackCount)||0)-(Number(a.trackCount)||0));
       $('#lists').innerHTML=[{...liked,name:names.liked},...others].map((p,i)=>
         '<button data-page="'+(i?'playlist':'liked')+'" data-id="'+(i?esc(p.id):'')+'" title="'+esc(p.name)+'">'+cover(artwork(p.coverImgUrl||p.picUrl,100))+'<span class="cut">'+esc(p.name)+'</span></button>').join('');
       for(const key of ['created','subscribed']){
@@ -235,7 +250,9 @@ const appleMusicTheme = (() => {
       $('form input').value=searches.includes(page)?id:'';
       main.scrollTop=0;
       if(key==='catalog'){
-        if(!catalog||(!catalog.loading&&catalog.error))loadCatalog();
+        if(!catalog||(!catalog.loading&&catalog.error&&!catalog.songs.length))loadCatalog();
+      }else if(page==='liked'){
+        if(!model.liked.loading)run(()=>library.load('liked'));
       }else if(key!=='queue'&&(model[key].key!==(id||key)||!model[key].loaded||model[key].error))
         run(()=>library.load(key,id||key));
       render();
@@ -282,10 +299,19 @@ const appleMusicTheme = (() => {
           <button data-shuffle>${icon('shuffle')}随机播放</button>
           <button data-album-menu title="更多操作" aria-label="专辑更多操作">${icon('more')}</button></div></div></div>`;
       }
+      const formatBytes=bytes=>{
+        const n=Number(bytes);
+        if(!Number.isFinite(n)||n<=0)return '';
+        if(n>=1073741824)return (n/1073741824).toFixed(2)+' GB';
+        return (n/1048576).toFixed(1)+' MB';
+      };
+      const cloudNote=page==='cloud'&&meta.maxSize?(' · 已用 '+formatBytes(meta.size||meta.usedSize)+' / '+formatBytes(meta.maxSize)):'';
+      const followBtn=page==='artist'&&model.verified&&typeof library.setFollowed==='function'?
+        '<button data-follow-artist="'+(meta.followed?'0':'1')+'">'+(meta.followed?'已关注':'关注艺人')+'</button>':'';
       return `<div class="hero"><div class="halo">${url?'<img src="'+esc(url)+'" alt="">':''}</div>${cover(url)}
       <div class="info"><h1 title="${esc(title)}">${esc(title)}</h1>
       ${meta.creator?'<div class="by cut">'+esc(meta.creator.nickname)+'</div>':''}
-      <p>${tracks.length} 首歌曲</p><div class="actions"><button data-play="0">${icon('play')}播放</button><button data-shuffle>${icon('shuffle')}随机播放</button></div></div></div>`;
+      <p>${tracks.length} 首歌曲${esc(cloudNote)}</p><div class="actions"><button data-play="0">${icon('play')}播放</button><button data-shuffle>${icon('shuffle')}随机播放</button>${followBtn}</div></div></div>`;
     }
     function albumNotes(meta){
       const minutes=Math.round(tracks.reduce((n,t)=>n+Number(t.dt||t.duration||0),0)/60000);
@@ -381,7 +407,7 @@ const appleMusicTheme = (() => {
       if(!valid||data.loading)html+='<p class="empty">'+(key==='catalog'&&catalog.status||'正在载入…')+'</p>';
       else if(data.error)html+='<p class="empty">'+esc(data.error.message)+' <button class="chip" data-retry>重试</button></p>';
       else if(!items.length&&key!=='recommended')html+='<p class="empty">暂无内容</p>';
-      if(items.length>limit||data.more)html+='<button class="chip" data-more>加载更多</button>';
+      if(items.length>limit||data.more)html+='<button class="chip" data-more'+(data.loading?' disabled':'')+'>'+(data.loading?'正在加载…':'加载更多')+'</button>';
       main.innerHTML=html;
       if(!collection)highlight();
     }
@@ -418,14 +444,21 @@ const appleMusicTheme = (() => {
     function menuItem(page,label,id){
       return '<button data-page="'+page+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
     }
+    function ownPlaylist(meta){
+      return !!(meta?.id&&model.verified&&String(meta.creator?.userId)===String(model.account?.userId)&&!meta.subscribed&&Number(meta.specialType)!==5);
+    }
     function menu(song,anchor){
       menuSong=song;
       const liked=model.likes.ids.has(String(song.id));
+      const online=!song.localPath&&model.verified&&typeof library.editTrack==='function';
+      const removable=online&&route?.page==='playlist'&&ownPlaylist(model.playlist.meta);
       const links=(album(song).id>0?menuItem('album','查看专辑',album(song).id):'')+
         (song.ar||song.artists||[]).filter(a=>a.id>0).map(a=>menuItem('artist','艺人 · '+a.name,a.id)).join('');
       const content='<strong class="cut">'+esc(song.name)+'</strong>'+
         '<button data-action="next">下一首播放</button>'+
         (library.canLike(song)?'<button data-action="like">'+(liked?'取消喜欢':'喜欢歌曲')+'</button>':'')+
+        (online?'<button data-action="add-to-playlist">添加到歌单…</button>':'')+
+        (removable?'<button data-action="remove-from-playlist">从当前歌单移出</button>':'')+
         (links?'<hr>'+links:'')+
         '<hr><button class="subtle" data-action="cancel">取消</button>';
       popup(content,anchor);
@@ -482,7 +515,7 @@ const appleMusicTheme = (() => {
       const queue=state.queue;
       spacer.style.height=height*queue.length+'px';
       if(center){
-        const index=queue.findIndex(s=>s.id===state.song?.id);
+        const index=queue.findIndex(s=>String(s.id)===String(state.song?.id));
         list.scrollTop=Math.max(0,(index-2)*height);
         rangeKey='';
       }
@@ -492,12 +525,33 @@ const appleMusicTheme = (() => {
       if(key===rangeKey)return;
       rangeKey=key;
       spacer.innerHTML=queue.length?queue.slice(start,end).map((song,i)=>{
-        const active=song.id===state.song?.id;
-        return '<button style="top:'+((start+i)*height)+'px" data-queue="'+(start+i)+'" class="'+(active?'active':'')+'">'+
+        const active=String(song.id)===String(state.song?.id);
+        return '<button draggable="true" style="top:'+((start+i)*height)+'px" data-queue="'+(start+i)+'" class="'+(active?'active':'')+'">'+
           cover(songInfo(song,100).coverUrl)+'<span class="cut"><b class="cut">'+esc(song.name)+'</b><small class="cut">'+esc(artists(song))+'</small></span>'+
           (active?icon('bars'):'<time>'+time((song.dt||song.duration||0)/1000)+'</time>')+'</button>';
       }).join(''):'<p class="empty">队列中暂无歌曲</p>';
     }
+    list.ondragstart=e=>{
+      const btn=e.target.closest('[data-queue]');
+      if(!btn)return;
+      dragQueueIndex=+btn.dataset.queue;
+      if(e.dataTransfer){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(dragQueueIndex));}
+    };
+    list.ondragover=e=>{
+      if(dragQueueIndex<0||!e.target.closest('[data-queue]'))return;
+      e.preventDefault();
+      if(e.dataTransfer)e.dataTransfer.dropEffect='move';
+    };
+    list.ondrop=e=>{
+      const btn=e.target.closest('[data-queue]');
+      const from=dragQueueIndex;
+      dragQueueIndex=-1;
+      if(from<0||!btn)return;
+      e.preventDefault();
+      const to=+btn.dataset.queue;
+      if(from!==to&&typeof player.moveQueue==='function')run(()=>player.moveQueue(from,to));
+    };
+    list.ondragend=()=>{dragQueueIndex=-1;};
     list.onscroll=()=>{
       if(!queueFrame)queueFrame=requestAnimationFrame(()=>{queueFrame=0;drawQueue();});
     };
@@ -549,8 +603,14 @@ const appleMusicTheme = (() => {
       if(audio.status==='playing'&&model.account?.userId){
         try{if(historyStore().record(next)&&route?.page==='home')render();}catch(_){}
       }
+      if(listeningEnabled()){
+        syncListeningOwner();
+        try{listening?.update?.(next);}catch(_){}
+      }else{
+        try{listening?.update?.(null);}catch(_){}
+      }
       app.classList.toggle('playing',audio.status==='playing');
-      const seek=$('#seek'),duration=audio.duration||song?.dt/1000||0;
+      const seek=$('#seek'),duration=audio.duration||(song?.dt||song?.duration||0)/1000||0;
       if(!seeking){
         seek.max=duration;seek.disabled=!duration||next.loading;
         fill(seek,audio.current||0);
@@ -563,7 +623,7 @@ const appleMusicTheme = (() => {
       stage.sync(next);
     }
     function toggle(){return state.song?run(player.toggle):play(0);}
-    $('#seek').oninput=function(){seeking=true;fill(this,this.value);paintTime(+this.value,+this.max);};
+    $('#seek').oninput=function(){seeking=true;fill(this,this.value);paintTime(+this.value,+this.max);stage.preview?.(+this.value);};
     $('#seek').onchange=function(){seeking=false;const seconds=+this.value;run(()=>player.seek(seconds));};
     $('#volume').oninput=function(){fill(this,this.value);run(()=>music.setVolume(+this.value));};
     $('form').onsubmit=e=>{e.preventDefault();const q=$('form input').value.trim();if(q)visit('search',q);};
@@ -613,6 +673,27 @@ const appleMusicTheme = (() => {
       }
       if(d.action==='next')return run(()=>player.insertNext(menuSong));
       if(d.action==='like')return run(()=>library.setLiked(menuSong,!model.likes.ids.has(String(menuSong.id))));
+      if(d.action==='add-to-playlist')return run(async()=>{
+        const song=menuSong;
+        if(!song)return;
+        const lists=(await library.destinations()).filter(p=>Number(p.specialType)!==5);
+        if(!lists.length)return notice('暂无可用的自建歌单');
+        const items=lists.map(p=>'<button data-pick-playlist="'+esc(p.id)+'">'+esc(p.name)+'</button>').join('');
+        popup('<strong class="cut">添加到歌单</strong>'+items+'<hr><button class="subtle" data-action="cancel">取消</button>',b);
+      });
+      if(d.pickPlaylist)return run(async()=>{
+        const song=menuSong;
+        if(!song)return;
+        await library.editTrack(d.pickPlaylist,'add',song);
+        notice('已添加到歌单');
+      });
+      if(d.action==='remove-from-playlist')return run(async()=>{
+        const song=menuSong;
+        if(!song||route?.page!=='playlist')return;
+        await library.editTrack(route.id,'del',song);
+        notice('已从歌单移出');
+      });
+      if(d.followArtist!==undefined)return run(()=>library.setFollowed(route.id,d.followArtist==='1'));
       if(d.action==='search'){
         const q=dialog.querySelector('input').value.trim();
         if(q)visit('search',q);
@@ -677,7 +758,7 @@ const appleMusicTheme = (() => {
       }
     });
     async function switchMode(mode){
-      if(leaving||!['original','spotify'].includes(mode))return;
+      if(leaving||!['original','spotify','apple'].includes(mode)||mode==='apple')return;
       entry.disabled=leaving=true;
       try{await music.leave(()=>window.NiceNCM.ui.setMode(mode),{switching:true});}
       catch(error){notice(error);}
@@ -695,14 +776,17 @@ const appleMusicTheme = (() => {
         return stage.show(false);
       }
       if(e.key==='F11'&&!e.repeat){e.preventDefault();return stage.toggleFullscreen();}
-      if(e.composedPath()[0].matches?.('input,textarea'))return;
+      if(e.composedPath()[0].matches?.('input,textarea,select'))return;
       if(e.code==='Space'&&!stage.visible&&e.composedPath()[0].matches?.('button:focus-visible'))return;
       if(e.code==='Space'){e.preventDefault();if(!e.repeat)toggle();return;}
-      if(e.altKey&&e.key==='ArrowLeft')travel(-1);
-      if(e.altKey&&e.key==='ArrowRight')travel(1);
-      if(e.ctrlKey&&e.key==='ArrowLeft')run(()=>player.previous({restartCurrent:false}));
-      if(e.ctrlKey&&e.key==='ArrowRight')run(()=>player.next());
+      if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.key==='ArrowLeft'){e.preventDefault();return travel(-1);}
+      if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.key==='ArrowRight'){e.preventDefault();return travel(1);}
+      if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&!e.repeat&&e.key==='ArrowLeft'){e.preventDefault();return run(()=>player.previous({restartCurrent:false}));}
+      if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&!e.repeat&&e.key==='ArrowRight'){e.preventDefault();return run(()=>player.next());}
     }
+    const clearDrag=()=>{drag=null;};
+    window.addEventListener('mouseup',clearDrag);
+    window.addEventListener('blur',clearDrag);
     for(const bar of root.querySelectorAll('[data-window-drag]')){
       bar.onmousedown=e=>{drag=e.button===0&&!e.target.closest('button')?e:null;};
       bar.onmousemove=e=>{
@@ -720,17 +804,27 @@ const appleMusicTheme = (() => {
       $('#grips').append(grip);
     }
     const corners=controls.watchWindowCorners?.();
-    const frame=controls.observeState(v=>{corners?.update(v);$('#grips').hidden=v.maximized||v.fullscreen;$('#max').title=v.maximized?'还原窗口':'最大化';});
+    const frame=controls.observeState(v=>{
+      corners?.update(v);
+      $('#grips').hidden=v.maximized||v.fullscreen;
+      const maxLabel=v.maximized?'还原窗口':'最大化';
+      for(const id of ['#max','#stage-max']){
+        const btn=$(id);
+        if(btn){btn.title=maxLabel;btn.setAttribute('aria-label',maxLabel);}
+      }
+    });
     const local=()=>visit('queue');
     window.addEventListener('keydown',keydown);
     window.addEventListener('nicencm:localmusic',local);
     if(scheme.addEventListener)scheme.addEventListener('change',appearance);else scheme.addListener(appearance);
     const releases=[theme.settings.subscribe(appearance),player.subscribe(sync),music.onError(notice),
       library.subscribe((next,patch)=>{
-        const changed=next.account?.userId!==model.account?.userId||next.likes.ids!==model.likes.ids;
+        const accountChanged=next.account?.userId!==model.account?.userId;
+        const likesChanged=next.likes.ids!==model.likes.ids;
         model=next;
-        if(changed||patch.likes||patch.verified)syncFavorite();
-        if(changed&&catalog){
+        if(accountChanged)syncListeningOwner();
+        if(accountChanged||likesChanged||patch.likes||patch.verified)syncFavorite();
+        if(accountChanged&&catalog){
           catalog=null;
           if(resource(route?.page)==='catalog'){loadCatalog();render();}
         }
@@ -743,11 +837,16 @@ const appleMusicTheme = (() => {
       await music.initialized;
       if(disposed)return;
       if(!route)albumOf(player.getState().song);
-      await Promise.all(['created','subscribed'].map(k=>library.load(k)));
+      const initial=['created','subscribed'];
+      if(model.verified&&(model.liked.loaded||resource(route?.page)==='liked'))initial.push('liked');
+      await Promise.all(initial.map(k=>library.load(k)));
     });
     return ()=>{
       disposed=true;clearTimeout(timer);
+      try{listening?.update?.(null);}catch(_){}
       window.removeEventListener('keydown',keydown);
+      window.removeEventListener('mouseup',clearDrag);
+      window.removeEventListener('blur',clearDrag);
       window.removeEventListener('nicencm:localmusic',local);
       if(scheme.removeEventListener)scheme.removeEventListener('change',appearance);else scheme.removeListener(appearance);
       stage.dispose();queueResize.disconnect();cancelAnimationFrame(queueFrame);
