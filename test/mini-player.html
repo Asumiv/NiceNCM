@@ -27,7 +27,18 @@ window.BroadcastChannel = class {
     logs.push(data);
     if(data.action === 'hello') this.onmessage({data:{action:'show',appearance:{scheme:'light',accent:'#fa123e'}}});
     if(data.action === 'ready') this.onmessage({data:{action:'state', state:{
-      id: 42, title:'夜曲', artist:'周杰伦', current:83, duration:226, status:'playing'
+      id: 42, title:'夜曲', artist:'周杰伦', current:83, position:83.2, duration:226, status:'playing', volume:0.6
+    }}});
+    if(data.action === 'lyrics' && data.value) this.onmessage({data:{action:'lyrics', lyrics:{
+      id: 42, status:'ready', synced:true, source:'AMLL TTML DB',
+      lines:[
+        { time: 10, endTime: 16, text:'一群嗜血的蚂蚁', translation:'A swarm of ants', romanization:'yi qun shi xue',
+          words:[['一群',10,12],['嗜血的',12,14],['蚂蚁',14,16]] },
+        { time: 80, endTime: 88, text:'为你弹奏肖邦的夜曲', translation:'Playing Chopin Nocturne for you', romanization:'wei ni tan zou',
+          words:[['为你',80,82],['弹奏',82,84],['肖邦的夜曲',84,88]] },
+        { time: 90, endTime: 96, text:'纪念我死去的爱情', translation:'In memory of my lost love', romanization:'ji nian wo',
+          words:[['纪念',90,92],['我死去的爱情',92,96]] }
+      ]
     }}});
   }
   close() {}
@@ -74,6 +85,44 @@ async function run() {
       const tools = get('#tools').getBoundingClientRect();
       if (!tools.width || tools.right > get('#controls').getBoundingClientRect().left)
         throw Error('compact tools');
+      get('#lyrics-btn').click();
+      await wait();
+      if (win.innerWidth !== 324 || win.innerHeight !== 60 || !get('#meta').classList.contains('lyric-mode') ||
+          !get('#title').textContent.includes('为你弹奏肖邦的夜曲') || get('#artist').textContent !== 'Playing Chopin Nocturne for you')
+        throw Error('compact inline lyrics');
+      win.bus.onmessage({data:{action:'state', state:{
+        id: 42, title:'夜曲', artist:'周杰伦', current:83, position:83.2, duration:226, status:'paused', volume:0.6
+      }}});
+      if (get('#meta').classList.contains('lyric-mode') || get('#title').textContent !== '夜曲')
+        throw Error('compact fallback on pause');
+      get('#lyrics-btn').click();
+      await wait();
+      if (win.innerWidth !== 300) throw Error('compact lyrics collapse');
+    } else {
+      get('#lyrics-btn').click();
+      await wait();
+      if (win.innerWidth !== 360 || win.innerHeight !== 284 || get('#lyrics').hidden)
+        throw Error('standard lyrics expand');
+      const active = doc.querySelector('.l-line.active');
+      if (!active || !active.textContent.includes('为你弹奏肖邦的夜曲') || !active.querySelector('.l-sub'))
+        throw Error('standard active line');
+      get('#roma').click();
+      if (!doc.querySelector('.l-line.active .l-roma')) throw Error('romanization toggle');
+      get('#trans').click();
+      if (doc.querySelector('.l-line.active .l-sub')) throw Error('translation toggle');
+      doc.querySelector('.l-line[data-index="2"]').click();
+      if (!win.messages.some(x => x.action === 'seek' && x.value === 90)) throw Error('lyric click seek');
+      const volBefore = win.messages.filter(x => x.action === 'volume').length;
+      get('#lyrics').dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true }));
+      if (win.messages.filter(x => x.action === 'volume').length !== volBefore) throw Error('lyrics wheel should not change volume');
+      win.bus.onmessage({data:{action:'lyrics', lyrics:{ id: 42, status:'error', lines:[], synced:false }}});
+      get('#lyrics-retry').click();
+      if (!win.messages.some(x => x.action === 'lyricsRetry')) throw Error('lyrics retry');
+      win.bus.onmessage({data:{action:'lyrics', lyrics:{ id: 42, status:'ready', instrumental:true, lines:[], synced:false }}});
+      if (!get('#lyric-track').textContent.includes('纯音乐')) throw Error('instrumental state');
+      get('#lyrics-btn').click();
+      await wait();
+      if (win.innerHeight !== 124 || !get('#lyrics').hidden) throw Error('standard lyrics collapse');
     }
     get('#pin').click();
     await wait();

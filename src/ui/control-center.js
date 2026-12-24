@@ -200,6 +200,7 @@
             </div>
             <div class="cc-pref-group">
               <div class="cc-pref-title">迷你播放器</div>
+              <button role="switch" id="mini-lyrics">显示歌词</button>
               <button role="switch" id="mini-compact">使用极简模式</button>
               <button role="switch" id="mini-pinned">窗口始终置顶</button>
               <div class="cc-pref-row">
@@ -233,10 +234,10 @@
     function refreshMini() {
       if (!app._mini) return;
       const data = app._mini.settings();
-      for (const name of ['compact', 'pinned'])
+      for (const name of ['lyrics', 'compact', 'pinned'])
         $('#mini-' + name).setAttribute('aria-checked', data[name]);
     }
-    for (const name of ['compact', 'pinned']) {
+    for (const name of ['lyrics', 'compact', 'pinned']) {
       $('#mini-' + name).onclick = () => {
         if (!app._mini) return;
         app._mini.configure({ [name]: !app._mini.settings()[name] });

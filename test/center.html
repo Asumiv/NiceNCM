@@ -170,10 +170,10 @@ button { background:none; color:inherit; border:0 }
     click('[data-page=options]');
     click('[value=light]');click('#highlight');
     check(!$('#control-center').classList.contains('dark') && entry.classList.contains('highlight'),'设置生效');
-    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === 4,
+    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === 5,
       '偏好页显示面板和迷你播放器设置');
-    click('#mini-compact');click('#mini-pinned');click('#mini-reset');
-    check(app._mini.settings().compact && !app._mini.settings().pinned && app._mini.settings().x === null, '迷你播放器偏好');
+    click('#mini-lyrics');click('#mini-compact');click('#mini-pinned');click('#mini-reset');
+    check(app._mini.settings().lyrics && app._mini.settings().compact && !app._mini.settings().pinned && app._mini.settings().x === null, '迷你播放器偏好');
     originalUi.openSettings('library');
     const nested=Array.from(document.body.children).find(el=>el.shadowRoot?.getElementById('library')).shadowRoot;
     check(nested.querySelector('dialog').open && !nested.getElementById('library').hidden,'进入音乐库设置');

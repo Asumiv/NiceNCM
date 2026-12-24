@@ -11,7 +11,7 @@
     const smtc = app._smtc.available() ? app._smtc.create(control) : { update() {} };
     let volume, pendingStop;
     app._mini?.attach(() => ({ ...state, volume, id: info.playId, title: info.songName,
-      artist: info.artistName, cover: info.url }), (action, value) => {
+      artist: info.artistName, album: info.albumName, cover: info.url }), (action, value) => {
       if (action === 'volume') return app._native.callArgs('audioplayer.setVolume', ['', '', value]);
       if (action === 'toggle') action = state.status === 'playing' ? 'pause' : 'play';
       return control(action, value);

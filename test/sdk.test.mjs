@@ -1317,6 +1317,41 @@ test('Spotify 极简播放器在主窗口隐藏后继续控制播放并修正屏
   assert.equal(env.audio.pauses.length, 1);
 });
 
+test('迷你播放器按需同步歌词，支持标准抽屉与极简内联尺寸以及原版模式', async t => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  const session = app.sdk.music.createSession({ persist: false });
+  await session.view.initialized;
+  app._mini.spotify(session.view.player, session.view);
+  await session.view.play(songCopy(101));
+  const { rect, messages, bus } = await openMini(env);
+  t.after(async () => { bus.close(); env.window.dispatchEvent({ type: 'pagehide' }); await session.dispose(); });
+  assert.deepEqual([rect.width, rect.height], [360, 124]);
+  assert.equal(messages.some(m => m.action === 'lyrics'), false, '关闭歌词时不主动拉取');
+  bus.postMessage({ action: 'lyrics', value: true });
+  await waitFor(() => messages.some(m => m.action === 'lyrics' && m.lyrics?.status === 'ready' && m.lyrics.lines.length === 2));
+  const ready = messages.find(m => m.action === 'lyrics' && m.lyrics?.status === 'ready');
+  assert.equal(ready.lyrics.lines[0].text, '第一行');
+  assert.equal(ready.lyrics.lines[0].translation, 'First line');
+  const expanded = await app._mini.placement({ ...app._mini.settings(), compact: false, lyrics: true });
+  const compactLyrics = await app._mini.placement({ ...app._mini.settings(), compact: true, lyrics: true });
+  assert.deepEqual([expanded.width, expanded.height], [360, 284]);
+  assert.deepEqual([compactLyrics.width, compactLyrics.height], [324, 60]);
+  bus.postMessage({ action: 'closed' });
+  await waitFor(() => !app._mini.active);
+
+  // 原版模式打开时若已启用歌词，直接同步原版正在播放的曲目歌词
+  const origEnv = await boot();
+  const origApp = origEnv.window.NiceNCM;
+  origApp._mini.configure({ lyrics: true });
+  origEnv.window.channel.call('player.setInfo', () => {}, [{ playId: '42', songName: '月光', artistName: '乐队' }]);
+  origEnv.window.channel.call('player.setMiniPlayerState', () => {}, [{ playstate: 0 }]);
+  const orig = await openMini(origEnv);
+  t.after(() => { orig.bus.close(); origEnv.window.dispatchEvent({ type: 'pagehide' }); });
+  assert.deepEqual([orig.rect.width, orig.rect.height], [360, 284]);
+  await waitFor(() => orig.messages.some(m => m.action === 'lyrics' && m.lyrics?.status === 'ready' && m.lyrics.lines.length === 2));
+});
+
 test('托盘弹窗启动失败且主窗口无焦点时，恢复主窗口并显示可操作的备用菜单', async t => {
   const env = await boot();
   const app = env.window.NiceNCM;
