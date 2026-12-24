@@ -300,18 +300,83 @@
     externalCache.set(key, { document, expires: Date.now() + (document ? 3600000 : 300000) });
     return document;
   }
-  function externalDocument(record, track) {
-    if (fold(record?.trackName) !== fold(track.title) || fold(record?.artistName) !== fold(track.artist) ||
-        (track.album && fold(record.albumName) !== fold(track.album)) ||
-        !Number.isFinite(record.duration) || Math.abs(record.duration - track.duration) > 2) return null;
+  const cjkHanTest = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
+  const cjkHan = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g;
+  const jpKana = /[\u3040-\u309F\u30A0-\u30FF\u31F0-\u31FF\uFF66-\uFF9F]/g;
+  function shouldSimplifyChinese(value) {
+    if (typeof value !== "string" || !value) return false;
+    const han = value.match(cjkHan)?.length || 0;
+    if (!han) return false;
+    const kana = value.match(jpKana)?.length || 0;
+    if (kana && ((kana >= 4 && kana / (han + kana) >= 0.08) || (han <= 4 && kana >= 2))) return false;
+    return true;
+  }
+  async function simplifyChinese(text, signal) {
+    if (!text || signal?.aborted || typeof root.__NiceNCMToken !== "string" || !root.__NiceNCMToken ||
+        typeof fetch !== "function" || text.length > 170000) return text;
+    const ctrl = new AbortController(), abort = () => ctrl.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(abort, 1500);
+    try {
+      const res = await fetch("http://127.0.0.1:9863/nicencm/simplify-chinese", {
+        method: "POST", mode: "cors", credentials: "omit", cache: "no-store",
+        referrerPolicy: "no-referrer", redirect: "error",
+        headers: { "Content-Type": "text/plain;charset=UTF-8", "X-NiceNCM-Token": root.__NiceNCMToken },
+        body: text, signal: ctrl.signal
+      });
+      if (!res.ok) return text;
+      const data = await res.json();
+      return data?.ok === true && typeof data.text === "string" ? data.text : text;
+    } catch {
+      return text;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+    }
+  }
+  async function matchesExternalTrack(record, track, signal) {
+    if (!Number.isFinite(record?.duration) || Math.abs(record.duration - track.duration) > 2) return false;
+    const pairs = [[record?.trackName, track.title], [record?.artistName, track.artist]];
+    if (track.album) pairs.push([record?.albumName, track.album]);
+    const mismatches = pairs.filter(([a, b]) => fold(a) !== fold(b));
+    if (!mismatches.length) return true;
+    if (mismatches.some(([a, b]) => !tidy(a) || !tidy(b))) return false;
+    const batch = mismatches.flat().map(tidy);
+    if (!batch.some(v => cjkHanTest.test(v))) return false;
+    const converted = await simplifyChinese(batch.join("\n"), signal);
+    if (signal?.aborted) return false;
+    const parts = converted.split("\n");
+    if (parts.length !== batch.length) return false;
+    for (let i = 0; i < parts.length; i += 2) {
+      if (fold(parts[i]) !== fold(parts[i + 1])) return false;
+    }
+    return true;
+  }
+  async function externalDocument(record, track, signal) {
+    if (!(await matchesExternalTrack(record, track, signal))) return null;
     if (record.instrumental === true) return { ...empty, source: "LRCLIB", instrumental: true };
     const synced = typeof record.syncedLyrics === "string" && record.syncedLyrics.length <= 262144 ? record.syncedLyrics : "";
     if (synced) {
-      const parsed = ns._lyrics.parse({ lrc: { lyric: synced } });
-      if (parsed.synced) return fromSongLyrics(parsed, track.duration * 1000, "LRCLIB");
+      let parsed = ns._lyrics.parse({ lrc: { lyric: synced } });
+      if (parsed.synced) {
+        if (shouldSimplifyChinese(synced)) {
+          const converted = await simplifyChinese(synced, signal);
+          if (signal?.aborted) return null;
+          if (converted !== synced) {
+            const reparsed = ns._lyrics.parse({ lrc: { lyric: converted } });
+            if (reparsed.synced) parsed = reparsed;
+          }
+        }
+        return fromSongLyrics(parsed, track.duration * 1000, "LRCLIB");
+      }
     }
     if (typeof record.plainLyrics !== "string" || record.plainLyrics.length > 262144) return null;
-    const lines = record.plainLyrics.split(/\r?\n/).map(t => t.trim()).filter(Boolean).map(text => ({ time: null, text }));
+    let plain = record.plainLyrics;
+    if (shouldSimplifyChinese(plain)) {
+      plain = await simplifyChinese(plain, signal);
+      if (signal?.aborted) return null;
+    }
+    const lines = plain.split(/\r?\n/).map(t => t.trim()).filter(Boolean).map(text => ({ time: null, text }));
     return lines.length ? { ...empty, lines, source: "LRCLIB" } : null;
   }
   async function externalLyrics(track, signal, refresh) {
@@ -327,6 +392,7 @@
     if (signal.aborted) return null;
     signal.addEventListener("abort", abort, { once: true });
     const timer = setTimeout(abort, 4000);
+    let record;
     try {
       const res = await fetch(url.toString(), { signal: ctrl.signal, credentials: "omit", referrerPolicy: "no-referrer",
         redirect: "error", headers: { "Lrclib-Client": "NiceNCM-Lyrics/1.0 (https://github.com/Asumiv/NiceNCM)" } });
@@ -338,10 +404,12 @@
         nextLookup = Math.max(nextLookup, Date.now() + (Number.isFinite(ms) && ms >= 0 ? ms : fallback));
       }
       if (!res.ok || !/application\/json/i.test(res.headers.get("Content-Type") || "")) throw new Error("歌词服务暂不可用");
-      const record = await res.json();
+      record = await res.json();
       if (ctrl.signal.aborted) throw new Error("歌词请求已取消");
-      return remember(key, externalDocument(record, track));
     } finally { clearTimeout(timer); signal.removeEventListener("abort", abort); }
+    const doc = await externalDocument(record, track, signal);
+    if (signal.aborted) throw new Error("歌词请求已取消");
+    return remember(key, doc);
   }
 
   function createSession(player) {

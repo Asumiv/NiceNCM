@@ -9,10 +9,12 @@ const text = { trackName: track.name, artistName: 'Fixture Maker', albumName: 'T
   syncedLyrics: '[00:01.50]Fixture one\n[00:03.25]Fixture two', plainLyrics: 'Fixture plain' };
 const response = (record, status = 200, headers = {}) => new Response(JSON.stringify(record), {
   status, headers: { 'Content-Type': 'application/json', ...headers } });
-function fixture({ song = track, native = () => none, ttml = () => null, remote = () => response(text), timeout } = {}) {
+function fixture({ song = track, native = () => none, ttml = () => null, remote = () => response(text), timeout, token } = {}) {
   const ns = { sdk: { songs: { getLyrics: native }, localMusic: { isLocal: s => !!s.localPath } } };
   const calls = [];
-  vm.runInNewContext(source, { window: { NiceNCM: ns }, URL, AbortController,
+  const win = { NiceNCM: ns };
+  if (token) win.__NiceNCMToken = token;
+  vm.runInNewContext(source, { window: win, URL, AbortController,
     fetch: (...args) => { calls.push(args); return remote(...args); }, setTimeout: timeout || setTimeout, clearTimeout });
   ns._ttml = { fetch: async (...args) => ttml(...args) };
   let current = { song }, listener;
@@ -213,4 +215,68 @@ test('cloud fallback uses native parser and Redux effects only for confirmed emp
   finish({ lines: [{ text: 'stale' }] });
   await settle();
   assert.equal(actions.length, 2);
+});
+
+test('LRCLIB Traditional Chinese lyrics and metadata simplify via loopback, skip Japanese, and degrade cleanly', async () => {
+  const map = new Map([['愛', '爱'], ['與', '与'], ['夢', '梦'], ['倫', '伦'], ['葉', '叶'], ['說', '说'], ['歌', '歌'], ['詞', '词']]);
+  const toSimp = value => Array.from(value, ch => map.get(ch) || ch).join('');
+  const zhSong = { id: 3001, name: '说好不哭', ar: [{ name: '周杰伦' }], dt: 222000, al: { name: '叶惠美' } };
+  const zhRecord = {
+    trackName: '說好不哭', artistName: '周杰倫', albumName: '葉惠美', duration: 222,
+    syncedLyrics: '[00:01.50]愛與夢想\n[00:03.25]歌詞測試', plainLyrics: '愛與夢想'
+  };
+  const routed = (record, { failSimplify = false } = {}) => (url, opts) => {
+    if (String(url) === 'http://127.0.0.1:9863/nicencm/simplify-chinese') {
+      assert.equal(opts.method, 'POST');
+      assert.equal(opts.headers['X-NiceNCM-Token'], 'tok-test');
+      if (failSimplify) return response({ ok: false }, 500);
+      return response({ ok: true, text: toSimp(opts.body) });
+    }
+    return response(record);
+  };
+
+  // Synced Traditional Chinese lyrics + Traditional/Simplified metadata equivalence + cache reuse
+  const f = fixture({ song: zhSong, token: 'tok-test', remote: routed(zhRecord) });
+  const v = await f.open();
+  assert.equal(v.source, 'LRCLIB');
+  assert.equal(v.synced, true);
+  assert.equal(v.lines[0].text, '爱与梦想');
+  assert.equal(v.lines[1].text, '歌词測試');
+  assert.equal(v.timedLines[0].words[0].word, '爱与梦想');
+  const firstCalls = f.calls.length;
+  f.s.setVisible(false); f.s.setVisible(true); await f.ready();
+  assert.equal(f.calls.length, firstCalls);
+  f.s.dispose();
+
+  // Plain Traditional Chinese lyrics simplify; mismatched versions still rejected
+  const plain = fixture({ song: zhSong, token: 'tok-test', remote: routed({ ...zhRecord, syncedLyrics: null, plainLyrics: '愛與夢\n說好' }) });
+  const pv = await plain.open();
+  assert.equal(pv.synced, false);
+  assert.deepEqual(Array.from(pv.lines, l => l.text), ['爱与梦', '说好']);
+  plain.s.dispose();
+  const wrong = fixture({ song: zhSong, token: 'tok-test', remote: routed({ ...zhRecord, trackName: '說好不哭 (Live)' }) });
+  assert.equal((await wrong.open()).lines.length, 0);
+  wrong.s.dispose();
+
+  // Japanese lyrics with kana are kept as-is without contacting the Chinese simplifier
+  const jpSong = { id: 3002, name: '愛してる', ar: [{ name: '歌手' }], dt: 200000, al: { name: 'Album' } };
+  const jpRecord = {
+    trackName: '愛してる', artistName: '歌手', albumName: 'Album', duration: 200,
+    syncedLyrics: '[00:01.00]愛しているよ\n[00:03.00]夢の中で永遠に'
+  };
+  const jp = fixture({ song: jpSong, token: 'tok-test', remote: routed(jpRecord) });
+  const jv = await jp.open();
+  assert.equal(jv.lines[0].text, '愛しているよ');
+  assert.equal(jp.calls.length, 1);
+  jp.s.dispose();
+
+  // Failure or missing loopback token gracefully falls back to original Traditional lyrics
+  const exactZhSong = { ...zhSong, name: '說好不哭', ar: [{ name: '周杰倫' }], al: { name: '葉惠美' } };
+  const degraded = fixture({ song: exactZhSong, token: 'tok-test', remote: routed(zhRecord, { failSimplify: true }) });
+  assert.equal((await degraded.open()).lines[0].text, '愛與夢想');
+  degraded.s.dispose();
+  const noToken = fixture({ song: exactZhSong, remote: routed(zhRecord) });
+  assert.equal((await noToken.open()).lines[0].text, '愛與夢想');
+  assert.equal(noToken.calls.length, 1);
+  noToken.s.dispose();
 });

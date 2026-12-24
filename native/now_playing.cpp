@@ -30,6 +30,7 @@
 #include "update_check.h"
 #include "window_frame.h"
 #include "plugins.h"
+#include "chinese_text.h"
 #include "json_fields.h"
 
 namespace nicencm::now_playing {
@@ -1115,6 +1116,18 @@ void handleClient(SOCKET socket) {
             else respond(socket, 200, type, request.target == "/nicencm/update-notes" ?
                          update_check::releaseNotesJson() :
                          update_check::latestReleaseJson(request.target == "/nicencm/check-update/manual"));
+        } else if (request.target == "/nicencm/simplify-chinese" && request.method == "POST") {
+            const char* type = "application/json; charset=utf-8";
+            if (!internalAuthorized || token().empty()) {
+                respond(socket, 403, type, forbidden());
+            } else {
+                std::string simplified;
+                if (!chinese_text::simplify(request.body, simplified)) {
+                    respond(socket, 400, type, badRequest());
+                } else {
+                    respond(socket, 200, type, "{\"ok\":true,\"text\":" + jsonQuote(simplified) + "}");
+                }
+            }
         } else if (request.target == "/nicencm/window-corners" && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());

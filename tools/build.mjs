@@ -248,6 +248,17 @@ function main() {
     ensureSuccess(result, 'window frame fixtures');
     console.log(result.stdout.trim());
   }
+  if (process.argv.includes('--check-chinese-text')) {
+    const check = join(buildDirectory, 'chinese-text-test.exe');
+    const object = join(objDirectory, 'chinese-text-test.obj');
+    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
+      join(root, 'test', 'chinese-text-native.cpp')], 'chinese-text-test'), 'compile Chinese text fixtures');
+    ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, object],
+      'chinese-text-test-link'), 'link Chinese text fixtures');
+    const result = runTool(check, [], 'chinese-text-test-run');
+    ensureSuccess(result, 'Chinese text fixtures');
+    console.log(result.stdout.trim());
+  }
   if (process.argv.includes('--check-smtc')) {
     const check = join(buildDirectory, 'smtc-check.exe');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + join(objDirectory, 'check.obj'),

@@ -160,7 +160,7 @@ sdk.settings.setPlayback({ reportPlayback: false });
 启动诊断会把错误栈追加到该日志文件（未设置时不写日志）。
 
 内部接口（`/nicencm/configure`、`/nicencm/publish`、`/nicencm/log`、`/nicencm/plugins`、
-`/nicencm/smtc`、`/nicencm/smtc/poll`、`/nicencm/window-corners`、`/nicencm/fullscreen-frame`、
+`/nicencm/smtc`、`/nicencm/smtc/poll`、`/nicencm/simplify-chinese`、`/nicencm/window-corners`、`/nicencm/fullscreen-frame`、
 `/nicencm/check-update`、`/nicencm/check-update/manual`、`/nicencm/update-notes`、
 `/nicencm/open-release`、`/nicencm/download-installer`）均需要注入运行时自带的
 每进程随机令牌（`X-NiceNCM-Token`，每次启动重新生成），普通网页无法替用户开启服务或伪造
@@ -175,6 +175,7 @@ native/
   msimg32.def          DLL 导出表定义
   cef_hooks.cpp/.h     CEF 浏览器创建 / on_load_start Hook 与运行时注入
   now_playing.cpp/.h   仅回环 HTTP/WebSocket 服务、文件输出、异步封面下载与内部桥接路由
+  chinese_text.h       基于 Win32 LCMapStringEx 的 UTF-8 繁转简工具
   smtc.cpp/.h          Windows SMTC（WinRT）原生媒体会话
   plugins.cpp/.h       本地插件目录扫描、插件数据文件读写与原生白名单接口
   update_check.cpp/.h  GitHub Release 检查、Atom 回退与系统浏览器打开
