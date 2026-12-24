@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build DLL, run native checks, and build installer
+        shell: pwsh
+        run: .\build.ps1 --check-plugins --check-updates --check-window-frame
+
+      - name: Run JavaScript test suite
+        shell: pwsh
+        run: npm test

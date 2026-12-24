@@ -104,7 +104,7 @@ plugin.onLoad(async ({ fs, native_plugin }) => {
 | --- | --- |
 | `plugin.onLoad(fn)` | 注册 `fn(plugin)`，返回插件对象。可读 `plugin.manifest`、`plugin.sdk`、`plugin.ui` |
 | `plugin.sdk.whenReady(timeout = 5000)` | 等待桌面接口，毫秒超时，成功返回解析为 SDK 的 Promise |
-| `plugin.ui.mode`、`plugin.ui.colorScheme` | `original` / `spotify`，以及 `light` / `dark` |
+| `plugin.ui.mode`、`plugin.ui.colorScheme`、`plugin.ui.accentColor` | `original` / `spotify` / `apple`，`light` / `dark`，以及当前主题强调色 |
 | `window.NiceNCM.getStatuses()`、`getStatus(slug)` | 全部状态数组或单项，单项有 `slug, manifest, status, error`，未找到返回 `undefined` |
 | `window.NiceNCM.on(event, fn)` | 返回取消订阅函数。可监听 `plugin:loading`、`plugin:loaded`、`plugin:error`、`plugin:retry`（含 slug）和 `ready`（含 plugins） |
 | `window.NiceNCM.pluginEnabled(slug)`、`setPluginEnabled(slug, enabled)` | 查询或设置下次加载开关，核心始终启用 |
@@ -167,17 +167,18 @@ plugin.onLoad(async ({ sdk }) => {
 | 模块 | 常用调用 |
 | --- | --- |
 | `sdk.account` | `getCurrent()` 获取当前账号，含 `userId` |
-| `sdk.songs` | `get(id)`、`getMany(ids)`、`search(keyword, { limit, offset })`，搜索返回含 `items, total, more` 的对象 |
-| `sdk.songs` | `getLyrics(id, { wordTimed: true })`、`getUrl(id, 'standard')`、`getLikedIds()`、`setLiked(id, true)` |
-| `sdk.artists`、`sdk.albums` | 均有 `get(id)`、`search(keyword, options)`。歌手另有 `getSongs(id, options)`、`getAlbums(id, options)` |
-| `sdk.playlists` | `getLiked()`、`listByUser(userId, options)`、`getTracks(id, { limit, offset })`、`searchTracks(id, keyword, options)`、`addTrack(id, songId)`、`removeTrack(id, songId)` |
-| `sdk.recommendations` | `getDailySongs()`、`getRecommendedPlaylists()`、`getPrivateRadar()` |
-| `sdk.comments` | `getHot(songId)`、`getLatest(songId)`、`getReplies(songId, commentId)`，把返回的非空 `next` 作为最后一个参数翻页 |
+| `sdk.songs` | `get(id)`、`getMany(ids)`、`search(keyword, { limit, offset })`、`hotSearches()`，搜索返回含 `items, total, more` 的对象 |
+| `sdk.songs` | `getLyrics(id, { wordTimed: true })`、`getUrl(id, 'standard')`、`getLikedIds(options)`、`setLiked(id, true)` |
+| `sdk.artists`、`sdk.albums` | 均有 `get(id)`、`search(keyword, options)`。歌手另有 `getSongs(id, options)`、`getAlbums(id, options)`、`getSimilar(id)`、`getStats(id)`、`setFollowed(id, followed)` |
+| `sdk.playlists` | `getLiked()`、`listByUser(userId, options)`、`listCreated(options)`、`listSubscribed(options)`、`search(keyword, options)`、`getTracks(id, options)`、`syncTracks(id, onUpdate)`、`searchTracks(id, keyword, options)`、`addTrack(id, songId)`、`removeTrack(id, songId)` |
+| `sdk.cloud` | `list({ offset, limit })` 分页读取音乐网盘，`select(items, query, order)` 筛选与排序 |
+| `sdk.recommendations` | `getDailySongs()`、`getRecommendedPlaylists()`、`getPrivateRadar()`、`getPrivateRoaming()`、`getHeartMode(songId, playlistId)` |
+| `sdk.comments` | `getHot(songId)`、`getLatest(songId)`、`getReplies(songId, commentId)`、`setLiked(songId, commentId, liked)`、`send(songId, content)`、`reply(songId, commentId, content)`、`remove(songId, commentId)` |
 | `sdk.settings` | `getPlayback()`、`setPlayback(patch)`、`getNowPlaying()`、`setNowPlaying(patch)` |
 
 ## 操作当前播放器
 
-先检查 `const music = plugin.ui.music`。仅 Spotify 界面提供此会话，原版下可能为 `undefined`。复用已有会话，避免抢占播放。
+先检查 `const music = plugin.ui.music`。Spotify 与 Apple Music 主题界面均提供此会话，原版下可能为 `undefined`。复用已有会话，避免抢占播放。
 
 | 调用 | 用途 |
 | --- | --- |

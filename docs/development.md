@@ -12,10 +12,10 @@
 3. **音乐 SDK 启动**：运行时依次装载 `src/sdk/*.js` 的账号、歌词、播放、缓存等模块，
    暴露 `window.NiceNCM.sdk`（`sdkVersion = 17`）。
 4. **前端接管**：原版模式下照常启动原界面并捕获一次客户端 `storage.init` 的存储配置
-   （下载目录、缓存目录、容量），此步骤不读取账号凭据。点击 Spotify 切换后写入
-   模式标记并重载；下次启动时，NiceNCM 等原文档提交完成后把文档替换为空白宿主，挂载
-   `themes/Spotify/theme.js` 注册的整个 Spotify 界面。如果接管超时、启动中断或缺少
-   存储配置，会自动恢复原版并显示原因。
+   （下载目录、缓存目录、容量），此步骤不读取账号凭据。点击 Spotify 或 Apple Music
+   切换后写入模式标记并重载；下次启动时，NiceNCM 等原文档提交完成后把文档替换为空白
+   宿主，通过多主题注册表挂载 `themes/Spotify/theme.js` 或 `themes/AppleMusic/theme.js`。
+   如果接管超时、启动中断或缺少存储配置，会自动恢复原版并显示原因。
 5. **NowPlaying**：浏览器进程内的 `native/now_playing.cpp` 在 `127.0.0.1:9863` 启动
    仅限本机的服务，接收 SDK 的播放状态并对外提供查询/直播文件输出。
 
@@ -72,22 +72,22 @@ await session.dispose();
 | 分组 | 能力 |
 | --- | --- |
 | `sdk.account` | 当前登录账号 |
-| `sdk.songs` | 详情、批量、搜索、歌词、喜欢列表/状态、取播放地址（`standard/exhigh/lossless/hires/jyeffect/vivid/jymaster/sky`） |
+| `sdk.songs` | 详情、批量、搜索、热搜 `hotSearches`、歌词、喜欢列表/状态、取播放地址（`standard/exhigh/lossless/hires/jyeffect/vivid/jymaster/sky`） |
 | `sdk.artists` | 详情及热门歌曲 `get`、分页 `getSongs` / `getAlbums`、相似歌手 `getSimilar`、粉丝与关注状态 `getStats`、关注操作 `setFollowed`、搜索 `search` |
 | `sdk.albums` | 专辑信息与曲目 `get`、搜索 `search` |
-| `sdk.playlists` | 详情、分页、创建/收藏、喜欢歌单、增删曲目、分片同步与断点缓存、歌单内搜索 |
+| `sdk.playlists` | 详情、分页、已创建/已收藏列表（`listCreated` / `listSubscribed`）、喜欢歌单、增删曲目、分片同步与断点缓存、歌单内搜索、在线歌单搜索 |
 | `sdk.cloud` | `list({ offset, limit })` 分页读取音乐网盘，`select(items, query, order)` 搜索和排序 |
 | `sdk.comments` | 热门、最新、楼中楼、点赞、发表评论、回复和删除自己的评论 |
 | `sdk.recommendations` | 每日推荐、推荐歌单、私人雷达、私人漫游、心动模式 |
-| `sdk.lyrics` | 歌词会话：逐字/翻译/音译、TTML 优先、当前行、行内进度、可见性、重试 |
+| `sdk.lyrics` | 歌词会话：逐字/翻译/音译、TTML 优先、LRCLIB 兜底、当前行、行内进度、可见性、重试 |
 | `sdk.localMusic` | 本地路径校验、文件选择/drag-drop/打开方式事件、同目录 LRC、封面、元数据 |
-| `sdk.player` / `sdk.playback` | 队列、随机、单曲循环、下一首插入、续接推荐、原生加载/暂停/续播/进度/音量 |
+| `sdk.player` / `sdk.playback` | 队列、随机、单曲循环、下一首插入、拖拽排序、续接推荐、原生加载/暂停/续播/进度/音量 |
 | `sdk.persistence` | 队列、曲目、进度、音量的账号级恢复；默认恢复后暂停 |
 | `sdk.settings` | 播放设置（`getPlayback/setPlayback`）与 NowPlaying 开关（`getNowPlaying/setNowPlaying`） |
-| `sdk.cache` / `sdk.librarySnapshots` | 原生 SQLite 曲库缓存、歌单快照、账号快照 |
+| `sdk.cache` / `sdk.librarySnapshots` / `sdk.audioCache` | 原生 SQLite 曲库缓存、歌单快照、账号快照与音频缓存查询 |
 | `sdk.shortcuts` / `sdk.window` / `sdk.systemMedia` | 全局快捷键、托盘与窗口控制、系统媒体卡片、标题栏缩略图 |
 | `sdk.themeSettings` | 主题声明式设置字段的读取、校验、持久化与订阅 |
-| `sdk.presentation` / `sdk.coverColors` | 歌曲文本/封面展示辅助与封面取色 |
+| `sdk.presentation` / `sdk.artwork` / `sdk.coverColors` | 歌曲文本/封面展示辅助、封面 URL 规范化与封面取色 |
 | `sdk.nowPlaying` | NowPlaying 服务状态与订阅（另见下节） |
 
 SDK 的内部入口包括 `_native`、`_transport`、`_libraryCache` 和 `_lyricSession`。
@@ -118,8 +118,8 @@ sdk.settings.setPlayback({ reportPlayback: false });
 
 ## Windows 系统媒体控制
 
-两种界面均自动启用。无需开启 NowPlaying 网页 API 或文件输出。系统支持拖动进度的媒体面板
-可以反向跳转。原版仍由网易云处理播放和队列，Spotify 使用 SDK 播放会话。
+原版、Spotify 与 Apple Music 三种界面均自动启用。无需开启 NowPlaying 网页 API 或文件输出。系统支持拖动进度的媒体面板
+可以反向跳转。原版仍由网易云处理播放和队列，自定义主题使用 SDK 播放会话。
 
 - `native/smtc.cpp` 在专用线程维护一个无音源的 Windows 媒体会话，音频一直由网易云播放。
   `src/sdk/smtc.js` 通过已有的本机 9863 端口和进程令牌传输状态及按键。若端口被占用，
@@ -136,7 +136,7 @@ sdk.settings.setPlayback({ reportPlayback: false });
 
 ## NowPlaying 服务
 
-从「控制中心 → 主题界面」中 Spotify 卡片的「主题设置 → NowPlaying 服务」可分别开关两项，**默认均关闭**。
+从「控制中心 → 主题界面」中当前使用主题卡片（Spotify 或 Apple Music）的「主题设置 → NowPlaying」可分别开关两项，**默认均关闭**。
 开启后服务仍在 `127.0.0.1:9863`，只接受本机连接；关闭网页 API 后 `/api/*` 返回 403 并断开
 已有 WebSocket，关闭文件输出会删除生成的输出文件。
 
@@ -156,10 +156,13 @@ sdk.settings.setPlayback({ reportPlayback: false });
     `firstAuthor`、`title`、`album`、`duration`、`durationHuman` 变量。
   - 写入使用临时文件 + 替换，封面来自当前歌曲封面 URL。界面会显示实际输出目录。
 
-`GET /nicencm/status` 返回服务开关与输出目录。`NICENCM_LOG` 设置后，`/nicencm/log` 和
+`GET /nicencm/status` 返回服务开关状态（携带进程令牌时附带本机输出目录）。`NICENCM_LOG` 设置后，`/nicencm/log` 和
 启动诊断会把错误栈追加到该日志文件（未设置时不写日志）。
 
-内部接口 `/nicencm/configure`、`/nicencm/publish`、`/nicencm/log` 需要注入运行时自带的
+内部接口（`/nicencm/configure`、`/nicencm/publish`、`/nicencm/log`、`/nicencm/plugins`、
+`/nicencm/smtc`、`/nicencm/smtc/poll`、`/nicencm/window-corners`、`/nicencm/fullscreen-frame`、
+`/nicencm/check-update`、`/nicencm/check-update/manual`、`/nicencm/update-notes`、
+`/nicencm/open-release`、`/nicencm/download-installer`）均需要注入运行时自带的
 每进程随机令牌（`X-NiceNCM-Token`，每次启动重新生成），普通网页无法替用户开启服务或伪造
 播放信息。`/api/*` 只在用户明确开启网页 API 后才提供数据。
 
@@ -169,24 +172,34 @@ sdk.settings.setPlayback({ reportPlayback: false });
 native/
   dllmain.cpp          进程识别、代理初始化、Hook 与 NowPlaying 启动
   proxy.cpp/.h         System32\msimg32.dll 加载与 5 个导出函数转发
+  msimg32.def          DLL 导出表定义
   cef_hooks.cpp/.h     CEF 浏览器创建 / on_load_start Hook 与运行时注入
-  now_playing.cpp/.h   仅回环 HTTP/WebSocket 服务、文件输出、封面下载
-  log.cpp/.h           可选 NICENCM_LOG
+  now_playing.cpp/.h   仅回环 HTTP/WebSocket 服务、文件输出、异步封面下载与内部桥接路由
+  smtc.cpp/.h          Windows SMTC（WinRT）原生媒体会话
+  plugins.cpp/.h       本地插件目录扫描、插件数据文件读写与原生白名单接口
+  update_check.cpp/.h  GitHub Release 检查、Atom 回退与系统浏览器打开
+  window_frame.cpp/.h  窗口圆角、DPI 与全屏边界控制
+  json_fields.h        轻量 JSON 字段提取工具
+  log.cpp/.h           可选 NICENCM_LOG 诊断日志
 src/
   runtime.js           注入引导、诊断与启动
   framework.js         插件框架
-  sdk/                 音乐 SDK（api、player、playback、lyrics、library、cache、...）
-  ui/                  Spotify 接管前端设置、本地文件、托盘菜单
-  themes/...           由工具打包，不单独存放
-themes/Spotify/        Spotify 主题与设置字段
-plugins/NiceNCM/       共用顶栏按钮、状态面板、切换入口
-third_party/           CEF 91 头文件、MinHook、AMLL TTML
-tools/build-js.mjs     打包框架、SDK、UI、主题、插件
-tools/build.mjs        查找 MSVC/SDK，编译并链接 DLL
-test/                  Node 测试（框架、运行时、SDK、原生 PE）
+  local-plugins.js     本地插件/压缩包解析、热重载与权限接口
+  sdk/                 音乐 SDK（api、player、playback、lyrics、cloud-lyrics、library、cache、smtc、...）
+  ui/                  多主题接管前端、控制中心、迷你播放器、托盘菜单与本地文件接管
+themes/
+  Spotify/             Spotify 主题、评论面板与设置字段
+  AppleMusic/          Apple Music 主题、沉浸歌词页与样式
+plugins/NiceNCM/       共用顶栏按钮、状态面板与控制中心入口
+examples/ApiDemo/      官方插件自检示例
+installer/             Windows WPF 安装器源码（C# / XAML / manifest / 构建脚本）
+third_party/           CEF 91 头文件、MinHook、AMLL TTML、fflate
+tools/                 JS/DLL 构建脚本（build-js.mjs、build.mjs）与诊断工具
+test/                  Node 集成测试与 C++ 原生测试固件
 test-utils/            页面模拟与 SDK 假 native/网络环境
 build/
   msimg32.dll          构建出的 x64 代理 DLL
+  NiceNCM-Installer.exe  内嵌 DLL 的安装包
   runtime.js/.inc      实际注入的完整可读 JS 与其 C++ 字节数组
 ```
 
@@ -210,9 +223,13 @@ npm test
 
 - `test/framework.test.mjs`：DOM 就绪、插件顺序、失败隔离、重试、页面过滤、事件；
 - `test/runtime.test.mjs`：清单加载、目录穿越/重复校验、目标页过滤、产物一致性；
-- `test/sdk.test.mjs`：SDK 接口表面、账号/搜索/歌单/推荐网络、歌词/逐字、播放/暂停/进度/
-  音量/收藏/自动切歌、NowPlaying HTTP 推送、播放历史上报、界面切换保护、主题设置；
-- `test/native.test.mjs`：x64 PE 导出表/序号、内嵌运行时及 NowPlaying 标记。
+- `test/plugin-api.test.mjs`：压缩包热重载、权限校验、插件数据读写与目录监听；
+- `test/sdk.test.mjs`：SDK 接口表面、账号/搜索/歌单/推荐/网盘/评论网络、歌词/逐字、播放/暂停/进度/
+  音量/收藏/自动切歌、听歌报告、SMTC、NowPlaying、托盘/迷你播放器、界面切换保护、主题设置与 Apple Music 同步；
+- `test/lyrics-fallback.test.mjs`：原版在线歌词、音乐网盘与主题歌词的 LRCLIB 补全与缓存策略；
+- `test/update-check.test.mjs`：SemVer 比较、缓存、限流退避、Atom 回退与安全链接校验；
+- `test/native.test.mjs`：x64 PE 导出表/序号一致性；
+- `npm run test:native`（`node tools/build.mjs --check-plugins --check-updates --check-window-frame`）：构建 DLL 并执行插件文件系统、更新通道、窗口圆角与全屏的 Windows C++ 原生固件测试（另可加 `--check-smtc` 测试 SMTC）。
 
 另可在浏览器打开 `test/spotify.html`，用模拟数据检查歌手和专辑互跳、搜索、关注、分页、队列及歌词入口。
 运行后查看 `output` 元素的 `PASS` 或错误信息。这项测试不访问真实账号。

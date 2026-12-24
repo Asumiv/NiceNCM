@@ -27,6 +27,11 @@ AGPL-3.0-only；原始许可证全文保留在文件开头。NiceNCM 只调用�
 - `third_party/minhook/`：MinHook 1.3.3，BSD 2-Clause，详见
   `third_party/minhook/README.md` 与 `third_party/minhook/LICENSE.txt`。
 
+## LRCLIB
+
+原版网易云音乐、音乐网盘与主题歌词页在网易云与 AMLL 均无可用歌词时，会向公共歌词服务
+[LRCLIB](https://lrclib.net/docs)（`https://lrclib.net/api/get`）发送曲名、歌手、专辑（如有）与时长查询匹配歌词，不发送账号、Cookie、本地文件路径或音频数据。
+
 ## NiceNCM 项目模块
 
 - `native/now_playing.cpp/.h`：仅监听 `127.0.0.1:9863` 的 NowPlaying
@@ -35,5 +40,6 @@ AGPL-3.0-only；原始许可证全文保留在文件开头。NiceNCM 只调用�
   `src/sdk/play-history.js`、`src/sdk/play-report.js`：连接 NowPlaying 服务、记录播放历史并上报播放事件。
 - `test/sdk.test.mjs`、`test-utils/sdk-environment.mjs`：无网易云客户端的 SDK 集成测试。
 
-网易云音乐、Spotify 及相关商标归其各自权利人所有。本项目与网易、Spotify 没有隶属或
-授权关系；使用前请自行评估客户端注入、账号接口与第三方许可证带来的风险。
+网易云音乐、Spotify、Apple / Apple Music 及相关商标归其各自权利人所有。本项目与网易、
+Spotify、Apple 没有隶属或授权关系；使用前请自行评估客户端注入、账号接口与第三方许可证
+带来的风险。
