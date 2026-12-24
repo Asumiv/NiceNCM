@@ -114,4 +114,8 @@ npm test
 - 本机听歌报告和网易云账号的播放历史彼此独立。登录后，符合条件的在线歌曲会向网易云上报播放记录，详见[播放历史设置](docs/development.md#播放历史)。
 - 逐字歌词优先尝试 AMLL 的公开歌词源，取不到时回退到网易云歌词。翻译、罗马音和逐字效果取决于歌曲提供的数据。
 
-[开发指南与音乐 SDK](docs/development.md) · [第三方代码与参考实现](THIRD_PARTY.md) · [反馈问题](https://github.com/Asumiv/NiceNCM/issues)
+## 许可证
+
+本项目采用 [GNU Affero General Public License v3.0（AGPL-3.0-only）](LICENSE) 开源。第三方代码与参考实现的版权及协议说明详见 [THIRD_PARTY.md](THIRD_PARTY.md)。
+
+[开发指南与音乐 SDK](docs/development.md) · [第三方代码与参考实现](THIRD_PARTY.md) · [许可证](LICENSE) · [反馈问题](https://github.com/Asumiv/NiceNCM/issues)

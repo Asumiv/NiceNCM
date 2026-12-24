@@ -3,6 +3,7 @@
   "version": "0.12.0",
   "private": true,
   "type": "module",
+  "license": "AGPL-3.0-only",
   "description": "NiceNCM 的 msimg32 代理、CEF Hook、音乐 SDK、Spotify/Apple Music 主题界面与 JavaScript 插件框架",
   "scripts": {
     "build:js": "node tools/build-js.mjs",
