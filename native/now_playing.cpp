@@ -37,7 +37,7 @@
 namespace nicencm::now_playing {
 namespace {
 
-constexpr unsigned short kPort = 9863;
+constexpr unsigned short kDefaultWebApiPort = 9863;
 constexpr size_t kMaxHeaderBytes = 65536;
 constexpr size_t kMaxBodyBytes = 512 * 1024;
 constexpr size_t kMaxCoverBytes = 6 * 1024 * 1024;
@@ -62,7 +62,14 @@ bool g_hasSong = false;
 std::atomic<bool> g_webApi{false};
 std::atomic<bool> g_fileOutput{false};
 std::atomic<bool> g_running{false};
-SOCKET g_listenSocket = INVALID_SOCKET;
+SOCKET g_bridgeSocket = INVALID_SOCKET;
+std::atomic<unsigned short> g_bridgePort{0};
+std::mutex g_apiMutex;
+SOCKET g_apiSocket = INVALID_SOCKET;
+unsigned short g_webApiPort = kDefaultWebApiPort;
+bool g_webApiListening = false;
+std::string g_webApiError;
+std::atomic<uint64_t> g_apiGeneration{0};
 std::mutex g_wsMutex;
 std::set<SOCKET> g_wsClients;
 std::mutex g_tokenMutex;
@@ -769,7 +776,12 @@ bool readHttpRequest(SOCKET socket, HttpRequest& request, int& status) {
             return false;
         }
     }
-    if (contentLength > kMaxBodyBytes) {
+    const size_t bodyLimit =
+        (request.target == "/nicencm/plugins" &&
+         headerValue(request.headers, "x-nicencm-token") == narrow(token()))
+            ? (12 * 1024 * 1024)
+            : kMaxBodyBytes;
+    if (contentLength > bodyLimit) {
         status = 413;
         return false;
     }
@@ -802,10 +814,25 @@ std::string statusJson(bool includeDirectory = true) {
             }
         }
     }
+    bool apiActive = false;
+    unsigned short apiPort = kDefaultWebApiPort;
+    std::string apiError;
+    {
+        std::lock_guard<std::mutex> lock(g_apiMutex);
+        apiActive = g_webApiListening;
+        apiPort = g_webApiPort;
+        apiError = g_webApiError;
+    }
     std::string body = std::string("{\"ok\":true,\"version\":1,\"webApi\":") +
-        (g_webApi.load() ? "true" : "false") + ",\"fileOutput\":" +
-        (g_fileOutput.load() ? "true" : "false");
-    if (includeDirectory) body += ",\"outputDirectory\":\"" + directory + "\"";
+        (g_webApi.load() ? "true" : "false") +
+        ",\"webApiActive\":" + (apiActive ? "true" : "false") +
+        ",\"webApiPort\":" + std::to_string(apiPort) +
+        ",\"webApiError\":" + jsonQuote(apiError) +
+        ",\"fileOutput\":" + (g_fileOutput.load() ? "true" : "false");
+    if (includeDirectory) {
+        body += ",\"bridgePort\":" + std::to_string(g_bridgePort.load());
+        body += ",\"outputDirectory\":\"" + directory + "\"";
+    }
     body += "}";
     return body;
 }
@@ -832,6 +859,89 @@ std::wstring generateToken() {
     return value;
 }
 
+void handleClient(SOCKET socket, bool internalBridge);
+
+void configureWebApiListener(bool enabled, unsigned short port) {
+    std::lock_guard<std::mutex> lock(g_apiMutex);
+    if (!enabled) {
+        ++g_apiGeneration;
+        closeAllWebsockets();
+        if (g_apiSocket != INVALID_SOCKET) {
+            closesocket(g_apiSocket);
+            g_apiSocket = INVALID_SOCKET;
+        }
+        g_webApiListening = false;
+        g_webApiPort = port;
+        g_webApiError.clear();
+        return;
+    }
+    if (g_webApiListening && g_webApiPort == port && g_apiSocket != INVALID_SOCKET) {
+        g_webApiError.clear();
+        return;
+    }
+    ++g_apiGeneration;
+    closeAllWebsockets();
+    if (g_apiSocket != INVALID_SOCKET) {
+        closesocket(g_apiSocket);
+        g_apiSocket = INVALID_SOCKET;
+    }
+    g_webApiListening = false;
+    g_webApiPort = port;
+    g_webApiError.clear();
+
+    if (!g_running.load()) {
+        g_webApiError = "NowPlaying service is not running";
+        return;
+    }
+    SOCKET sock = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (sock == INVALID_SOCKET) {
+        g_webApiError = "Failed to create socket";
+        log::line(L"[NiceNCM] NowPlaying Web API: socket() failed");
+        return;
+    }
+    BOOL exclusive = TRUE;
+    setsockopt(sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
+               reinterpret_cast<const char*>(&exclusive), sizeof(exclusive));
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(port);
+    if (bind(sock, reinterpret_cast<const sockaddr*>(&address),
+             sizeof(address)) == SOCKET_ERROR ||
+        listen(sock, SOMAXCONN) == SOCKET_ERROR) {
+        const int err = WSAGetLastError();
+        log::line(L"[NiceNCM] NowPlaying Web API: 127.0.0.1:%u is unavailable (error %d)",
+                  static_cast<unsigned>(port), err);
+        closesocket(sock);
+        g_webApiError = "端口 " + std::to_string(port) + " 已被其他程序占用";
+        return;
+    }
+    g_apiSocket = sock;
+    g_webApiListening = true;
+    const uint64_t generation = g_apiGeneration.load();
+    log::line(L"[NiceNCM] NowPlaying Web API: listening on 127.0.0.1:%u",
+              static_cast<unsigned>(port));
+    std::thread([sock, generation] {
+        while (g_running.load() && g_apiGeneration.load() == generation) {
+            sockaddr_in clientAddress{};
+            int clientLength = sizeof(clientAddress);
+            SOCKET client = accept(sock,
+                                   reinterpret_cast<sockaddr*>(&clientAddress),
+                                   &clientLength);
+            if (client == INVALID_SOCKET) {
+                if (!g_running.load() || g_apiGeneration.load() != generation) break;
+                Sleep(20);
+                continue;
+            }
+            try {
+                std::thread(handleClient, client, false).detach();
+            } catch (...) {
+                closesocket(client);
+            }
+        }
+    }).detach();
+}
+
 void handleConfigure(SOCKET socket, const HttpRequest& request) {
     bool webApi = false, fileOutput = false;
     if (!jsonBooleanField(request.body, "webApi", webApi) ||
@@ -839,12 +949,18 @@ void handleConfigure(SOCKET socket, const HttpRequest& request) {
         respond(socket, 400, "application/json; charset=utf-8", badRequest());
         return;
     }
+    long long portValue = kDefaultWebApiPort;
+    if (jsonIntegerField(request.body, "port", portValue)) {
+        if (portValue < 1024 || portValue > 65535) {
+            respond(socket, 400, "application/json; charset=utf-8", badRequest());
+            return;
+        }
+    }
     g_webApi.store(webApi);
     g_fileOutput.store(fileOutput);
-    if (!webApi) closeAllWebsockets();
+    configureWebApiListener(webApi, static_cast<unsigned short>(portValue));
     if (!initializeDirectories()) {
-        respond(socket, 200, "application/json; charset=utf-8",
-                R"({"ok":true,"version":1,"fileOutputAvailable":false})");
+        respond(socket, 200, "application/json; charset=utf-8", statusJson(false));
         return;
     }
     if (fileOutput) writeOutputs(true);
@@ -1137,7 +1253,7 @@ bool fullscreenFrame(bool enter) {
     return true;
 }
 
-void handleClient(SOCKET socket) {
+void handleClient(SOCKET socket, bool internalBridge) {
     try {
     DWORD timeout = 5000;
     setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
@@ -1147,21 +1263,21 @@ void handleClient(SOCKET socket) {
     HttpRequest request;
     int status = 200;
     if (readHttpRequest(socket, request, status)) {
-        const bool internalAuthorized =
+        const bool internalAuthorized = internalBridge &&
             headerValue(request.headers, "x-nicencm-token") == narrow(token());
         if (request.method == "OPTIONS") {
             respond(socket, 204, "text/plain; charset=utf-8", "");
-        } else if (request.target == "/nicencm/plugins" && request.method == "POST") {
+        } else if (internalBridge && request.target == "/nicencm/plugins" && request.method == "POST") {
             const auto type = "application/json; charset=utf-8";
             if (!internalAuthorized || token().empty()) respond(socket, 403, type, forbidden());
             else respond(socket, 200, type, plugins::dispatch(request.body));
-        } else if (request.path == "/nicencm/status" && request.method == "GET") {
+        } else if (internalBridge && request.path == "/nicencm/status" && request.method == "GET") {
             respond(socket, 200, "application/json; charset=utf-8", statusJson(internalAuthorized));
-        } else if ((request.target == "/nicencm/open-release" || request.target == "/nicencm/download-installer") && request.method == "POST") {
+        } else if (internalBridge && (request.target == "/nicencm/open-release" || request.target == "/nicencm/download-installer") && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
             else respond(socket, 200, type, update_check::openRelease(request.body, request.target == "/nicencm/download-installer"));
-        } else if ((request.target == "/nicencm/check-update" ||
+        } else if (internalBridge && (request.target == "/nicencm/check-update" ||
                     request.target == "/nicencm/check-update/manual" ||
                     request.target == "/nicencm/update-notes") && request.method == "GET") {
             const char* type = "application/json; charset=utf-8";
@@ -1169,7 +1285,7 @@ void handleClient(SOCKET socket) {
             else respond(socket, 200, type, request.target == "/nicencm/update-notes" ?
                          update_check::releaseNotesJson() :
                          update_check::latestReleaseJson(request.target == "/nicencm/check-update/manual"));
-        } else if (request.target == "/nicencm/simplify-chinese" && request.method == "POST") {
+        } else if (internalBridge && request.target == "/nicencm/simplify-chinese" && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized || token().empty()) {
                 respond(socket, 403, type, forbidden());
@@ -1181,30 +1297,30 @@ void handleClient(SOCKET socket) {
                     respond(socket, 200, type, "{\"ok\":true,\"text\":" + jsonQuote(simplified) + "}");
                 }
             }
-        } else if (request.target == "/nicencm/window-corners" && request.method == "POST") {
+        } else if (internalBridge && request.target == "/nicencm/window-corners" && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
             else respond(socket, 200, type, window_frame::setCorners(request.body) ? R"({"ok":true})" : R"({"ok":false})");
-        } else if (request.path == "/nicencm/fullscreen-frame" && request.method == "POST") {
+        } else if (internalBridge && request.path == "/nicencm/fullscreen-frame" && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
             else if (request.body != "enter" && request.body != "exit") respond(socket, 400, type, "{}");
             else respond(socket, 200, type, fullscreenFrame(request.body == "enter") ? R"({"ok":true})" : R"({"ok":false})");
-        } else if ((request.path == "/nicencm/smtc" || request.path == "/nicencm/smtc/poll") &&
+        } else if (internalBridge && (request.path == "/nicencm/smtc" || request.path == "/nicencm/smtc/poll") &&
                    request.method == "POST") {
             if (!internalAuthorized) respond(socket, 403, "application/json; charset=utf-8", forbidden());
             else handleSmtc(socket, request);
-        } else if ((request.path == "/nicencm/desktop-lyrics" || request.path == "/nicencm/desktop-lyrics/poll") &&
+        } else if (internalBridge && (request.path == "/nicencm/desktop-lyrics" || request.path == "/nicencm/desktop-lyrics/poll") &&
                    request.method == "POST") {
             if (!internalAuthorized) respond(socket, 403, "application/json; charset=utf-8", forbidden());
             else handleDesktopLyrics(socket, request);
-        } else if (request.path == "/nicencm/configure" && request.method == "POST") {
+        } else if (internalBridge && request.path == "/nicencm/configure" && request.method == "POST") {
             if (!internalAuthorized) respond(socket, 403, "application/json; charset=utf-8", forbidden());
             else handleConfigure(socket, request);
-        } else if (request.path == "/nicencm/publish" && request.method == "POST") {
+        } else if (internalBridge && request.path == "/nicencm/publish" && request.method == "POST") {
             if (!internalAuthorized) respond(socket, 403, "application/json; charset=utf-8", forbidden());
             else handlePublish(socket, request);
-        } else if (request.path == "/nicencm/log" && request.method == "POST") {
+        } else if (internalBridge && request.path == "/nicencm/log" && request.method == "POST") {
             if (!internalAuthorized) {
                 respond(socket, 403, "application/json; charset=utf-8", forbidden());
             } else {
@@ -1218,7 +1334,7 @@ void handleClient(SOCKET socket) {
               }
               respond(socket, 200, "application/json; charset=utf-8", R"({"ok":true})");
             }
-        } else if (request.path == "/api/ws/lyric" && request.method == "GET") {
+        } else if (!internalBridge && request.path == "/api/ws/lyric" && request.method == "GET") {
             if (!g_webApi.load()) {
                 respond(socket, 403, "application/json; charset=utf-8", disabled());
             } else if (lower(headerValue(request.headers, "upgrade")) != "websocket" ||
@@ -1228,7 +1344,7 @@ void handleClient(SOCKET socket) {
                 websocketSession(socket);
                 return;
             }
-        } else if (request.path.rfind("/api/", 0) == 0 && request.method == "GET") {
+        } else if (!internalBridge && request.path.rfind("/api/", 0) == 0 && request.method == "GET") {
             if (!g_webApi.load()) {
                 respond(socket, 403, "application/json; charset=utf-8", disabled());
             } else if (request.path == "/api/query") {
@@ -1281,6 +1397,10 @@ void handleClient(SOCKET socket) {
 
 }  // namespace
 
+unsigned short bridgePort() {
+    return g_bridgePort.load();
+}
+
 std::wstring token() {
     std::lock_guard<std::mutex> lock(g_tokenMutex);
     if (g_token.empty()) g_token = generateToken();
@@ -1293,13 +1413,13 @@ void start(HMODULE module) {
     initializeDirectories();
     WSADATA data{};
     if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
-        log::line(L"[NiceNCM] NowPlaying: WSAStartup failed");
+        log::line(L"[NiceNCM] Bridge: WSAStartup failed");
         g_running.store(false);
         return;
     }
     SOCKET socket = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (socket == INVALID_SOCKET) {
-        log::line(L"[NiceNCM] NowPlaying: socket() failed");
+        log::line(L"[NiceNCM] Bridge: socket() failed");
         WSACleanup();
         g_running.store(false);
         return;
@@ -1310,25 +1430,36 @@ void start(HMODULE module) {
     sockaddr_in address{};
     address.sin_family = AF_INET;
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = htons(kPort);
+    address.sin_port = htons(0);
     if (bind(socket, reinterpret_cast<const sockaddr*>(&address),
              sizeof(address)) == SOCKET_ERROR ||
         listen(socket, SOMAXCONN) == SOCKET_ERROR) {
-        log::line(L"[NiceNCM] NowPlaying: 127.0.0.1:%u is unavailable (error %d)",
-                  static_cast<unsigned>(kPort), WSAGetLastError());
+        log::line(L"[NiceNCM] Bridge: ephemeral loopback bind failed (error %d)",
+                  WSAGetLastError());
         closesocket(socket);
         WSACleanup();
         g_running.store(false);
         return;
     }
-    g_listenSocket = socket;
-    log::line(L"[NiceNCM] NowPlaying: listening on 127.0.0.1:%u",
-              static_cast<unsigned>(kPort));
+    sockaddr_in bound{};
+    int boundLength = sizeof(bound);
+    if (getsockname(socket, reinterpret_cast<sockaddr*>(&bound), &boundLength) != 0 ||
+        ntohs(bound.sin_port) == 0) {
+        log::line(L"[NiceNCM] Bridge: getsockname() failed");
+        closesocket(socket);
+        WSACleanup();
+        g_running.store(false);
+        return;
+    }
+    g_bridgeSocket = socket;
+    g_bridgePort.store(ntohs(bound.sin_port));
+    log::line(L"[NiceNCM] Internal bridge listening on 127.0.0.1:%u",
+              static_cast<unsigned>(g_bridgePort.load()));
     std::thread([] {
         while (g_running.load()) {
             sockaddr_in clientAddress{};
             int clientLength = sizeof(clientAddress);
-            SOCKET client = accept(g_listenSocket,
+            SOCKET client = accept(g_bridgeSocket,
                                    reinterpret_cast<sockaddr*>(&clientAddress),
                                    &clientLength);
             if (client == INVALID_SOCKET) {
@@ -1337,7 +1468,7 @@ void start(HMODULE module) {
                 continue;
             }
             try {
-                std::thread(handleClient, client).detach();
+                std::thread(handleClient, client, true).detach();
             } catch (...) {
                 closesocket(client);
             }
@@ -1347,11 +1478,21 @@ void start(HMODULE module) {
 
 void stop() {
     if (!g_running.exchange(false)) return;
+    ++g_apiGeneration;
     closeAllWebsockets();
-    if (g_listenSocket != INVALID_SOCKET) {
-        closesocket(g_listenSocket);
-        g_listenSocket = INVALID_SOCKET;
+    {
+        std::lock_guard<std::mutex> lock(g_apiMutex);
+        if (g_apiSocket != INVALID_SOCKET) {
+            closesocket(g_apiSocket);
+            g_apiSocket = INVALID_SOCKET;
+        }
+        g_webApiListening = false;
     }
+    if (g_bridgeSocket != INVALID_SOCKET) {
+        closesocket(g_bridgeSocket);
+        g_bridgeSocket = INVALID_SOCKET;
+    }
+    g_bridgePort.store(0);
     WSACleanup();
 }
 

@@ -14,18 +14,29 @@
       ['updates','版本更新','M20 10a8 8 0 1 0-1 6M20 4v6h-6M12 16V8m-3 3 3-3 3 3']
     ];
     const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
-    function preview(mode, title, subtitle) {
+    const esc = text => String(text ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    function preview(mode, title, subtitle, { builtin = true, hasSettings = mode !== 'original' } = {}) {
       const current = mode === activeMode;
-      const canConfigure = mode !== 'original' && current && typeof ui?.openSettings === 'function';
-      return '<div class="cc-card cc-'+mode+'"'+(current?' data-active="true"':'')+'>'+
-        '<span class="cc-art" aria-hidden="true"><span class="cc-mock"><i></i><span class="cc-mock-content"><b></b><em></em><em></em><em></em></span></span></span>'+
-        '<div class="cc-name"><div class="cc-head"><button type="button" class="cc-theme" data-theme-mode="'+mode+
-        '" aria-pressed="'+current+'" aria-disabled="'+(current || !ui)+'">'+title+'</button>'+
-        (current ? '<span class="status" aria-hidden="true">使用中</span>' : '')+'</div>'+
-        '<div class="cc-foot">'+
+      const canConfigure = hasSettings && current && typeof ui?.openSettings === 'function';
+      const cardClass = builtin ? 'cc-' + mode : 'cc-custom';
+      return '<div class="cc-card ' + cardClass + '"' + (current ? ' data-active="true"' : '') + '>' +
+        '<span class="cc-art" aria-hidden="true">' + (builtin ? '' : '<span class="cc-custom-tag">插件主题</span>') +
+        '<span class="cc-mock"><i></i><span class="cc-mock-content"><b></b><em></em><em></em><em></em></span></span></span>' +
+        '<div class="cc-name"><div class="cc-head"><button type="button" class="cc-theme" data-theme-mode="' + esc(mode) +
+        '" aria-pressed="' + current + '" aria-disabled="' + (current || !ui) + '">' + esc(title) + '</button>' +
+        (current ? '<span class="status" aria-hidden="true">使用中</span>' : '') + '</div>' +
+        '<div class="cc-foot">' +
         (canConfigure ? '<button type="button" id="cc-theme-settings" class="cc-theme-settings" aria-haspopup="dialog">主题设置</button>'
-          : '<span class="cc-desc">'+subtitle+'</span>')+
+          : '<span class="cc-desc">' + esc(subtitle) + '</span>') +
         '</div></div></div>';
+    }
+    function themeCardsMarkup() {
+      const registered = typeof app.themes?.describe === 'function' ? app.themes.describe() : [
+        { id: 'spotify', name: 'Spotify', description: 'Spotify 风格的界面', builtin: true, hasSettings: true },
+        { id: 'apple', name: 'Apple Music', description: 'Apple Music 风格的界面', builtin: true, hasSettings: true }
+      ];
+      return preview('original', '网易云原版', '官方默认界面', { builtin: true, hasSettings: false }) +
+        registered.map(item => preview(item.id, item.name, item.description, item)).join('');
     }
     dialog.innerHTML = `<style>
       #control-center { box-sizing:border-box; padding:0; margin:auto; width:min(836px,calc(100vw - 28px)); height:min(492px,calc(100vh - 32px)); max-width:none; max-height:none; border:1px solid var(--line); border-radius:18px; overflow:hidden; box-shadow:0 20px 85px #0005; color:#202329; background:#fff; font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif; --track:#f4f5f7; --card:#fff; --active:white; --line:#e6e8ed; --accent:#d62649; --dim:#656b77; --off:#b7bdc9; --tint:#ffe9ef; -webkit-app-region:no-drag }
@@ -63,7 +74,16 @@
       #control-center .cc-theme[aria-disabled=true] { cursor:default }
       #control-center .cc-theme[aria-busy=true] { cursor:wait }
       #control-center .cc-theme:focus-visible { background:none }
-      .cc-art { display:grid; place-items:end center; height:102px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
+      .cc-art { position:relative; display:grid; place-items:end center; height:102px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
+      .cc-custom .cc-art { background:linear-gradient(130deg,#6c8cff,#a259ff) }
+      .cc-custom-tag { position:absolute; top:8px; right:8px; padding:2px 7px; border-radius:99px; font-size:10.5px; font-weight:600; color:#fff; background:#0000004d; backdrop-filter:blur(6px) }
+      .cc-import-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+      .cc-drop-active { outline:2px dashed var(--accent); outline-offset:-2px; background:var(--tint) !important }
+      #control-center .cc-danger { color:#ff546b; background:#ff546b1a; padding:6px 11px; font-size:12.5px; font-weight:600; border-radius:8px }
+      #cc-custom-css { width:100%; min-height:94px; resize:vertical; margin:8px 0 10px; padding:9px 11px; border:1px solid var(--line); border-radius:9px; background:var(--card); color:inherit; font:12.5px/1.55 Consolas,"Cascadia Mono",monospace; outline:none }
+      #cc-custom-css:focus { border-color:var(--accent) }
+      .cc-css-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+      #cc-css-status { font-size:12px; color:var(--dim); margin-left:auto }
       #cc-page-themes:not([hidden]) { height:100%; display:flex; flex-direction:column }
       #cc-page-themes .cc-line { margin:auto 0 0; padding-top:12px }
       .cc-apple .cc-art { background:linear-gradient(135deg,#ffd9df,#fa3657) }
@@ -164,17 +184,21 @@
       <header><h2></h2><button id="cc-close" class="icon" aria-label="关闭控制中心">${icon('M6 6l12 12M6 18 18 6')}</button></header>
       <div class="cc-body">
         <div id="cc-page-themes" data-screen="themes">
-          <div class="cc-pair">${preview('original','网易云原版','官方默认界面')}${preview('spotify','Spotify','Spotify 风格的界面')}${preview('apple','Apple Music','Apple Music 风格的界面')}</div>
+          <div class="cc-pair" id="cc-themes-grid">${themeCardsMarkup()}</div>
           <div class="cc-line"><small id="cc-client"></small></div>
           <small id="cc-message" role="alert" hidden></small>
         </div>
         <div id="cc-page-plugins" data-screen="plugins" hidden>
-          <div class="cc-box">
+          <div class="cc-box" id="cc-import-box">
             <div class="cc-line">
               <b>导入本地插件</b>
-              <button type="button" class="cc-action" id="cc-rescan">重新扫描</button>
+              <div class="cc-import-actions">
+                <button type="button" class="cc-action" id="cc-import-pkg">选择插件包…</button>
+                <button type="button" class="cc-action" id="cc-rescan">重新扫描</button>
+              </div>
             </div>
-            <p>将可信插件文件夹、<code>.zip</code> 或 <code>.plugin</code> 放入网易云音乐安装目录下的 <code>NiceNCM/Plugins</code>，再点击重新扫描。</p>
+            <input type="file" id="cc-pkg-file" accept=".zip,.plugin" hidden>
+            <p>可将 <code>.zip</code> / <code>.plugin</code> 拖入此处或点击「选择插件包」一键导入，也可手动放入网易云音乐安装目录下的 <code>NiceNCM/Plugins</code> 后重新扫描。</p>
             <label class="cc-import-watch">
               <div class="cc-watch-copy"><div class="cc-watch-title">自动重载变更</div><small>检测到插件文件改动时自动重新加载</small></div>
               <input type="checkbox" id="cc-watch">
@@ -210,7 +234,7 @@
                 <button type="button" id="mini-reset" class="cc-action">重置位置</button>
               </div>
             </div>
-            ${['spotify', 'apple'].includes(activeMode) ? `<div class="cc-pref-group" id="cc-desktop-lyrics-group">
+            ${activeMode !== 'original' ? `<div class="cc-pref-group" id="cc-desktop-lyrics-group">
               <div class="cc-pref-title">桌面歌词</div>
               <button role="switch" id="dl-enabled">开启桌面歌词</button>
               <button role="switch" id="dl-locked">锁定窗口（鼠标穿透）</button>
@@ -229,6 +253,16 @@
                 <button type="button" id="dl-reset" class="cc-action">重置位置</button>
               </div>
             </div>` : ''}
+            <div class="cc-pref-group" id="cc-css-group">
+              <div class="cc-pref-title">自定义样式（CSS）</div>
+              <p class="cc-note" style="margin-top:0">注入到当前界面的自定义 CSS 规则（支持覆盖颜色、字体与间距，最大 64 KiB）。</p>
+              <textarea id="cc-custom-css" spellcheck="false" placeholder="/* 例如：.am { --accent: #ff6b9d; } */"></textarea>
+              <div class="cc-css-actions">
+                <button type="button" id="cc-css-apply" class="cc-action">应用样式</button>
+                <button type="button" id="cc-css-clear" class="cc-action">清空</button>
+                <small id="cc-css-status" role="status"></small>
+              </div>
+            </div>
             <small role="status" id="save-status" hidden></small>
           </div>
         </div>
@@ -327,9 +361,48 @@
     let page, releases = [];
     const error = $('#cc-error');
     const names = {loaded:'已加载', failed:'加载失败', loading:'加载中', pending:'等待加载', disabled:'已停用'};
+    async function importArchiveFile(file) {
+      if (!file) return;
+      if (typeof app.importPluginArchive !== 'function') {
+        error.textContent = '当前环境不支持直接导入插件包';
+        return;
+      }
+      $('#cc-import-pkg').disabled = true;
+      $('#cc-rescan').disabled = true;
+      try {
+        const manifest = await app.importPluginArchive(file.name, file);
+        error.textContent = '';
+        renderPlugins();
+        renderThemes();
+        if (manifest?.name) {
+          const count = $('#cc-count');
+          count.textContent += ' · 已导入 ' + manifest.name;
+        }
+      } catch (cause) {
+        error.textContent = cause?.message || '导入插件包失败';
+      } finally {
+        $('#cc-import-pkg').disabled = false;
+        $('#cc-rescan').disabled = false;
+      }
+    }
+    const pkgInput = $('#cc-pkg-file');
+    $('#cc-import-pkg').onclick = () => { pkgInput.value = ''; pkgInput.click(); };
+    pkgInput.onchange = () => { const file = pkgInput.files?.[0]; if (file) importArchiveFile(file); };
+    const importBox = $('#cc-import-box');
+    importBox.addEventListener('dragover', event => {
+      event.preventDefault();
+      importBox.classList.add('cc-drop-active');
+    });
+    importBox.addEventListener('dragleave', () => importBox.classList.remove('cc-drop-active'));
+    importBox.addEventListener('drop', event => {
+      event.preventDefault();
+      importBox.classList.remove('cc-drop-active');
+      const file = event.dataTransfer?.files?.[0];
+      if (file) importArchiveFile(file);
+    });
     $('#cc-rescan').onclick = async () => {
       $('#cc-rescan').disabled = true;
-      try { await app.reloadPlugins(); error.textContent = ''; renderPlugins(); }
+      try { await app.reloadPlugins(); error.textContent = ''; renderPlugins(); renderThemes(); }
       catch (cause) { error.textContent = cause.message; }
       finally { $('#cc-rescan').disabled = false; }
     };
@@ -448,6 +521,36 @@
             };
             foot.appendChild(retry);
           }
+          if (app.isLocalPlugin?.(slug) && typeof app.uninstallLocalPlugin === 'function') {
+            const removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'cc-danger';
+            removeBtn.textContent = '卸载';
+            let armed = false, armTimer;
+            removeBtn.onclick = async () => {
+              if (!armed) {
+                armed = true;
+                removeBtn.textContent = '确认卸载';
+                clearTimeout(armTimer);
+                armTimer = setTimeout(() => { armed = false; removeBtn.textContent = '卸载'; }, 3500);
+                return;
+              }
+              clearTimeout(armTimer);
+              removeBtn.disabled = true;
+              try {
+                await app.uninstallLocalPlugin(slug);
+                error.textContent = '';
+                renderPlugins();
+                renderThemes();
+              } catch (cause) {
+                error.textContent = cause?.message || '卸载失败';
+                removeBtn.disabled = false;
+                armed = false;
+                removeBtn.textContent = '卸载';
+              }
+            };
+            foot.appendChild(removeBtn);
+          }
           card.appendChild(foot);
           if (settingsPanel) card.appendChild(settingsPanel);
         }
@@ -468,32 +571,70 @@
       if (id === 'updates') readUpdates();
     }
     for (const button of dialog.querySelectorAll('[data-page]')) button.onclick = () => navigate(button.dataset.page);
-    const modes = dialog.querySelectorAll('[data-theme-mode]');
-    function setSwitching(busy) {
+    let switchingBusy = false;
+    function bindThemeCards() {
+      const modes = dialog.querySelectorAll('[data-theme-mode]');
       for (const button of modes) {
         const current = button.getAttribute('aria-pressed') === 'true';
-        button.setAttribute('aria-disabled', String(busy || current || !ui));
-        if (busy && !current) button.setAttribute('aria-busy', 'true');
+        button.setAttribute('aria-disabled', String(switchingBusy || current || !ui));
+        if (switchingBusy && !current) button.setAttribute('aria-busy', 'true');
         else button.removeAttribute('aria-busy');
+        button.onclick = () => {
+          if (button.getAttribute('aria-disabled') !== 'true') switchMode(button.dataset.themeMode);
+        };
+      }
+      const themeSettings = $('#cc-theme-settings');
+      if (themeSettings) {
+        themeSettings.onclick = () => {
+          if (typeof ui?.openSettings !== 'function') return;
+          try {
+            ui.openSettings();
+            dismiss();
+          } catch (cause) {
+            error.textContent = cause.message || '暂时无法打开界面设置，请重试。';
+          }
+        };
       }
     }
-    for (const button of modes) {
-      button.onclick = () => {
-        if (button.getAttribute('aria-disabled') !== 'true') switchMode(button.dataset.themeMode);
-      };
+    function renderThemes() {
+      const grid = $('#cc-themes-grid');
+      if (!grid) return;
+      grid.innerHTML = themeCardsMarkup();
+      bindThemeCards();
     }
-    const themeSettings = $('#cc-theme-settings');
-    if (themeSettings) {
-      themeSettings.onclick = () => {
-        if (typeof ui?.openSettings !== 'function') return;
-        try {
-          ui.openSettings();
-          dismiss();
-        } catch (cause) {
-          error.textContent = cause.message || '暂时无法打开界面设置，请重试。';
-        }
-      };
+    function setSwitching(busy) {
+      switchingBusy = !!busy;
+      bindThemeCards();
     }
+    bindThemeCards();
+
+    function refreshCustomCss() {
+      const input = $('#cc-custom-css');
+      if (!input || typeof ui?.getCustomCss !== 'function') return;
+      input.value = ui.getCustomCss();
+      $('#cc-css-status').textContent = input.value.trim() ? '已启用自定义样式' : '';
+    }
+    $('#cc-css-apply').onclick = () => {
+      if (typeof ui?.setCustomCss !== 'function') return;
+      try {
+        ui.setCustomCss($('#cc-custom-css').value);
+        error.textContent = '';
+        $('#cc-css-status').textContent = '样式已应用';
+      } catch (cause) {
+        error.textContent = cause?.message || '无法保存自定义样式';
+      }
+    };
+    $('#cc-css-clear').onclick = () => {
+      if (typeof ui?.setCustomCss !== 'function') return;
+      try {
+        $('#cc-custom-css').value = '';
+        ui.setCustomCss('');
+        error.textContent = '';
+        $('#cc-css-status').textContent = '已清空自定义样式';
+      } catch (cause) {
+        error.textContent = cause?.message || '无法清空自定义样式';
+      }
+    };
     $('#cc-close').onclick = close;
     dialog.oncancel = event => { event.preventDefault(); close(); };
     dialog.addEventListener('close', () => { if (panel.hidden && !dialog.open) close(); });
@@ -512,8 +653,10 @@
       releases = [];
     }
     function open(dark, tag, initialPage = 'themes') {
+      renderThemes();
       refreshMini();
       refreshDesktopLyrics();
+      refreshCustomCss();
       if (dialog.open) { navigate(initialPage); return; }
       setDark(dark);
       notify(tag);
@@ -523,7 +666,10 @@
       try {
         dialog.showModal();
         navigate(initialPage);
-        releases = ['plugin:loading', 'plugin:loaded', 'plugin:error', 'plugins:refreshed', 'ready'].map(name => app.on(name, renderPlugins));
+        releases = [
+          ...['plugin:loading', 'plugin:loaded', 'plugin:error', 'plugins:refreshed', 'ready'].map(name => app.on(name, renderPlugins)),
+          app.on('themes:changed', renderThemes)
+        ];
       } catch (cause) {
         hide();
         throw cause;

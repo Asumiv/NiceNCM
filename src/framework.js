@@ -105,6 +105,20 @@
       getNCMVersion: () => version().split('.').slice(0, 3).join('.'),
       getNCMBuild: () => version().split('.')[3] || ''
     });
+    plugin.themes = Object.freeze({
+      register(theme) {
+        if (!app.themes) throw new Error('主题系统尚未就绪');
+        const id = theme && theme.id ? String(theme.id) : '';
+        app.themes.register(theme);
+        if (id && typeof plugin.onUnload === 'function') {
+          plugin.onUnload(() => { try { app.themes.unregister(id); } catch (_) {} });
+        }
+        return id;
+      },
+      unregister: id => app.themes?.unregister?.(id) ?? false,
+      list: () => app.themes?.list?.() ?? [],
+      describe: () => app.themes?.describe?.() ?? []
+    });
     return plugin;
   }
 

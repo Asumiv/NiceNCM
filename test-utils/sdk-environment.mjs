@@ -203,7 +203,7 @@ export function createSdkEnvironment({
     }
   };
   window.fetch = async (url, options) => {
-    if (url.includes('127.0.0.1:9863') && fetchNowPlaying) return fetchNowPlaying(url, options);
+    if (/^http:\/\/127\.0\.0\.1:\d+\/nicencm\//.test(url) && fetchNowPlaying) return fetchNowPlaying(url, options);
     throw new Error('unexpected fetch ' + url);
   };
 

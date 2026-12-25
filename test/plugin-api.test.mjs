@@ -36,7 +36,9 @@ async function fixture() {
       const item = JSON.parse(options.body);
       calls.push(item);
       if (item.op === 'write') state.data = item.data;
-      const values = { scan: state.rows, apis:['system.uptime'], call:123, list:state.list || [], read:state.data, write:true };
+      if (item.op === 'importPackage') state.rows = [...state.rows.filter(r => r[0] !== item.filename), [item.filename, null, item.data]];
+      if (item.op === 'removePlugin') state.rows = state.rows.filter(r => r[0] !== item.name);
+      const values = { scan: state.rows, apis:['system.uptime','clipboard.writeText'], call:123, list:state.list || [], read:state.data, write:true, importPackage:true, removePlugin:true };
       return { ok:true, json:async () => ({ value: values[item.op] }) };
     }
   });
@@ -76,8 +78,10 @@ test('插件权限、文本往返、目录监听取消与原生调用', async ()
   await fs.writeFileText('data','音乐🎵');
   assert.equal(calls[0].slug,'Demo');
   assert.equal(await fs.readFileText('data'),'音乐🎵');
-  assert.deepEqual(await native_plugin.getRegisteredAPIs(),['system.uptime']);
+  assert.deepEqual(await native_plugin.getRegisteredAPIs(),['system.uptime','clipboard.writeText']);
   assert.equal(await native_plugin.call('system.uptime'),123);
+  await native_plugin.call('clipboard.writeText', 'hello');
+  assert.equal(calls.at(-1).text, 'hello');
   const changes = [];
   const stop = await fs.watchDirectory('', items => changes.push(items.length));
   state.list = [{name:'data'}];
@@ -86,4 +90,33 @@ test('插件权限、文本往返、目录监听取消与原生调用', async ()
   assert.deepEqual(changes,[1]);
   app.grantPermission('Demo', 'fs', false);
   await assert.rejects(fs.readDir(''), /授权/);
+});
+
+test('支持第三方插件主题注册/卸载清理、插件包导入移除与自定义 CSS', async () => {
+  const { app, state } = await fixture();
+  const raw = { manifest_version: 1, name: 'Retro Theme', slug: 'RetroTheme', version: '1.0.0',
+    injects: { Main: [{ file: 'main.js' }] } };
+  const archiveBytes = zip.exports.zipSync({
+    'RetroTheme/manifest.json': new TextEncoder().encode(JSON.stringify(raw)),
+    'RetroTheme/main.js': new TextEncoder().encode(
+      "plugin.onLoad(() => plugin.themes.register({ id: 'retro', name: '复古主题', description: '第三方复古风', apiVersion: plugin.sdk.version, mount() { return () => {}; } }));"
+    )
+  });
+  await assert.rejects(app.importPluginArchive('bad.txt', archiveBytes), /扩展名/);
+  const imported = await app.importPluginArchive('RetroTheme.plugin', archiveBytes);
+  assert.equal(imported.slug, 'RetroTheme');
+  assert.equal(app.isLocalPlugin('RetroTheme'), true);
+  assert.ok(app.themes.list().includes('retro'), '第三方主题应注册成功');
+  const desc = app.themes.describe().find(item => item.id === 'retro');
+  assert.equal(desc?.name, '复古主题');
+  assert.equal(desc?.builtin, false);
+
+  assert.equal(app.ui.setCustomCss('.am { --accent: #ff6b9d; }'), '.am { --accent: #ff6b9d; }');
+  assert.equal(app.ui.getCustomCss(), '.am { --accent: #ff6b9d; }');
+  assert.equal(app.ui.setCustomCss(''), '');
+
+  await app.uninstallLocalPlugin('RetroTheme');
+  assert.equal(app.isLocalPlugin('RetroTheme'), false);
+  assert.ok(!app.themes.list().includes('retro'), '卸载主题插件后应自动注销对应主题');
+  assert.equal(state.rows.some(r => r[0] === 'RetroTheme.plugin'), false);
 });

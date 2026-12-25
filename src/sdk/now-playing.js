@@ -19,7 +19,7 @@
     hasLyric: false, hasTranslatedLyric: false, hasKaraokeLyric: false,
     lrc: "", translatedLyric: "", karaokeLyric: ""
   };
-  var settings = { webApi: false, fileOutput: false };
+  var settings = { webApi: false, fileOutput: false, port: 9863 };
   var latestSnapshot = null;
   var latestTrack = emptyTrack, latestPlayer = emptyPlayer, latestProgress = emptyProgress;
   var latestLyric = emptyLyric;
@@ -34,7 +34,12 @@
 
   function copySettings(value) {
     value = value || {};
-    return { webApi: value.webApi === true, fileOutput: value.fileOutput === true };
+    var port = Number(value.port);
+    return {
+      webApi: value.webApi === true,
+      fileOutput: value.fileOutput === true,
+      port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : 9863
+    };
   }
   function activePlayback(snapshot) {
     var playback = snapshot && snapshot.playback;
@@ -250,7 +255,7 @@
     settings = copySettings(value);
     lastPublication = null;
     if (typeof namespace.configureNowPlayingService === "function") {
-      try { namespace.configureNowPlayingService(settings.webApi, settings.fileOutput); }
+      try { namespace.configureNowPlayingService(settings.webApi, settings.fileOutput, settings.port); }
       catch (error) { if (namespace.log) namespace.log("Now-playing service: " + error.message); }
     }
     if (latestSnapshot) publish(latestSnapshot); else notify();

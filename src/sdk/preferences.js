@@ -24,9 +24,14 @@
     root.localStorage.setItem(key, JSON.stringify(saved));
     return playback();
   }
+  function normalizePort(value) {
+    if (value === undefined || value === null || value === "") return 9863;
+    var port = Number(value);
+    return Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : 9863;
+  }
   function normalizeNowPlaying(value) {
     value = value || {};
-    return { webApi: value.webApi === true, fileOutput: value.fileOutput === true };
+    return { webApi: value.webApi === true, fileOutput: value.fileOutput === true, port: normalizePort(value.port) };
   }
   function nowPlaying() {
     var saved = stored();
@@ -39,6 +44,12 @@
     ["webApi", "fileOutput"].forEach(function (name) {
       if (typeof next[name] !== "boolean") throw new TypeError(name + " must be boolean");
     });
+    if ("port" in change) {
+      var port = Number(change.port);
+      if (!Number.isInteger(port) || port < 1024 || port > 65535)
+        throw new RangeError("端口必须在 1024 到 65535 之间");
+      next.port = port;
+    }
     var saved = stored();
     saved.nowPlaying = normalizeNowPlaying(next);
     root.localStorage.setItem(key, JSON.stringify(saved));

@@ -3,9 +3,14 @@ const appleMusicTheme = (() => {
   const fields = {
     appearance: {"type": "select", "label": "外观", "default": "dark", "options": {"dark": "深色", "light": "浅色", "system": "跟随系统"}},
     accent: {"type": "select", "label": "强调色", "default": "blue", "options": {"blue": "天空蓝", "rose": "玫瑰红", "green": "薄荷绿", "violet": "紫藤", "peach": "蜜桃"}},
+    typeface: {"type": "select", "label": "界面字体", "default": "default", "options": {"default": "默认（苹方优先）", "system": "系统无衬线", "serif": "宋体"}},
+    sidebarWidth: {"type": "range", "label": "侧栏宽度", "default": 228, "min": 180, "max": 320, "step": 8, "unit": "px"},
+    radius: {"type": "range", "label": "卡片圆角", "default": 10, "min": 0, "max": 20, "step": 2, "unit": "px"},
     closeBehavior: {"type": "select", "label": "点击关闭按钮时", "default": "tray", "options": {"tray": "最小化到系统托盘", "exit": "退出网易云音乐"}},
     playlistOrder: {"type": "select", "label": "侧栏歌单排序", "default": "original", "options": {"original": "默认", "name": "按名称", "count": "按歌曲数"}},
+    recordTime: {"type": "boolean", "label": "在本机记录听歌时长", "default": true},
     motion: {type:'boolean',label:'流动封面背景与滚动动效',default:true},
+    haze: {"type": "range", "label": "封面背景强度", "default": 42, "min": 0, "max": 100, "step": 4, "unit": "%"},
     wordGlow: {type:'boolean',label:'逐词高亮',default:true},
     lyricsDisplay: {type:'select',label:'辅助歌词',default:'translation',options:{translation:'翻译',romanization:'音译',both:'翻译和音译',original:'仅原文'}},
     lyricsSize: {"type": "range", "label": "歌词字号", "default": 100, "min": 70, "max": 160, "step": 5, "unit": "%"},
@@ -25,6 +30,7 @@ const appleMusicTheme = (() => {
     home:'M3.5 10.2 12 3l8.5 7.2v9.3a1.5 1.5 0 0 1-1.5 1.5H15v-6.5h-6V21H5a1.5 1.5 0 0 1-1.5-1.5z',
     discover:'M3.5 3.5h7v7h-7zM13.5 3.5h7v7h-7zM3.5 13.5h7v7h-7zM13.5 13.5h7v7h-7z',
     roaming:'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13',
+    listening:'M4 20V11m5.3 9V4m5.4 16V8M20 20v-6',
     clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5.2l3.8 2',
     artist:'M16.5 7.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M4 21c0-8.5 16-8.5 16 0',
     album:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M14.8 12a2.8 2.8 0 1 1-5.6 0 2.8 2.8 0 1 1 5.6 0',
@@ -47,7 +53,7 @@ const appleMusicTheme = (() => {
     return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="'+(solid?'currentColor':'none')+'" stroke="'+(solid?'none':'currentColor')+'" stroke-width="'+(name==='more'?3.2:name==='bars'?2.6:1.7)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>';
   };
   const control = (id,label,glyph=id,cls='') => '<button id="'+id+'" class="'+cls+'" title="'+label+'" aria-label="'+label+'">'+icon(glyph)+'</button>';
-  const names = {home:'主页',discover:'新发现',roaming:'私人漫游',added:'最近添加',artists:'艺人',albums:'专辑',songs:'歌曲',liked:'我喜欢的音乐',daily:'每日推荐',radar:'私人雷达',heartmode:'心动模式',cloud:'音乐网盘',queue:'播放队列',search:'歌曲',albumSearch:'专辑',artistSearch:'艺人',playlistCatalog:'歌单'};
+  const names = {home:'主页',discover:'新发现',roaming:'私人漫游',listening:'听歌报告',added:'最近添加',artists:'艺人',albums:'专辑',songs:'歌曲',liked:'我喜欢的音乐',daily:'每日推荐',radar:'私人雷达',heartmode:'心动模式',cloud:'音乐网盘',queue:'播放队列',search:'歌曲',albumSearch:'专辑',artistSearch:'艺人',playlistCatalog:'歌单'};
   const nav = (page,glyph=page) => '<button data-page="'+page+'" title="'+names[page]+'">'+icon(glyph)+'<span class="cut">'+names[page]+'</span></button>';
   const cover = (url,cls='') => '<span class="cover '+cls+'">'+icon('music')+(url?'<img loading="lazy" referrerpolicy="no-referrer" src="'+esc(url)+'" alt="">':'')+'</span>';
 
@@ -55,10 +61,10 @@ const appleMusicTheme = (() => {
     const {player,library} = music, controls = sdk.window;
     const {album,artists,artwork,songInfo,time} = sdk.presentation;
     const $ = selector => root.querySelector(selector);
-    root.innerHTML = `<style>${appleMusicStyles}${appleStageStyles}${appleAlbumStyles}</style><div class="am">
+    root.innerHTML = `<style>${appleMusicStyles}${appleStageStyles}${appleAlbumStyles}${typeof appleReportStyles==='string'?appleReportStyles:''}</style><div class="am">
       <aside><div class="brand"><span class="badge">${icon('music')}</span><b>NiceNCM</b></div>
       <button id="small-search" title="搜索">${icon('search')}</button><form>${icon('search')}<input type="search" placeholder="搜索" aria-label="搜索" maxlength="120"></form>
-      ${nav('home')}${nav('discover')}${nav('roaming')}
+      ${nav('home')}${nav('discover')}${nav('roaming')}${nav('listening')}
       <h3>资料库</h3>${nav('added','clock')}${nav('artists','artist')}${nav('albums','album')}${nav('songs','music')}${nav('cloud')}${nav('queue')}
       <h3>我的歌单${control('add','打开歌单','plus')}</h3><div id="lists"></div></aside>
       <section><header data-window-drag>${control('back','后退')}${control('forward','前进')}
@@ -95,21 +101,34 @@ const appleMusicTheme = (() => {
     const app=$('.am'), main=$('main'), sheet=$('.sheet'), dialog=$('dialog'), entry=$('#plugin-entry');
     let state=player.getState(), model=library.getState(), prefs=theme.settings.get();
     let route, history=[], cursor=-1, tracks=[], source, limit=100, disposed=false, leaving=false, timer, drag, seeking=false;
-    let currentRow, menuSong, recent, owner, listening, dragQueueIndex = -1;
-    function listeningEnabled(){
-      try{
-        const saved=JSON.parse(window.localStorage.getItem('NiceNCM.theme.spotify')||'{}');
-        return saved?.recordListening!==false;
-      }catch(_){return true;}
-    }
+    let currentRow, menuSong, recent, owner, dragQueueIndex = -1, currentAccent = '#52a8ff';
+    function listeningEnabled(){ return prefs.recordTime !== false; }
+    const reportView = typeof createAppleReport === 'function' ? createAppleReport({
+      root, main, dialog, esc, icon,
+      getModel: () => model,
+      getAccent: () => currentAccent,
+      isActive: () => route?.page === 'listening',
+      isRecording: listeningEnabled,
+      onClearError: notice
+    }) : (() => {
+      let fallback = null;
+      return {
+        setOwner(id){ try{fallback?.update?.(null);}catch(_){} fallback=window.NiceNCM?._listening?.create?.(window.localStorage,id)||null; },
+        renderHtml(){ return '<p class="empty">听歌报告暂不可用</p>'; },
+        draw(){}, handleClick(){ return false; },
+        update(next){ try{fallback?.update?.(listeningEnabled()?next:null);}catch(_){} },
+        isMemories(){ return false; },
+        dispose(){ try{fallback?.update?.(null);}catch(_){} }
+      };
+    })();
     function syncListeningOwner(){
       const id=String(model.account?.userId||'guest');
       if(owner===id&&recent)return;
-      listening?.update?.(null);
       owner=id;
       recent=window.NiceNCM._recentTracks(window.localStorage,id);
-      listening=window.NiceNCM?._listening?.create?.(window.localStorage,id)||null;
+      reportView.setOwner(id);
     }
+    syncListeningOwner();
     function historyStore(){
       syncListeningOwner();
       return recent;
@@ -137,13 +156,22 @@ const appleMusicTheme = (() => {
       const dark=prefs.appearance==='dark'||(prefs.appearance==='system'&&scheme.matches);
       app.classList.toggle('dark',dark);
       const accent=({blue:dark?'#52a8ff':'#007aff',violet:dark?'#bf5af2':'#af52de',peach:dark?'#ff7043':'#ff5722',green:dark?'#30d158':'#28cd41'})[prefs.accent]||(dark?'#fa586a':'#fa233b');
+      currentAccent=accent;
       app.style.setProperty('--accent',accent);
+      app.style.fontFamily=({system:'system-ui,"Segoe UI Variable","Microsoft YaHei UI",sans-serif',serif:'"Songti SC","Noto Serif SC","SimSun",serif'})[prefs.typeface]||'';
+      if(Number.isFinite(prefs.sidebarWidth))app.style.setProperty('--sidebar','min('+prefs.sidebarWidth+'px,32vw)');
+      else app.style.removeProperty('--sidebar');
+      if(Number.isFinite(prefs.radius))app.style.setProperty('--radius',prefs.radius+'px');
+      else app.style.removeProperty('--radius');
+      if(Number.isFinite(prefs.haze))app.style.setProperty('--haze',String(prefs.haze/100));
+      else app.style.removeProperty('--haze');
       theme.setMiniAppearance?.(dark?'dark':'light',accent);
       const closeLabel=prefs.closeBehavior==='exit'?'退出网易云音乐':'最小化到系统托盘';
       for(const id of ['#quit','#stage-quit']){
         const btn=$(id);
         if(btn){btn.title=closeLabel;btn.setAttribute('aria-label',closeLabel);}
       }
+      reportView.update(player.getState(),true);
       sidebar();
     }
     function notice(error){
@@ -253,7 +281,7 @@ const appleMusicTheme = (() => {
         if(!catalog||(!catalog.loading&&catalog.error&&!catalog.songs.length))loadCatalog();
       }else if(page==='liked'){
         if(!model.liked.loading)run(()=>library.load('liked'));
-      }else if(key!=='queue'&&(model[key].key!==(id||key)||!model[key].loaded||model[key].error))
+      }else if(key!=='queue'&&key!=='listening'&&(model[key].key!==(id||key)||!model[key].loaded||model[key].error))
         run(()=>library.load(key,id||key));
       render();
       main.scrollTop=next.scroll;
@@ -349,7 +377,14 @@ const appleMusicTheme = (() => {
     // Only repaint on library or navigation changes. Progress updates stay in sync().
     function render(){
       if(!route||disposed)return;
-      const {page,id}=route, key=resource(page), data=key==='catalog'?
+      const {page,id}=route, key=resource(page);
+      if(page==='listening'){
+        tracks=[]; source=null;
+        syncListeningOwner();
+        main.innerHTML=reportView.renderHtml();
+        return;
+      }
+      const data=key==='catalog'?
         {key,items:catalog[page],loading:catalog.loading,error:catalog.error,source:'apple:'+page}:
         key==='queue'?{items:state.queue,source:state.source}:model[key];
       const valid=key==='queue'||data.key===(id||key);
@@ -603,12 +638,8 @@ const appleMusicTheme = (() => {
       if(audio.status==='playing'&&model.account?.userId){
         try{if(historyStore().record(next)&&route?.page==='home')render();}catch(_){}
       }
-      if(listeningEnabled()){
-        syncListeningOwner();
-        try{listening?.update?.(next);}catch(_){}
-      }else{
-        try{listening?.update?.(null);}catch(_){}
-      }
+      syncListeningOwner();
+      reportView.update(next,!first&&old.playback.status!==audio.status);
       app.classList.toggle('playing',audio.status==='playing');
       const seek=$('#seek'),duration=audio.duration||(song?.dt||song?.duration||0)/1000||0;
       if(!seeking){
@@ -638,13 +669,22 @@ const appleMusicTheme = (() => {
       dialog.innerHTML='<input placeholder="网易云歌单 ID 或链接" aria-label="歌单 ID 或链接"><button data-action="open">打开歌单</button><button data-action="cancel">取消</button>';
       dialog.showModal();dialog.querySelector('input').focus();
     };
-    dialog.addEventListener('close',()=>{if(!dialog.open){dialog.className='';dialog.removeAttribute('style');}});
+    dialog.addEventListener('close',()=>{
+      if(!dialog.open){
+        const link=dialog.querySelector('#am-save-poster');
+        if(link)link.removeAttribute('href');
+        const canvas=dialog.querySelector('canvas');
+        if(canvas)canvas.getContext('2d')?.clearRect(0,0,canvas.width,canvas.height);
+        dialog.className='';dialog.removeAttribute('style');
+      }
+    });
     dialog.onclick=e=>{if(e.target===dialog)dialog.close();};
     app.addEventListener('click',event=>{
       const b=event.target.closest('button');
       if(!b||b.disabled)return;
       const d=b.dataset;
       if(dialog.open&&dialog.contains(b))dialog.close();
+      if(reportView.handleClick(b))return;
       if(d.list)return run(()=>library.load(d.list,d.list,true));
       if(d.page)return visit(d.page,d.id);
       if(d.play!==undefined){
@@ -758,7 +798,8 @@ const appleMusicTheme = (() => {
       }
     });
     async function switchMode(mode){
-      if(leaving||!['original','spotify','apple'].includes(mode)||mode==='apple')return;
+      const allowed=mode==='original'||(window.NiceNCM?.themes?.list?.()||['spotify','apple']).includes(mode);
+      if(leaving||!allowed||mode==='apple')return;
       entry.disabled=leaving=true;
       try{await music.leave(()=>window.NiceNCM.ui.setMode(mode),{switching:true});}
       catch(error){notice(error);}
@@ -817,6 +858,11 @@ const appleMusicTheme = (() => {
     window.addEventListener('keydown',keydown);
     window.addEventListener('nicencm:localmusic',local);
     if(scheme.addEventListener)scheme.addEventListener('change',appearance);else scheme.addListener(appearance);
+    const reportTimer=setInterval(()=>{
+      syncListeningOwner();
+      const snap=player.getState();
+      reportView.update(snap,snap.playback.status==='playing');
+    },15000);
     const releases=[theme.settings.subscribe(appearance),player.subscribe(sync),music.onError(notice),
       library.subscribe((next,patch)=>{
         const accountChanged=next.account?.userId!==model.account?.userId;
@@ -824,6 +870,7 @@ const appleMusicTheme = (() => {
         model=next;
         if(accountChanged)syncListeningOwner();
         if(accountChanged||likesChanged||patch.likes||patch.verified)syncFavorite();
+        if(likesChanged&&route?.page==='listening'&&reportView.isMemories())reportView.draw();
         if(accountChanged&&catalog){
           catalog=null;
           if(resource(route?.page)==='catalog'){loadCatalog();render();}
@@ -842,8 +889,8 @@ const appleMusicTheme = (() => {
       await Promise.all(initial.map(k=>library.load(k)));
     });
     return ()=>{
-      disposed=true;clearTimeout(timer);
-      try{listening?.update?.(null);}catch(_){}
+      disposed=true;clearTimeout(timer);clearInterval(reportTimer);
+      reportView.dispose();
       window.removeEventListener('keydown',keydown);
       window.removeEventListener('mouseup',clearDrag);
       window.removeEventListener('blur',clearDrag);

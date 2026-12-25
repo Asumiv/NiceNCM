@@ -41,7 +41,15 @@ int main() {
     assert(rejected(query(R"("op":"remove","path":".")")));
     assert(rejected(query(R"("op":"call","name":"unknown")")));
     assert(!rejected(query(R"("op":"call","name":"system.uptime")")));
+    assert(query(R"("op":"call","name":"system.platform")").find("\"os\":\"windows\"") != std::string::npos);
     assert(!rejected(query(R"("op":"call","name":"display.primary")")));
+    assert(query(R"("op":"call","name":"display.all")").find("\"primary\":") != std::string::npos);
+    assert(!rejected(query(R"("op":"call","name":"clipboard.readText")")));
+    assert(query(R"("op":"apis")").find("\"display.all\"") != std::string::npos);
+    assert(rejected(query(R"("op":"importPackage","filename":"../bad.zip","data":"UEsDBA==")")));
+    assert(rejected(query(R"("op":"importPackage","filename":"bad.txt","data":"UEsDBA==")")));
+    assert(rejected(query(R"("op":"importPackage","filename":"notzip.zip","data":"bm90emlw")")));
+    assert(rejected(query(R"("op":"removePlugin","name":"../escape")")));
     assert(query(R"("op":"remove","path":"sub/ok")") == success);
     assert(query(R"("op":"remove","path":"sub")") == success);
     auto path = dataRoot(L"Demo");

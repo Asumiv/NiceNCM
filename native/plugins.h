@@ -116,11 +116,17 @@ inline std::wstring scanDirectory(const fs::path& root, bool metadata = false) {
     return data;
 }
 
-inline std::wstring scan(bool metadata = false) {
+inline fs::path pluginsDirectory() {
     std::wstring path(32768, L'\0');
     const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
     if (!length || length >= path.size()) return {};
     path.resize(length);
-    return scanDirectory(fs::path(path).parent_path() / L"NiceNCM" / L"Plugins", metadata);
+    return fs::path(path).parent_path() / L"NiceNCM" / L"Plugins";
+}
+
+inline std::wstring scan(bool metadata = false) {
+    const auto dir = pluginsDirectory();
+    if (dir.empty()) return {};
+    return scanDirectory(dir, metadata);
 }
 } // namespace nicencm::plugins

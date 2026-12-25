@@ -2,8 +2,8 @@
 const app = framework;
 const unzipSync = module.exports.unzipSync;
 const bytesOf = data => Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
-function encode(bytes) {
-  if (bytes.length > 256 * 1024) throw new RangeError('文件超过 256 KiB');
+function encode(bytes, limit = 256 * 1024) {
+  if (bytes.length > limit) throw new RangeError('文件超过 ' + Math.round(limit / 1024) + ' KiB');
   let binary = '';
   for (let i = 0; i < bytes.length; i += 8192)
     binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -12,7 +12,8 @@ function encode(bytes) {
 
 async function request(op, args = {}) {
   if (!window.__NiceNCMToken) throw new Error('本地插件服务不可用');
-  const response = await fetch('http://127.0.0.1:9863/nicencm/plugins', {
+  const url = typeof app._bridgeUrl === 'function' ? app._bridgeUrl('plugins') : 'http://127.0.0.1:9863/nicencm/plugins';
+  const response = await fetch(url, {
     method: 'POST', credentials: 'omit', redirect: 'error',
     headers: { 'Content-Type': 'text/plain;charset=UTF-8', 'X-NiceNCM-Token': window.__NiceNCMToken },
     body: JSON.stringify({ ...args, op })
@@ -97,7 +98,11 @@ app._attachPluginAPI = (plugin, entry) => {
   });
   plugin.native_plugin = Object.freeze({
     getRegisteredAPIs: () => invoke('native', 'apis'),
-    call: name => invoke('native', 'call', { name })
+    call: (name, arg) => {
+      const extra = typeof arg === 'string' ? { text: arg } :
+        arg && typeof arg === 'object' && typeof arg.text === 'string' ? { text: arg.text } : {};
+      return invoke('native', 'call', { name, ...extra });
+    }
   });
 };
 
@@ -212,6 +217,32 @@ async function refresh() {
   app._emit('plugins:refreshed', app.getStatuses());
 }
 app.reloadPlugins = () => job || (job = refresh().finally(() => { job = null; }));
+app.isLocalPlugin = slug => locals.has(slug);
+app.importPluginArchive = async (filename, data) => {
+  const safeName = String(filename || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(zip|plugin)$/i.test(safeName))
+    throw new Error('插件包文件名仅支持英文、数字、点、下划线和短横线，且扩展名须为 .zip 或 .plugin');
+  let bytes;
+  if (typeof data?.arrayBuffer === 'function') bytes = new Uint8Array(await data.arrayBuffer());
+  else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  else if (data && typeof data.byteLength === 'number') bytes = new Uint8Array(data);
+  else throw new TypeError('需要压缩包二进制数据');
+  if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new RangeError('插件压缩包大小须在 8 MiB 以内');
+  const encoded = encode(bytes, 8 * 1024 * 1024);
+  // Validate manifest and entry scripts in memory before writing anything to disk.
+  const definition = parse([safeName, null, encoded], { bytes: 16 * 1024 * 1024 });
+  if (definition.manifest.slug === 'NiceNCM') throw new Error('不能覆盖核心插件 NiceNCM');
+  await request('importPackage', { filename: safeName, data: encoded });
+  await app.reloadPlugins();
+  return definition.manifest;
+};
+app.uninstallLocalPlugin = async slug => {
+  const entry = locals.get(slug);
+  if (!entry) throw new Error('只能卸载已安装的本地插件');
+  await request('removePlugin', { name: entry.folder });
+  await app.reloadPlugins();
+  return true;
+};
 
 let timer, lastStamp, pollGen = 0;
 app.autoReload = () => {

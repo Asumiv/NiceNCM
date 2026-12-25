@@ -125,6 +125,12 @@
   }
   // Let the host finish its fullscreen resize before measuring the client area.
   let frameTimer, frameActive = false, frameJob = Promise.resolve();
+  function bridgeUrl(path) {
+    if (typeof namespace._bridgeUrl === "function") return namespace._bridgeUrl(path);
+    const port = Number(root.__NiceNCMBridgePort);
+    const resolved = Number.isInteger(port) && port > 0 && port <= 65535 ? port : 9863;
+    return "http://127.0.0.1:" + resolved + "/nicencm/" + path;
+  }
   function setFullscreenFrame(active) {
     root.clearTimeout(frameTimer);
     if (!root.__NiceNCMToken || !root.fetch) return;
@@ -134,7 +140,7 @@
         const controller = new root.AbortController();
         const timer = root.setTimeout(() => controller.abort(), 2000);
         try {
-          await root.fetch("http://127.0.0.1:9863/nicencm/fullscreen-frame", {
+          await root.fetch(bridgeUrl("fullscreen-frame"), {
             method:"POST", credentials:"omit", redirect:"error", keepalive:true, signal:controller.signal,
             headers:{"X-NiceNCM-Token":root.__NiceNCMToken}, body:active ? "enter" : "exit"
           });
@@ -152,7 +158,7 @@
       return Promise.resolve();
     // Sequence numbers prevent an earlier resize from re-rounding a window
     // after it has been maximized, switched to fullscreen or left Spotify.
-    return root.fetch("http://127.0.0.1:9863/nicencm/window-corners", {
+    return root.fetch(bridgeUrl("window-corners"), {
       method:"POST", credentials:"omit", redirect:"error", keepalive:true,
       headers:{"X-NiceNCM-Token":root.__NiceNCMToken},
       body:windowPage + " " + (++cornerSequence) + (round ? " round" : " restore")

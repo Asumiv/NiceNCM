@@ -445,7 +445,7 @@ test('音乐 SDK 完整暴露账号、曲库、歌词、播放与 NowPlaying 接
   assert.equal(typeof sdk.recommendations.getHeartMode, 'function');
   assert.equal(typeof sdk.nowPlaying.getState, 'function');
   assert.equal(typeof sdk.settings.getNowPlaying, 'function');
-  assert.deepEqual(JSON.parse(JSON.stringify(sdk.settings.getNowPlaying())), { webApi: false, fileOutput: false });
+  assert.deepEqual(JSON.parse(JSON.stringify(sdk.settings.getNowPlaying())), { webApi: false, fileOutput: false, port: 9863 });
   assert.equal(sdk.playback.getState().status, 'idle');
   assert.equal(env.window.__sdkFixtureLoaded, true);
 });
@@ -561,7 +561,7 @@ test('已启用 NowPlaying 时向本机服务推送播放器、歌曲、进度�
   const env = await boot({ fetchNowPlaying });
   const sdk = env.window.NiceNCM.sdk;
   assert.deepEqual(JSON.parse(JSON.stringify(sdk.settings.setNowPlaying({ webApi: true }))),
-    { webApi: true, fileOutput: false });
+    { webApi: true, fileOutput: false, port: 9863 });
   await waitFor(() => requests.some(item => item.url.endsWith('/nicencm/configure')), { message: 'configure request' });
   await waitFor(() => sdk.nowPlaying.getState().transport.available === true, { message: 'transport available' });
   const session = sdk.music.createSession({ whenReady: () => {}, persist: false });
@@ -576,6 +576,11 @@ test('已启用 NowPlaying 时向本机服务推送播放器、歌曲、进度�
     assert.equal(typeof JSON.parse(publish.progress).progress, 'number');
     assert.equal(JSON.parse(publish.lyric).title, '第一首');
     assert.ok(env.storageMap.values.get('nicencm.settings.v1').includes('"webApi":true'));
+    env.window.__NiceNCMBridgePort = 54321;
+    assert.deepEqual(JSON.parse(JSON.stringify(sdk.settings.setNowPlaying({ webApi: true, port: 19863 }))),
+      { webApi: true, fileOutput: false, port: 19863 });
+    assert.throws(() => sdk.settings.setNowPlaying({ port: 80 }), { name: 'RangeError' });
+    await waitFor(() => requests.some(item => item.url === 'http://127.0.0.1:54321/nicencm/configure' && item.payload.port === 19863), { message: 'dynamic bridge port + custom NowPlaying port' });
   } finally {
     await session.dispose();
   }
@@ -1521,7 +1526,7 @@ test('Apple Music 主题在已有喜欢快照时启动即同步，进入喜欢�
     createAppleStage: () => ({ show() {}, sync() {}, fullscreen: () => false, toggleFullscreen() {}, visible: false, dispose() {} }),
     ResizeObserver: class { observe() {} disconnect() {} },
     Intl, Map, Set, URL, Promise, Math, Date, Number, String, Array, Object, JSON,
-    setTimeout, clearTimeout, requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
+    setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
     localStorage: { getItem: () => null, setItem() {} },
     document: { createElement: makeEl },
     window: {
@@ -1572,6 +1577,181 @@ test('Apple Music 主题在已有喜欢快照时启动即同步，进入喜欢�
     const likedButton = { disabled: false, dataset: { page: 'liked', id: '' }, classList: { contains: () => false }, closest() { return this; } };
     bySelector('.am').dispatch('click', { target: { closest: () => likedButton } });
     await waitFor(() => loaded.filter(name => name === 'liked').length === beforeClick + 1, { message: 'visiting liked page should refresh' });
+  } finally {
+    cleanup();
+  }
+});
+
+test('Apple Music 主题支持外观细项设置与侧栏听歌报告视图', async () => {
+  const listeningSrc = readFileSync(new URL('../src/sdk/listening.js', import.meta.url), 'utf8');
+  const reportSrc = readFileSync(new URL('../themes/AppleMusic/report.js', import.meta.url), 'utf8');
+  const themeSrc = readFileSync(new URL('../themes/AppleMusic/theme.js', import.meta.url), 'utf8');
+  const storageMap = new Map();
+  const storage = {
+    get length() { return storageMap.size; },
+    key(index) { return Array.from(storageMap.keys())[index] ?? null; },
+    getItem(k) { return storageMap.has(k) ? storageMap.get(k) : null; },
+    setItem(k, v) { storageMap.set(k, String(v)); },
+    removeItem(k) { storageMap.delete(k); }
+  };
+  const makeEl = () => {
+    const listeners = new Map(), attrs = new Map(), classes = new Set(), props = new Map();
+    return {
+      innerHTML: '', textContent: '', value: '', hidden: false, disabled: false, scrollTop: 0, open: false, className: '',
+      dataset: {},
+      style: {
+        fontFamily: '',
+        setProperty(k, v) { props.set(k, String(v)); },
+        getPropertyValue(k) { return props.get(k) || ''; },
+        removeProperty(k) { props.delete(k); }
+      },
+      classList: { toggle(k, v) { v === undefined ? (classes.has(k) ? classes.delete(k) : classes.add(k)) : (v ? classes.add(k) : classes.delete(k)); }, add(k) { classes.add(k); }, remove(k) { classes.delete(k); }, contains(k) { return classes.has(k); } },
+      setAttribute(k, v) { attrs.set(k, String(v)); }, getAttribute(k) { return attrs.get(k) ?? null; }, removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+      removeEventListener(type, fn) { listeners.set(type, (listeners.get(type) || []).filter(item => item !== fn)); },
+      dispatch(type, event = {}) { for (const fn of listeners.get(type) || []) fn(event); },
+      showModal() { this.open = true; }, close() { this.open = false; this.dispatch('close'); },
+      contains() { return false; },
+      insertAdjacentHTML(pos, html) { this.innerHTML += html; },
+      querySelector() { return null; }, querySelectorAll() { return []; },
+      append() {}, replaceChildren() {}, remove() {}, closest() { return null; }, cloneNode() { return makeEl(); },
+      firstElementChild: { style: {}, innerHTML: '' }
+    };
+  };
+  const elements = new Map();
+  const bySelector = sel => {
+    if (!elements.has(sel)) elements.set(sel, makeEl());
+    return elements.get(sel);
+  };
+  const root = { innerHTML: '', activeElement: null, querySelector: bySelector, querySelectorAll() { return []; } };
+  const model = {
+    account: { userId: '42', profile: { nickname: 'Tester' } },
+    verified: true,
+    likes: { ids: new Set(['101', '102']), pending: new Set(), loaded: true, error: null },
+    created: { key: 'created', loaded: true, loading: false, items: [], more: false, error: null },
+    subscribed: { key: 'subscribed', loaded: true, loading: false, items: [], more: false, error: null },
+    liked: { key: 'liked', loaded: true, loading: false, items: [], meta: null, error: null },
+    recommended: { key: 'recommended', loaded: true, loading: false, items: [], error: null },
+    playlist: { key: '', loaded: false, loading: false, items: [], error: null },
+    album: { key: '', loaded: false, loading: false, items: [], error: null },
+    queue: { key: 'queue', loaded: true, loading: false, items: [], error: null }
+  };
+  let currentPrefs = {
+    appearance: 'dark', accent: 'blue', typeface: 'serif', sidebarWidth: 268, radius: 16,
+    closeBehavior: 'tray', playlistOrder: 'original', recordTime: true, motion: true, haze: 68,
+    wordGlow: true, lyricsDisplay: 'translation', lyricsSize: 100, autoScroll: true
+  };
+  let onSettingsChange = null;
+  let nowMs = Date.now();
+  const win = {
+    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+    addEventListener() {}, removeEventListener() {},
+    localStorage: storage,
+    NiceNCM: { _recentTracks: () => ({ list: () => [], record: () => false }) }
+  };
+  const context = {
+    appleMusicStyles: '', appleStageStyles: '', appleAlbumStyles: '', appleReportStyles: '',
+    createAppleStage: () => ({ show() {}, sync() {}, fullscreen: () => false, toggleFullscreen() {}, visible: false, dispose() {} }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    Intl, Map, Set, URL, Promise, Math, Date, Number, String, Array, Object, JSON,
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
+    localStorage: storage,
+    document: { createElement: makeEl },
+    window: win
+  };
+  vm.runInNewContext(listeningSrc, context);
+  // Seed one listening session for user 42 so report renders real song stats.
+  const seeded = win.NiceNCM._listening.create(storage, '42', () => nowMs);
+  const track = { id: 101, name: '星际漫游', ar: [{ id: 1, name: '林海' }], al: { id: 2, name: '银河' }, dt: 240000 };
+  seeded.update({ song: track, playback: { status: 'playing', playId: 'p-apple-1', songId: '101', current: 0, duration: 240, buffering: false } });
+  nowMs += 45000;
+  seeded.update({ song: track, playback: { status: 'paused', playId: 'p-apple-1', songId: '101', current: 45, duration: 240, buffering: false } });
+  vm.runInNewContext(reportSrc, context);
+  const appleTheme = vm.runInNewContext(themeSrc + '\nappleMusicTheme;', context);
+
+  // Verify newly added schema fields exist with expected defaults.
+  assert.equal(appleTheme.fields.typeface.default, 'default');
+  assert.equal(appleTheme.fields.sidebarWidth.default, 228);
+  assert.equal(appleTheme.fields.radius.default, 10);
+  assert.equal(appleTheme.fields.recordTime.default, true);
+  assert.equal(appleTheme.fields.haze.default, 42);
+
+  const cleanup = appleTheme.mount({
+    root,
+    sdk: {
+      window: { observeState: () => ({ dispose() {}, toggleMaximize() {} }) },
+      presentation: {
+        album: song => song?.al || {},
+        artists: song => (song?.ar || []).map(a => a.name).join(' / '),
+        artwork: url => url || '',
+        songInfo: song => ({ coverUrl: song?.al?.picUrl || '' }),
+        time: () => '0:00'
+      }
+    },
+    music: {
+      initialized: Promise.resolve(model.account),
+      onError: () => () => {},
+      volume: () => 0.7,
+      player: {
+        getState: () => ({ song: null, queue: [], source: null, shuffle: false, repeatOne: false, dynamic: false, loading: false, playback: { status: 'idle', current: 0, duration: 0, volume: 0.7 } }),
+        subscribe: () => () => {}
+      },
+      library: {
+        getState: () => model,
+        subscribe: () => () => {},
+        canLike: () => true,
+        load: async () => {}
+      }
+    },
+    theme: {
+      settings: {
+        get: () => currentPrefs,
+        subscribe(fn) { onSettingsChange = fn; return () => {}; }
+      }
+    }
+  });
+  try {
+    // 1. Sidebar entry exists and appearance settings apply CSS variables & fontFamily.
+    assert.ok(root.innerHTML.includes('data-page="listening"'), 'Apple Music 侧栏应包含听歌报告入口');
+    const appEl = bySelector('.am');
+    assert.equal(appEl.style.getPropertyValue('--sidebar'), 'min(268px,32vw)');
+    assert.equal(appEl.style.getPropertyValue('--radius'), '16px');
+    assert.equal(appEl.style.getPropertyValue('--haze'), '0.68');
+    assert.ok(appEl.style.fontFamily.includes('SimSun'), '宋体设置应应用到 Apple Music 根容器');
+
+    // 2. Navigating to listening report renders real stats, tabs, period switch, and clear confirmation.
+    const reportNav = { disabled: false, dataset: { page: 'listening', id: '' }, classList: { contains: () => false }, closest() { return this; } };
+    appEl.dispatch('click', { target: { closest: () => reportNav } });
+    const mainEl = bySelector('main');
+    assert.ok(mainEl.innerHTML.includes('听歌报告') && mainEl.innerHTML.includes('星际漫游'), '听歌报告总览应展示本机统计曲目');
+
+    const songsTab = { disabled: false, dataset: { report: 'songsDetail' }, classList: { contains: () => false }, closest() { return this; } };
+    appEl.dispatch('click', { target: { closest: () => songsTab } });
+    assert.ok(mainEl.innerHTML.includes('单曲统计') && mainEl.innerHTML.includes('星际漫游'), '应切换到单曲统计页');
+
+    const memoriesTab = { disabled: false, dataset: { report: 'memories' }, classList: { contains: () => false }, closest() { return this; } };
+    appEl.dispatch('click', { target: { closest: () => memoriesTab } });
+    assert.ok(mainEl.innerHTML.includes('听歌成就') && mainEl.innerHTML.includes('2 首'), '成就页应展示当前账号喜欢的歌曲数');
+
+    // 3. Toggling recordTime updates the paused status copy in the report footer.
+    currentPrefs = { ...currentPrefs, recordTime: false, typeface: 'default', sidebarWidth: 204, radius: 4, haze: 20 };
+    onSettingsChange(currentPrefs);
+    assert.equal(appEl.style.fontFamily, '');
+    assert.equal(appEl.style.getPropertyValue('--sidebar'), 'min(204px,32vw)');
+    assert.equal(appEl.style.getPropertyValue('--radius'), '4px');
+    assert.equal(appEl.style.getPropertyValue('--haze'), '0.2');
+    assert.ok(mainEl.innerHTML.includes('已暂停记录'), '关闭记录开关后应显示已暂停提示');
+
+    // 4. Clearing the report removes stored stats.
+    const clearBtn = { disabled: false, dataset: { report: 'clear' }, classList: { contains: () => false }, closest() { return this; } };
+    appEl.dispatch('click', { target: { closest: () => clearBtn } });
+    assert.equal(bySelector('dialog').open, true, '点击清空报告应弹出确认框');
+    const confirmBtn = { disabled: false, dataset: { report: 'confirm-clear' }, classList: { contains: () => false }, closest() { return this; } };
+    appEl.dispatch('click', { target: { closest: () => confirmBtn } });
+    const overviewTab = { disabled: false, dataset: { report: 'overview' }, classList: { contains: () => false }, closest() { return this; } };
+    appEl.dispatch('click', { target: { closest: () => overviewTab } });
+    assert.ok(!mainEl.innerHTML.includes('星际漫游') && mainEl.innerHTML.includes('这段时间还没有听歌记录'), '确认清空后报告应重置为空');
   } finally {
     cleanup();
   }

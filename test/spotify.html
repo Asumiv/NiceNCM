@@ -22,9 +22,19 @@
 <script src="../themes/AppleMusic/album-styles.js"></script>
 <script src="../themes/AppleMusic/styles.js"></script>
 <script src="../themes/AppleMusic/stage-styles.js"></script>
+<script src="../themes/AppleMusic/report-styles.js"></script>
 <script src="../themes/AppleMusic/stage.js"></script>
+<script src="../themes/AppleMusic/report.js"></script>
 <script src="../themes/AppleMusic/theme.js"></script>
+<script src="../themes/Spotify/styles.js"></script>
+<script src="../themes/Spotify/shared.js"></script>
 <script src="../themes/Spotify/comments.js"></script>
+<script src="../themes/Spotify/report.js"></script>
+<script src="../themes/Spotify/lyrics.js"></script>
+<script src="../themes/Spotify/queue.js"></script>
+<script src="../themes/Spotify/browse.js"></script>
+<script src="../themes/Spotify/library-views.js"></script>
+<script src="../themes/Spotify/song-menu.js"></script>
 <script src="../themes/Spotify/theme.js"></script>
 <script>
   const root = document.querySelector("#nicencm-spotify").attachShadow({ mode: "open" });
@@ -970,10 +980,12 @@
     panel.getElementById("center-open").click();
     check(panel.getElementById("control-center").open && panel.querySelector('[data-theme-mode][aria-pressed=true]').getAttribute('aria-pressed') === 'true',
       "当前主题卡片显示正在使用");
+    const activeCard = panel.querySelector('.cc-card[data-active="true"]');
     const themeSettingsButton = panel.getElementById("cc-theme-settings");
-    check(themeSettingsButton && themeSettingsButton.textContent === "主题设置" &&
-      themeSettingsButton.nextElementSibling?.classList.contains("status"),
-      "当前主题卡片在使用中左侧显示主题设置");
+    check(activeCard && activeCard.querySelector(".cc-head .status")?.textContent === "使用中" &&
+      themeSettingsButton && activeCard.querySelector(".cc-foot #cc-theme-settings") === themeSettingsButton &&
+      themeSettingsButton.textContent === "主题设置",
+      "当前主题卡片显示使用中状态与主题设置入口");
     panel.querySelector('[data-theme-mode][aria-pressed=true]').click();
     check(attempts === 0, "点击当前卡片不触发返回");
     themeSettingsButton.click();

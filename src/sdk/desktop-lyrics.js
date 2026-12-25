@@ -6,7 +6,8 @@
   if (!app || app._desktopLyrics) return;
 
   const storageKey = 'NiceNCM.desktopLyrics.v1';
-  const endpoint = 'http://127.0.0.1:9863/nicencm/desktop-lyrics';
+  const bridgeUrl = path => typeof app?._bridgeUrl === 'function' ? app._bridgeUrl('desktop-lyrics' + path) :
+    'http://127.0.0.1:' + ((Number.isInteger(Number(root.__NiceNCMBridgePort)) && Number(root.__NiceNCMBridgePort) > 0 && Number(root.__NiceNCMBridgePort) <= 65535) ? Number(root.__NiceNCMBridgePort) : 9863) + '/nicencm/desktop-lyrics' + path;
   const owner = Math.round((root.performance?.timeOrigin || Date.now()) * 1000);
   const MIN_FONT = 20;
   const MAX_FONT = 52;
@@ -89,7 +90,7 @@
     if (path === '/poll') pollController = controller;
     const timer = root.setTimeout(() => controller.abort(), path ? 18000 : 4500);
     try {
-      const response = await root.fetch(endpoint + path, {
+      const response = await root.fetch(bridgeUrl(path), {
         method: 'POST',
         credentials: 'omit',
         cache: 'no-store',

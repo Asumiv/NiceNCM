@@ -143,17 +143,22 @@ void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
     g_freeCefString(url);
     if (!isTargetPage(urlText) || g_runtime.empty()) return;
 
+    std::wstring preamble;
+    if (const unsigned short port = nicencm::now_playing::bridgePort(); port != 0) {
+        preamble = L"window.__NiceNCMBridgePort=" + std::to_wstring(port) + L";\n";
+    }
     std::wstring source;
     if (urlText.find(L"nicencm-tray=") != std::wstring::npos) {
         window_frame::watchTray(browserHandle(browser, true));
-        source = trayPlacement() + g_runtime;
+        source = preamble + trayPlacement() + g_runtime;
     } else if (urlText.find(L"nicencm-mini=") != std::wstring::npos) {
         window_frame::detachMini(browserHandle(browser, true));
+        source = preamble + g_runtime;
     } else {
         // A secondary player must never replace the main window frame binding.
         if (const auto page = window_frame::bind(browserHandle(browser, false)))
-            source = L"window.__NiceNCMWindowPage=\"" + std::to_wstring(page) + L"\";\n" + g_runtime;
-        if (source.empty()) source = g_runtime;
+            source = preamble + L"window.__NiceNCMWindowPage=\"" + std::to_wstring(page) + L"\";\n" + g_runtime;
+        if (source.empty()) source = preamble + g_runtime;
         constexpr wchar_t marker[] = L"/*__NICENCM_LOCAL_PLUGINS__*/";
         const auto position = source.rfind(marker);
         if (position != std::wstring::npos) {

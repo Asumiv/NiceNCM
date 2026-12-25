@@ -47,7 +47,7 @@ const appleStageStyles = `
 .am.on-stage:not(.immersive){--dock:clamp(280px,25vw,390px)}
 .on-stage:not(.immersive) .stage{
   display:block;inset:var(--float) var(--float) var(--height) auto;width:calc(var(--dock) - var(--float));
-  border-radius:18px;border:1px solid rgba(255,255,255,.16);
+  border-radius:calc(var(--radius,10px) + 8px);border:1px solid rgba(255,255,255,.16);
   background:rgba(28,28,34,.74);backdrop-filter:blur(34px) saturate(165%);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.12),-10px 0 32px rgba(0,0,0,.22);
   color:#f5f5f7;animation:slide .3s cubic-bezier(.2,.8,.2,1)
@@ -57,8 +57,8 @@ const appleStageStyles = `
   box-shadow:inset 0 1px 0 rgba(255,255,255,.8),-10px 0 28px rgba(0,0,0,.08);color:#1d1d1f
 }
 .on-stage:not(.immersive) .stage :is(.sleeve,.win){display:none}
-.on-stage:not(.immersive) .stage .ambient{opacity:.42}
-.am.on-stage:not(.dark):not(.immersive) .stage .ambient{opacity:.14}
+.on-stage:not(.immersive) .stage .ambient{opacity:var(--haze,.42)}
+.am.on-stage:not(.dark):not(.immersive) .stage .ambient{opacity:calc(var(--haze,.42) * .34)}
 .am.on-stage:not(.dark):not(.immersive) .stage .ambient:after{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(246,246,248,.75))}
 .on-stage:not(.immersive) .stage-tools{padding:10px 12px}
 .on-stage:not(.immersive) .stage-tools button{color:rgba(255,255,255,.78);background:rgba(255,255,255,.08);width:28px;height:28px}
@@ -98,6 +98,7 @@ const appleStageStyles = `
   --art-x:calc(var(--space)*.265 - var(--art)*.5);--art-y:calc((100vh - var(--art) - var(--stack)) / 2)
 }
 .immersive .stage{display:block;animation:none}
+.immersive .stage .fog{opacity:clamp(0,calc(var(--haze,.42) * 2.38),1)}
 .immersive .verses{position:absolute;inset:0 auto 0 calc(var(--space)*.502);width:calc(var(--space)*.395);padding:40vh 0 60vh;font-size:calc(clamp(22px,min(2.85vw,5.6vh),76px)*var(--scale));font-weight:750;line-height:1.2;-webkit-mask-image:linear-gradient(transparent,black 24%,black 68%,transparent)}
 .immersive .verse{padding-block:.34em}
 .immersive .verse.near:not(.singing){opacity:.4;filter:blur(.95px)}

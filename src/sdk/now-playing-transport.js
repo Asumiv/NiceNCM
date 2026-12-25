@@ -5,9 +5,14 @@
   var ns = root.NiceNCM;
   if (!ns || (typeof ns.publishNowPlaying === "function" &&
       typeof ns.configureNowPlayingService === "function")) return;
-  var base = "http://127.0.0.1:9863/nicencm/";
-  var state = { available: false, enabled: false, webApi: false, fileOutput: false,
-    lastError: null, native: false, outputDirectory: "" };
+  function bridgeUrl(path) {
+    if (typeof ns._bridgeUrl === "function") return ns._bridgeUrl(path);
+    var port = Number(root.__NiceNCMBridgePort);
+    var resolved = Number.isInteger(port) && port > 0 && port <= 65535 ? port : 9863;
+    return "http://127.0.0.1:" + resolved + "/nicencm/" + path;
+  }
+  var state = { available: false, enabled: false, webApi: false, webApiActive: false, webApiPort: 9863,
+    webApiError: "", fileOutput: false, lastError: null, native: false, outputDirectory: "" };
   var listeners = new Set();
   var configVersion = 0, enabled = false, pending = null, sending = false, scheduled = null;
   var configuring = false, retryTimer = null, retryDelay = 5000;
@@ -21,7 +26,7 @@
     retryDelay = Math.min(30000, retryDelay * 2);
     retryTimer = root.setTimeout(function () {
       retryTimer = null;
-      if (enabled && !state.available && !configuring) configureNowPlayingService(state.webApi, state.fileOutput);
+      if (enabled && !state.available && !configuring) configureNowPlayingService(state.webApi, state.fileOutput, state.webApiPort);
     }, delay);
   }
 
@@ -49,7 +54,7 @@
         reject(new Error("NowPlaying service timed out"));
       }, timeout || 1800);
     });
-    var job = root.fetch(base + path, {
+    var job = root.fetch(bridgeUrl(path), {
       method: "POST", credentials: "omit", cache: "no-store", mode: "cors",
       headers: { "Content-Type": "text/plain;charset=UTF-8",
         ...(root.__NiceNCMToken ? { "X-NiceNCM-Token": root.__NiceNCMToken } : {}) },
@@ -89,30 +94,39 @@
     if (scheduled !== null) return;
     scheduled = root.setTimeout(function () { scheduled = null; flush(); }, 20);
   }
-  function configureNowPlayingService(webApi, fileOutput) {
+  function configureNowPlayingService(webApi, fileOutput, port) {
     var version = ++configVersion;
+    var resolvedPort = Number(port);
+    if (!Number.isInteger(resolvedPort) || resolvedPort < 1024 || resolvedPort > 65535) resolvedPort = 9863;
     state.webApi = webApi === true;
     state.fileOutput = fileOutput === true;
+    state.webApiPort = resolvedPort;
     enabled = state.webApi || state.fileOutput;
     state.enabled = enabled;
     cancelRetry();
-    if (!enabled) { pending = null; state.available = false; state.lastError = null; retryDelay = 5000; }
+    if (!enabled) {
+      pending = null; state.available = false; state.webApiActive = false;
+      state.webApiError = ""; state.lastError = null; retryDelay = 5000;
+    }
     if (configuring) return;
     configuring = true;
-    request("configure", { webApi: state.webApi, fileOutput: state.fileOutput }, 2500).then(function (result) {
+    request("configure", { webApi: state.webApi, fileOutput: state.fileOutput, port: state.webApiPort }, 2500).then(function (result) {
       if (!result || result.ok !== true) throw new Error("NowPlaying service configuration failed");
       if (version !== configVersion) return;
       state.available = enabled;
       state.lastError = null;
       retryDelay = 5000;
+      state.webApiActive = typeof result.webApiActive === "boolean" ? result.webApiActive : state.webApi;
+      if (Number.isInteger(result.webApiPort)) state.webApiPort = result.webApiPort;
+      state.webApiError = typeof result.webApiError === "string" ? result.webApiError : "";
       state.outputDirectory = typeof result.outputDirectory === "string" ? result.outputDirectory : "";
     }).catch(function (error) {
       if (version !== configVersion) return;
       if (enabled) failure(error);
-      else { state.available = false; state.lastError = null; notify(); }
+      else { state.available = false; state.webApiActive = false; state.webApiError = ""; state.lastError = null; notify(); }
     }).finally(function () {
       configuring = false;
-      if (version !== configVersion) configureNowPlayingService(state.webApi, state.fileOutput);
+      if (version !== configVersion) configureNowPlayingService(state.webApi, state.fileOutput, state.webApiPort);
       else if (enabled && state.available && pending) schedule();
       notify();
     });

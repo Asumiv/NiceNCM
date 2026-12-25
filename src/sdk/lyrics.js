@@ -318,7 +318,10 @@
     signal?.addEventListener("abort", abort, { once: true });
     const timer = setTimeout(abort, 1500);
     try {
-      const res = await fetch("http://127.0.0.1:9863/nicencm/simplify-chinese", {
+      const port = Number(root.__NiceNCMBridgePort);
+      const simplifyUrl = typeof root.NiceNCM?._bridgeUrl === "function" ? root.NiceNCM._bridgeUrl("simplify-chinese") :
+        "http://127.0.0.1:" + (Number.isInteger(port) && port > 0 && port <= 65535 ? port : 9863) + "/nicencm/simplify-chinese";
+      const res = await fetch(simplifyUrl, {
         method: "POST", mode: "cors", credentials: "omit", cache: "no-store",
         referrerPolicy: "no-referrer", redirect: "error",
         headers: { "Content-Type": "text/plain;charset=UTF-8", "X-NiceNCM-Token": root.__NiceNCMToken },

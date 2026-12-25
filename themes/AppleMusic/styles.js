@@ -8,7 +8,7 @@ const appleMusicStyles = `
   --cover-bg:#e8e8ed;--cover-ink:#aeaeb2;
   --primary-bg:#1d1d1f;--primary-ink:#ffffff;--secondary-bg:rgba(0,0,0,.065);--secondary-ink:#1d1d1f;
   --bar:rgba(250,250,252,.86);
-  --size:13.5px;--pad:clamp(24px,2.8vw,48px);--sidebar:clamp(210px,15.5vw,248px);
+  --size:13.5px;--pad:clamp(24px,2.8vw,48px);--sidebar:clamp(210px,15.5vw,248px);--radius:10px;--haze:.42;
   --float:18px;--player:68px;--height:calc(var(--player) + 2 * var(--float));
   display:grid;height:100vh;grid-template-columns:var(--sidebar) minmax(0,1fr);grid-template-rows:minmax(0,1fr);
   font:400 var(--size)/1.45 "PingFang SC","苹方-简","SF Pro SC","SF Pro Text","SF Pro Display",-apple-system,BlinkMacSystemFont,"Helvetica Neue","MiSans","Segoe UI Variable","Microsoft YaHei UI",sans-serif;
@@ -71,9 +71,9 @@ header .win{background:none;margin:0;width:34px;height:28px;border-radius:6px}
 #quit:hover{background:#e83049;color:white}
 main{flex:1;padding:6px var(--pad) 28px}
 .hero{display:flex;align-items:flex-end;gap:clamp(24px,2.8vw,36px);padding:4px 0 34px;position:relative;isolation:isolate}
-.hero .cover{width:clamp(150px,18.5vw,236px);border-radius:12px;box-shadow:0 10px 28px rgba(0,0,0,.22)}
+.hero .cover{width:clamp(150px,18.5vw,236px);border-radius:calc(var(--radius,10px) + 2px);box-shadow:0 10px 28px rgba(0,0,0,.22)}
 .am.dark .hero .cover{box-shadow:0 12px 32px rgba(0,0,0,.65)}
-.halo{position:absolute;left:0;bottom:34px;width:clamp(150px,18.5vw,236px);aspect-ratio:1;filter:blur(48px) saturate(140%);opacity:.14;transform:scale(1.06);z-index:-1;background:transparent;pointer-events:none}
+.halo{position:absolute;left:0;bottom:34px;width:clamp(150px,18.5vw,236px);aspect-ratio:1;filter:blur(48px) saturate(140%);opacity:calc(var(--haze,.42) * .33);transform:scale(1.06);z-index:-1;background:transparent;pointer-events:none}
 .halo img{width:100%;height:100%;object-fit:cover;border-radius:20px}
 .info{min-width:0;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:2px}
 h1,h2,p{margin:0}
@@ -132,7 +132,7 @@ h2{font-size:18px;letter-spacing:-.02em;font-weight:700}
 .tile-art{position:relative;display:block;width:100%}
 .tile-art .play-badge{position:absolute;left:10px;bottom:10px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(28,28,32,.68);backdrop-filter:blur(12px);color:white;box-shadow:0 4px 14px rgba(0,0,0,.35);opacity:0;transform:scale(.88);transition:opacity .2s ease,transform .22s ease;pointer-events:none}
 .tile-art .play-badge svg{width:13px;height:13px;margin-left:1.5px}
-.featured .landscape{width:100%;aspect-ratio:16/9;border-radius:10px;background:linear-gradient(145deg,#3d3038,#1b171f);box-shadow:0 4px 16px rgba(0,0,0,.22)}
+.featured .landscape{width:100%;aspect-ratio:16/9;border-radius:var(--radius,10px);background:linear-gradient(145deg,#3d3038,#1b171f);box-shadow:0 4px 16px rgba(0,0,0,.22)}
 .featured button:nth-child(2) .landscape{background:linear-gradient(145deg,#173f50,#0d1f26)}
 .featured button:nth-child(3) .landscape{background:linear-gradient(145deg,#373634,#181818)}
 .landscape img{object-position:50% 40%;transition:transform .4s cubic-bezier(.2,.8,.2,1),filter .24s ease}
@@ -140,7 +140,7 @@ h2{font-size:18px;letter-spacing:-.02em;font-weight:700}
 .featured button:hover .play-badge,.grid button:hover .play-badge{opacity:1;transform:scale(1)}
 .landscape svg{width:22%;height:auto;opacity:.48}
 .page-title~.grid{grid-template-columns:repeat(6,minmax(0,1fr));margin-top:12px}
-.page-title~.grid .cover{border-radius:8px}
+.page-title~.grid .cover{border-radius:max(0px,calc(var(--radius,10px) - 2px))}
 .page-title~.grid b{font-weight:500}
 @media(max-width:1180px){.browse-arrows{display:flex}.featured{grid-auto-columns:calc((100% - var(--gutter))/2.12)}.page-title~.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:820px){.featured{grid-auto-columns:76%}.page-title~.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -154,7 +154,7 @@ h2{font-size:18px;letter-spacing:-.02em;font-weight:700}
 .grid small{font-size:12.5px;margin-top:2px;line-height:1.25}
 .grid button{align-self:start;display:block;text-align:left;font-size:13.5px;border-radius:0}
 .grid button:enabled:active{transform:none}
-.grid .cover{width:100%;border-radius:9px;box-shadow:0 4px 14px rgba(0,0,0,.14);transition:filter .2s ease,box-shadow .22s ease}
+.grid .cover{width:100%;border-radius:var(--radius,10px);box-shadow:0 4px 14px rgba(0,0,0,.14);transition:filter .2s ease,box-shadow .22s ease}
 .am.dark .grid .cover{box-shadow:0 6px 20px rgba(0,0,0,.45)}
 .am .grid button:hover{background:none}
 .grid button:hover .cover{filter:brightness(.82)}

@@ -4,7 +4,8 @@
   const launch = root.__NiceNCMLaunch;
   const storageKey = 'NiceNCM.updateCheck.v3';
   const releases = 'https://github.com/Asumiv/NiceNCM/releases';
-  const bridge = 'http://127.0.0.1:9863/nicencm/';
+  const bridgeUrl = path => typeof root.NiceNCM?._bridgeUrl === 'function' ? root.NiceNCM._bridgeUrl(path) :
+    'http://127.0.0.1:' + ((Number.isInteger(Number(root.__NiceNCMBridgePort)) && Number(root.__NiceNCMBridgePort) > 0 && Number(root.__NiceNCMBridgePort) <= 65535) ? Number(root.__NiceNCMBridgePort) : 9863) + '/nicencm/' + path;
   const maxTtl = 7 * 24 * 60 * 60;
   const interval = 30 * 60 * 1000;
   const retries = [15000, 60000, 300000];
@@ -99,7 +100,7 @@
     let deadline;
     try {
       const response = (async () => {
-        const reply = await root.fetch(bridge + path, {
+        const reply = await root.fetch(bridgeUrl(path), {
           method: payload === undefined ? 'GET' : 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
           referrerPolicy: 'no-referrer', redirect: 'error',
           headers: { 'X-NiceNCM-Token': root.__NiceNCMToken }, signal: controller.signal,

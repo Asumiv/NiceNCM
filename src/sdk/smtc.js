@@ -3,7 +3,8 @@
 (function (root) {
   'use strict';
   const app = root.NiceNCM;
-  const endpoint = 'http://127.0.0.1:9863/nicencm/smtc';
+  const bridgeUrl = path => typeof app?._bridgeUrl === 'function' ? app._bridgeUrl('smtc' + path) :
+    'http://127.0.0.1:' + ((Number.isInteger(Number(root.__NiceNCMBridgePort)) && Number(root.__NiceNCMBridgePort) > 0 && Number(root.__NiceNCMBridgePort) <= 65535) ? Number(root.__NiceNCMBridgePort) : 9863) + '/nicencm/smtc' + path;
   const owner = Math.round((root.performance?.timeOrigin || Date.now()) * 1000);
   let sequence = 0, serial = 0;
   const available = () => !!(root.__NiceNCMToken && root.fetch);
@@ -14,7 +15,7 @@
     const controller = new root.AbortController();
     const timer = root.setTimeout(() => controller.abort(), path ? 18000 : 4500);
     try {
-      const response = await root.fetch(endpoint + path, {
+      const response = await root.fetch(bridgeUrl(path), {
         method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error', keepalive,
         signal: controller.signal, headers: {
           'Content-Type': 'text/plain;charset=UTF-8', 'X-NiceNCM-Token': root.__NiceNCMToken

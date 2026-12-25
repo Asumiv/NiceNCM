@@ -39,11 +39,17 @@
     }
     return framework.sdk;
   };
+  function bridgeUrl(path) {
+    var port = Number(window.__NiceNCMBridgePort);
+    var resolved = Number.isInteger(port) && port > 0 && port <= 65535 ? port : 9863;
+    return 'http://127.0.0.1:' + resolved + '/nicencm/' + path;
+  }
+  framework._bridgeUrl = bridgeUrl;
   function postDiagnostic(context, error) {
     try {
       var text = '[' + context + '] ' + (error && (error.stack || error.message) || String(error));
       if (typeof fetch === 'function')
-        fetch('http://127.0.0.1:9863/nicencm/log', {
+        fetch(bridgeUrl('log'), {
           method: 'POST', mode: 'cors', headers: { 'Content-Type': 'text/plain;charset=UTF-8',
             ...(window.__NiceNCMToken ? { 'X-NiceNCM-Token': window.__NiceNCMToken } : {}) },
           body: text.slice(0, 3500)

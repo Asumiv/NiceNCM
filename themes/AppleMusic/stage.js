@@ -260,6 +260,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     app.classList.toggle('immersive',active);
     $('aside').inert=$('section').inert=active;
     if(!active)app.classList.remove('quiet');
+    if(visible&&source)render(source);
     reveal();resized();
   }
   function show(open){

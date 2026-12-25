@@ -1,8 +1,14 @@
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <shlobj.h>
 #include "json_fields.h"
+#include <algorithm>
+#include <cstring>
 #include <mutex>
 #include <vector>
 #include "plugins.h"
+#pragma comment(lib, "gdi32.lib")
 
 namespace nicencm::plugins {
 namespace {
@@ -80,12 +86,18 @@ std::wstring listing(const fs::path& path) {
 }
 
 constexpr DWORD maxFile = 256 * 1024;
-void writeFile(const fs::path& path, const std::wstring& content) {
-    std::vector<BYTE> bytes(maxFile);
-    DWORD size = maxFile;
+constexpr DWORD maxPackage = 8 * 1024 * 1024;
+constexpr size_t maxClipboardChars = 32768;
+
+void writeBinary(const fs::path& path, const std::wstring& content, DWORD limit, bool requireZipMagic) {
+    std::vector<BYTE> bytes(limit);
+    DWORD size = limit;
     if (content.empty()) size = 0;
     else require(CryptStringToBinaryW(content.data(), static_cast<DWORD>(content.size()),
         CRYPT_STRING_BASE64, bytes.data(), &size, nullptr, nullptr) != FALSE);
+    if (requireZipMagic) {
+        require(size >= 4 && bytes[0] == 'P' && bytes[1] == 'K' && bytes[2] == 3 && bytes[3] == 4);
+    }
     const auto handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     require(handle != INVALID_HANDLE_VALUE);
@@ -98,6 +110,118 @@ void writeFile(const fs::path& path, const std::wstring& content) {
     require(ok);
 }
 
+void writeFile(const fs::path& path, const std::wstring& content) {
+    writeBinary(path, content, maxFile, false);
+}
+
+void validateSingleName(const std::wstring& name) {
+    require(!name.empty() && name.size() <= 128 && name != L"." && name != L"..");
+    require(name.back() != L'.' && name.back() != L' ');
+    require(name.find_first_of(L"\\/:*?\"<>|~\0") == std::wstring::npos);
+    const auto stem = name.substr(0, name.find(L'.'));
+    for (const auto reserved : {L"CON", L"NUL", L"PRN", L"AUX", L"CONIN$", L"CONOUT$"})
+        require(_wcsicmp(stem.c_str(), reserved) != 0);
+    const bool isPort = stem.size() == 4 && stem[3] >= L'0' && stem[3] <= L'9' &&
+        (_wcsnicmp(stem.c_str(), L"COM", 3) == 0 || _wcsnicmp(stem.c_str(), L"LPT", 3) == 0);
+    require(!isPort);
+}
+
+fs::path ensurePluginsRoot() {
+    const auto dir = pluginsDirectory();
+    require(!dir.empty());
+    const auto parent = dir.parent_path();
+    require(ordinary(parent.parent_path()));
+    checkDirectory(parent);
+    checkDirectory(dir);
+    return dir;
+}
+
+void removeSafeTree(const fs::path& target) {
+    require(ordinary(target));
+    if (fs::is_directory(target)) {
+        for (const auto& entry : fs::directory_iterator(target)) {
+            removeSafeTree(entry.path());
+        }
+    }
+    require(fs::remove(target));
+}
+
+std::wstring displayAllJson() {
+    std::wstring result = L"[";
+    auto callback = [](HMONITOR monitor, HDC, LPRECT, LPARAM param) -> BOOL {
+        auto* out = reinterpret_cast<std::wstring*>(param);
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        if (!GetMonitorInfoW(monitor, &info)) return TRUE;
+        if (out->size() > 1) *out += L",";
+        const auto& r = info.rcMonitor;
+        const auto& w = info.rcWork;
+        *out += L"{\"primary\":" + std::wstring((info.dwFlags & MONITORINFOF_PRIMARY) ? L"true" : L"false") +
+            L",\"x\":" + std::to_wstring(r.left) +
+            L",\"y\":" + std::to_wstring(r.top) +
+            L",\"width\":" + std::to_wstring(r.right - r.left) +
+            L",\"height\":" + std::to_wstring(r.bottom - r.top) +
+            L",\"workX\":" + std::to_wstring(w.left) +
+            L",\"workY\":" + std::to_wstring(w.top) +
+            L",\"workWidth\":" + std::to_wstring(w.right - w.left) +
+            L",\"workHeight\":" + std::to_wstring(w.bottom - w.top) + L"}";
+        return TRUE;
+    };
+    EnumDisplayMonitors(nullptr, nullptr, callback, reinterpret_cast<LPARAM>(&result));
+    return result + L"]";
+}
+
+std::wstring systemPlatformJson() {
+    UINT dpi = 96;
+    if (const HDC dc = GetDC(nullptr)) {
+        const int x = GetDeviceCaps(dc, LOGPIXELSX);
+        if (x > 0) dpi = static_cast<UINT>(x);
+        ReleaseDC(nullptr, dc);
+    }
+    return L"{\"os\":\"windows\",\"arch\":\"x64\",\"dpi\":" + std::to_wstring(dpi) + L"}";
+}
+
+std::wstring readClipboardText() {
+    if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return quote(L"");
+    require(OpenClipboard(nullptr) != FALSE);
+    std::wstring text;
+    if (const HANDLE handle = GetClipboardData(CF_UNICODETEXT)) {
+        if (const auto* ptr = static_cast<const wchar_t*>(GlobalLock(handle))) {
+            const size_t maxLen = std::min<size_t>(GlobalSize(handle) / sizeof(wchar_t), maxClipboardChars);
+            size_t len = 0;
+            while (len < maxLen && ptr[len] != L'\0') ++len;
+            text.assign(ptr, len);
+            GlobalUnlock(handle);
+        }
+    }
+    CloseClipboard();
+    return quote(text);
+}
+
+std::wstring writeClipboardText(const std::wstring& text) {
+    require(text.size() <= maxClipboardChars);
+    require(OpenClipboard(nullptr) != FALSE);
+    EmptyClipboard();
+    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+    const HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!mem) {
+        CloseClipboard();
+        throw std::runtime_error("clipboard alloc");
+    }
+    if (auto* dest = static_cast<wchar_t*>(GlobalLock(mem))) {
+        memcpy(dest, text.c_str(), text.size() * sizeof(wchar_t));
+        dest[text.size()] = L'\0';
+        GlobalUnlock(mem);
+    }
+    if (!SetClipboardData(CF_UNICODETEXT, mem)) {
+        GlobalFree(mem);
+        CloseClipboard();
+        throw std::runtime_error("clipboard set");
+    }
+    CloseClipboard();
+    return L"true";
+}
+
 std::wstring run(const std::string& body) {
     auto field = [&](const char* key) {
         std::string value;
@@ -107,13 +231,38 @@ std::wstring run(const std::string& body) {
     const auto op = field("op");
     if (op == L"scan") return L"[" + scan() + L"]";
     if (op == L"stamp") return quote(scan(true));
-    if (op == L"apis") return LR"(["system.uptime","display.primary"])";
+    if (op == L"importPackage") {
+        const auto filename = field("filename");
+        validateSingleName(filename);
+        const fs::path target = ensurePluginsRoot() / filename;
+        require(archive(target));
+        const auto flags = GetFileAttributesW(target.c_str());
+        if (flags != INVALID_FILE_ATTRIBUTES) require(!(flags & FILE_ATTRIBUTE_REPARSE_POINT) && !(flags & FILE_ATTRIBUTE_DIRECTORY));
+        writeBinary(target, field("data"), maxPackage, true);
+        return L"true";
+    }
+    if (op == L"removePlugin") {
+        const auto name = field("name");
+        validateSingleName(name);
+        const auto rootDir = pluginsDirectory();
+        require(!rootDir.empty() && ordinary(rootDir.parent_path()) && ordinary(rootDir));
+        const fs::path target = rootDir / name;
+        require(ordinary(target));
+        removeSafeTree(target);
+        return L"true";
+    }
+    if (op == L"apis")
+        return LR"(["system.uptime","system.platform","display.primary","display.all","clipboard.readText","clipboard.writeText"])";
     if (op == L"call") {
         const auto name = field("name");
         if (name == L"system.uptime") return std::to_wstring(GetTickCount64());
+        if (name == L"system.platform") return systemPlatformJson();
         if (name == L"display.primary")
             return L"{\"width\":" + std::to_wstring(GetSystemMetrics(SM_CXSCREEN)) +
                 L",\"height\":" + std::to_wstring(GetSystemMetrics(SM_CYSCREEN)) + L"}";
+        if (name == L"display.all") return displayAllJson();
+        if (name == L"clipboard.readText") return readClipboardText();
+        if (name == L"clipboard.writeText") return writeClipboardText(field("text"));
         throw std::invalid_argument("unknown API");
     }
     const auto root = dataRoot(field("slug"));

@@ -3,11 +3,17 @@
   const key = 'NiceNCM.frontend';
   const pending = 'NiceNCM.mountPending';
   const errorKey = 'NiceNCM.startError';
+  const customCssKey = 'NiceNCM.customCss.v1';
+  const validThemeId = id => typeof id === 'string' && id !== 'original' && /^[a-z0-9][a-z0-9._-]{0,47}$/i.test(id);
   let settings = app.sdk.themeSettings.create('spotify', spotifySettings);
   const themes = new Map();
+  const builtinMeta = {
+    spotify: { name: 'Spotify', description: 'Spotify 风格的界面' },
+    apple: { name: 'Apple Music', description: 'Apple Music 风格的界面' }
+  };
   if (typeof appleMusicTheme === 'object' && appleMusicTheme && typeof appleMusicTheme.mount === 'function')
     themes.set('apple', appleMusicTheme);
-  let lastError, dialog, session, cleanup, starting, failed = false;
+  let lastError, dialog, session, cleanup, starting, failed = false, activeStyleHost = null;
   const mode = () => app._entry?.active ? (app._entry.mode || 'spotify') : 'original';
   const palettes = {
     spotify: {
@@ -19,6 +25,21 @@
       light: { blue:'#007aff', rose:'#d60017', green:'#248a3d', violet:'#8944ab', peach:'#c93400' }
     }
   };
+  function describeThemes() {
+    const ordered = ['spotify', 'apple', ...Array.from(themes.keys()).filter(id => id !== 'spotify' && id !== 'apple')];
+    return Object.freeze(ordered.filter(id => themes.has(id)).map(id => {
+      const skin = themes.get(id);
+      const builtin = id === 'spotify' || id === 'apple';
+      const meta = builtinMeta[id] || {};
+      return Object.freeze({
+        id,
+        name: String(skin?.name || meta.name || id),
+        description: String(skin?.description || meta.description || '第三方插件主题'),
+        builtin,
+        hasSettings: !!(builtin || (skin?.fields && Object.keys(skin.fields).length))
+      });
+    }));
+  }
   function colorScheme() {
     const appearance = settings.get().appearance;
     if (appearance === 'system') return root.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
@@ -30,21 +51,58 @@
     const picked = settings.get().accent;
     return map[picked] || (current === 'apple' ? map.blue : map.green);
   }
+  function getCustomCss() {
+    try { return String(root.localStorage.getItem(customCssKey) || ''); }
+    catch (_) { return ''; }
+  }
+  function applyCustomCss() {
+    if (!activeStyleHost) return;
+    const css = getCustomCss();
+    let tag = activeStyleHost.querySelector?.('#nicencm-custom-css');
+    if (!css.trim()) {
+      tag?.remove?.();
+      return;
+    }
+    if (!tag) {
+      tag = document.createElement('style');
+      tag.id = 'nicencm-custom-css';
+      activeStyleHost.appendChild(tag);
+    }
+    tag.textContent = css;
+  }
+  function setCustomCss(css) {
+    if (typeof css !== 'string') throw new TypeError('自定义 CSS 必须是字符串');
+    if (css.length > 65536) throw new RangeError('自定义 CSS 不能超过 64 KiB');
+    if (css.trim()) root.localStorage.setItem(customCssKey, css);
+    else root.localStorage.removeItem(customCssKey);
+    applyCustomCss();
+    return getCustomCss();
+  }
 
   app.themes = Object.freeze({
     register(theme) {
-      const id = theme?.id || 'spotify';
-      if (themes.has(id) || theme?.apiVersion !== app.sdkVersion || typeof theme.mount !== 'function')
+      const id = theme?.id ? String(theme.id) : 'spotify';
+      if (!validThemeId(id) || themes.has(id) || theme?.apiVersion !== app.sdkVersion || typeof theme.mount !== 'function')
         throw new Error('不兼容的主题');
       themes.set(id, theme);
+      if (theme.palettes && typeof theme.palettes === 'object') palettes[id] = theme.palettes;
+      app._emit?.('themes:changed', describeThemes());
     },
-    list() { return Array.from(themes.keys()); }
+    unregister(id) {
+      if (id === 'spotify' || id === 'apple' || !themes.has(id)) return false;
+      themes.delete(id);
+      delete palettes[id];
+      app._emit?.('themes:changed', describeThemes());
+      return true;
+    },
+    list() { return Array.from(themes.keys()); },
+    describe: describeThemes
   });
 
   let returning, entering, stopOriginal;
   function setMode(next) {
     if (returning) return returning;
-    if (!['original', 'spotify', 'apple'].includes(next)) throw new RangeError('未知的界面模式');
+    if (next !== 'original' && !themes.has(next)) throw new RangeError('未知的界面模式');
     if (next !== 'original' && !app._native.ready()) throw new Error('网易云接口尚未就绪，请稍后再试');
     if (next !== 'original' && !app._startup.read())
       throw new Error('尚未取得客户端启动配置，请稍等片刻再试');
@@ -169,6 +227,7 @@
       input[type=range] { width:min(162px,30vw); height:24px; background:transparent }
       input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:3px; background:linear-gradient(to right,var(--accent) var(--fill),var(--off) var(--fill)) }
       input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; background:var(--ink); width:13px; height:13px; border-radius:50%; margin-top:-4.5px }
+      input[type=number] { font-size:13px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--control); width:112px; text-align:right; font-variant-numeric:tabular-nums; cursor:text }
       output { min-width:52px; text-align:right; font-size:13px; font-variant-numeric:tabular-nums; color:var(--sub) }
       .hint,small,#np-status { display:block; font-size:12px; line-height:1.7; color:var(--sub); overflow-wrap:anywhere }
       .hint { margin-bottom:16px }
@@ -200,7 +259,8 @@
         <section role="tabpanel" id="service" aria-labelledby="tab-service" hidden>
           <h3>NowPlaying 服务</h3>
           <p class="hint">让本机工具读取当前歌曲、进度与歌词。仅监听本机，默认关闭。</p>
-          <label class="row"><span>网页 API<small>http://127.0.0.1:9863/api/query</small></span><input id="np-web" type="checkbox"></label>
+          <label class="row"><span>网页 API<small id="np-url">http://127.0.0.1:9863/api/query</small></span><input id="np-web" type="checkbox"></label>
+          <label class="row"><span>网页 API 端口<small>1024–65535，默认 9863；仅在开启网页 API 时监听</small></span><input id="np-port" type="number" min="1024" max="65535" step="1" value="9863"></label>
           <label class="row"><span>直播软件文件输出<small>NiceNCM/Outputs 下的文本与封面</small></span><input id="np-file" type="checkbox"></label>
           <p id="np-status" role="status"></p>
         </section>
@@ -312,20 +372,32 @@
     paint(settings.get());
     settings.subscribe(paint);
     const webApiInput = shadow.getElementById('np-web');
+    const portInput = shadow.getElementById('np-port');
+    const urlLabel = shadow.getElementById('np-url');
     const fileOutputInput = shadow.getElementById('np-file');
     const nowPlayingStatus = shadow.getElementById('np-status');
     function paintNowPlaying() {
       const selection = app.sdk.settings.getNowPlaying();
+      const port = selection.port || 9863;
       webApiInput.checked = selection.webApi;
+      if (shadow.activeElement !== portInput) portInput.value = String(port);
+      urlLabel.textContent = 'http://127.0.0.1:' + port + '/api/query';
       fileOutputInput.checked = selection.fileOutput;
       const transport = app.sdk.nowPlaying.getState().transport;
       let message;
       if (!selection.webApi && !selection.fileOutput) {
-        message = '已关闭；不会监听端口或写入输出文件。';
+        message = '已关闭；不会监听外部端口或写入输出文件。';
       } else if (transport && transport.available) {
-        message = '本机服务运行中。';
-        if (selection.fileOutput && transport.outputDirectory)
-          message += ' 输出目录：' + transport.outputDirectory;
+        const parts = [];
+        if (selection.webApi) {
+          parts.push(transport.webApiError
+            ? '网页 API 启动失败：' + transport.webApiError + '（可更换端口后重试）'
+            : '网页 API 监听中：127.0.0.1:' + (transport.webApiPort || port));
+        }
+        if (selection.fileOutput) {
+          parts.push(transport.outputDirectory ? '文件输出目录：' + transport.outputDirectory : '文件输出运行中');
+        }
+        message = parts.join('；') || '本机服务运行中。';
       } else if (transport && transport.lastError) {
         message = '本机服务不可用，请确认 NiceNCM DLL 为最新构建并重启客户端。';
       } else {
@@ -341,6 +413,15 @@
       paintNowPlaying();
     }
     webApiInput.onchange = () => updateNowPlaying({ webApi: webApiInput.checked });
+    portInput.onchange = () => {
+      const parsed = Number(portInput.value);
+      if (!Number.isInteger(parsed) || parsed < 1024 || parsed > 65535) {
+        alertNode.textContent = '端口必须在 1024 到 65535 之间';
+        paintNowPlaying();
+        return;
+      }
+      updateNowPlaying({ port: parsed });
+    };
     fileOutputInput.onchange = () => updateNowPlaying({ fileOutput: fileOutputInput.checked });
     paintNowPlaying();
     if (app._nowPlayingTransport && typeof app._nowPlayingTransport.subscribe === 'function')
@@ -449,9 +530,8 @@
 
   async function mount(storage, mode) {
     app._entry = Object.freeze({ active: true, storage, mode });
-    const skin = themes.get(mode);
-    if (!skin) throw new Error('未注册的主题：' + mode);
-    if (skin.fields) settings = app.sdk.themeSettings.create(mode, skin.fields);
+    let skin = themes.get(mode);
+    let pluginsStarted = false;
     const routeTray = app._native.routeSpotifyTray;
     let retry;
     if (!routeTray()) {
@@ -477,6 +557,16 @@
     }, true);
     await app.whenReady();
     routeTray();
+    if (!skin) {
+      pluginsStarted = true;
+      await app.start();
+      skin = themes.get(mode);
+      if (!skin) throw new Error('未找到主题：' + mode + '（请确认对应插件已启用）');
+    }
+    if (skin.fields) settings = app.sdk.themeSettings.create(mode, skin.fields);
+    else if (mode !== 'spotify') {
+      settings = { fields: {}, get: () => ({ appearance: 'dark', accent: 'blue', closeBehavior: 'tray' }), set() {}, subscribe: () => () => {} };
+    }
     const files = app._localFiles.attach();
     await app.sdk.window.initialize();
     if (failed) { files.dispose(); return; }
@@ -512,10 +602,13 @@
       tearDown();
       try { cleanup?.(); } finally { session.dispose({ unloading: true }).catch(console.error); }
     }, { once: true });
+    const themeShadow = host.attachShadow({ mode: 'open' });
     cleanup = await skin.mount({
-      root: host.attachShadow({ mode: 'open' }), sdk: app.sdk, music: session.view,
+      root: themeShadow, sdk: app.sdk, music: session.view,
       theme: { id: mode, name: skin.name, settings, setMiniAppearance: app._mini.setAppearance }
     });
+    activeStyleHost = themeShadow;
+    applyCustomCss();
     if (failed) {
       tearDown();
       try { cleanup?.(); } catch (_) {}
@@ -530,7 +623,7 @@
     files.activate().catch(console.error);
     root.localStorage.removeItem(pending);
     clearTimeout(starting);
-    return app.start();
+    return pluginsStarted ? undefined : app.start();
   }
 
   async function start() {
@@ -559,7 +652,7 @@
         lastError = '上次启动中断，已恢复原版';
       }
       const selected = store.getItem(key);
-      enabled = ['spotify', 'apple'].includes(selected);
+      enabled = validThemeId(selected);
       if (enabled) {
         const storage = app._startup.read();
         if (!storage) {
@@ -579,11 +672,17 @@
     app._observeCloudLyrics();
     if (root.addEventListener) stopOriginal = app._observeOriginalMedia();
     if (root.setInterval && root.localStorage) app._startup.observeOriginal();
+    documentReady().then(() => {
+      if (document && document.head) {
+        activeStyleHost = document.head;
+        applyCustomCss();
+      }
+    });
     return app.start();
   }
 
   app.ui = Object.freeze({
-    start, setMode, openSettings,
+    start, setMode, openSettings, getCustomCss, setCustomCss,
     get lastError() { return lastError; },
     get mode() { return mode(); },
     get colorScheme() { return colorScheme(); },
