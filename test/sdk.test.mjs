@@ -2229,3 +2229,135 @@ test('SDK v1.0 公开契约：暴露只读 sdk.listening 与 sdk.recentTracks �
   assert.equal(view.period('month', new Date()).ms, 0);
   assert.equal(sdk.recentTracks.list('guest').length, 0);
 });
+
+test('initAegis 持续返回非 0 但 aegisEncrypt 实际可用时，会探测加密成功并复用就绪态', async () => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  app._entry = Object.freeze({
+    active: true, mode: 'spotify',
+    storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  });
+  let initCalls = 0, encryptCalls = 0;
+  const originalCall = env.window.channel.call;
+  env.window.channel.call = function (name, callback, args) {
+    if (name === 'network.initAegis') {
+      initCalls++;
+      Promise.resolve().then(() => callback({ errorCode: 2 }));
+      return;
+    }
+    if (name === 'network.aegisEncrypt') encryptCalls++;
+    return originalCall.call(this, name, callback, args);
+  };
+  const first = await app.sdk.account.getCurrent();
+  assert.equal(first.userId, '42');
+  assert.equal(initCalls, 3, '瞬态重试耗尽后才直接探测 aegisEncrypt');
+  assert.equal(encryptCalls, 1);
+
+  const second = await app.sdk.account.getCurrent();
+  assert.equal(second.userId, '42');
+  assert.equal(initCalls, 3, '探测成功后复用就绪态，不再重复 initAegis');
+  assert.equal(encryptCalls, 2);
+});
+
+test('Aegis 不可用时自动降级到原生 serialData + /eapi/ 并在冷却期内跳过重复初始化', async () => {
+  const env = await boot({
+    cookies: {
+      MUSIC_U: 'secret-session-cookie',
+      MUSIC_A: 'secret-anon-cookie',
+      __csrf: 'secret-csrf-token',
+      appver: '3.1.46.205697',
+      deviceId: 'device-123',
+      osver: 'Microsoft-Windows-11'
+    }
+  });
+  const app = env.window.NiceNCM;
+  app._entry = Object.freeze({
+    active: true, mode: 'spotify',
+    storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  });
+  let initCalls = 0;
+  const serialCalls = [];
+  const fetchRequests = [];
+  env.window.channel.serialData = ([path, payloadJson]) => {
+    serialCalls.push({ path, payload: JSON.parse(payloadJson) });
+    return 'EAPI_HEX_TOKEN';
+  };
+  const originalCall = env.window.channel.call;
+  env.window.channel.call = function (name, callback, args) {
+    if (name === 'network.initAegis') {
+      initCalls++;
+      Promise.resolve().then(() => callback({ errorCode: -5 }));
+      return;
+    }
+    if (name === 'network.aegisEncrypt') {
+      Promise.resolve().then(() => callback({ errorCode: 1002, encryptedBody: '' }));
+      return;
+    }
+    if (name === 'os.getADDeviceID') {
+      Promise.resolve().then(() => callback('client-sign-fixture'));
+      return;
+    }
+    if (name === 'network.fetch') {
+      const options = args[0] || {};
+      fetchRequests.push(options);
+      if (options.url && options.url.includes('/eapi/')) {
+        Promise.resolve().then(() => callback({
+          code: 0, status: 200,
+          blob: JSON.stringify({ code: 200, account: { id: 42 }, profile: { userId: 42, nickname: '降级用户' } })
+        }));
+        return;
+      }
+    }
+    return originalCall.call(this, name, callback, args);
+  };
+
+  const first = await app.sdk.account.getCurrent();
+  assert.equal(first.userId, '42');
+  assert.equal(first.profile.nickname, '降级用户');
+  assert.equal(serialCalls.length, 1);
+  assert.equal(serialCalls[0].path, '/api/w/nuser/account/get');
+  const header = JSON.parse(serialCalls[0].payload.header);
+  assert.equal(header.os, 'pc');
+  assert.equal(header.appver, '3.1.46.205697');
+  assert.equal(header.deviceId, 'device-123');
+  assert.equal(header.clientSign, 'client-sign-fixture');
+  assert.equal('MUSIC_U' in header, false, 'eapi header 不应携带 MUSIC_U');
+  assert.equal('MUSIC_A' in header, false, 'eapi header 不应携带 MUSIC_A');
+  assert.equal('__csrf' in header, false, 'eapi header 不应携带 __csrf');
+  assert.equal(fetchRequests.length, 1);
+  assert.match(fetchRequests[0].url, /^https:\/\/interfacepc\.music\.163\.com\/eapi\/w\/nuser\/account\/get$/);
+  assert.equal(fetchRequests[0].isXeapi, false);
+  assert.equal(fetchRequests[0].isDecrypt, true);
+  assert.equal(fetchRequests[0].body, 'params=EAPI_HEX_TOKEN');
+
+  const initCallsBeforeSecond = initCalls;
+  const second = await app.sdk.account.getCurrent();
+  assert.equal(second.userId, '42');
+  assert.equal(initCalls, initCallsBeforeSecond, '降级冷却期内直接走 /eapi/，不重复触发失败的 initAegis');
+  assert.equal(serialCalls.length, 2);
+});
+
+test('Aegis 失败且缺少 serialData 回退时仍抛出带错误码的 NETWORK_INIT_FAILED', async () => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  app._entry = Object.freeze({
+    active: true, mode: 'spotify',
+    storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  });
+  const originalCall = env.window.channel.call;
+  env.window.channel.call = function (name, callback, args) {
+    if (name === 'network.initAegis') {
+      Promise.resolve().then(() => callback({ errorCode: -7 }));
+      return;
+    }
+    if (name === 'network.aegisEncrypt') {
+      Promise.resolve().then(() => callback({ errorCode: 1002, encryptedBody: '' }));
+      return;
+    }
+    return originalCall.call(this, name, callback, args);
+  };
+  await assert.rejects(
+    app.sdk.account.getCurrent(),
+    error => error && error.code === 'NETWORK_INIT_FAILED' && /desktop network initialization failed \(code -7\)/.test(error.message)
+  );
+});

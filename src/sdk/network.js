@@ -28,38 +28,68 @@
     return btoa(binary);
   }
 
-  function withTimeout(promise, label) {
+  function withTimeout(promise, label, timeoutMs) {
     var timer;
     return Promise.race([
       promise,
       new Promise(function (_, reject) {
         timer = setTimeout(function () {
           reject(sdkError(label + " timed out", "TIMEOUT"));
-        }, 60000);
+        }, timeoutMs || 60000);
       })
     ]).finally(function () { clearTimeout(timer); });
   }
 
   var networkReady = null;
+  var aegisDegradedUntil = 0;
+  var eapiHeaderPromise = null;
   var lyricResponses = new Map(), lyricRequests = new Map();
   function delay(ms) {
     return new Promise(function (resolve) { setTimeout(resolve, ms); });
   }
+  function safeToken(value) {
+    return typeof value === "string" && /^[\x21-\x3a\x3c-\x7e]{1,2048}$/.test(value) ? value : "";
+  }
+  function canUseEapiFallback() {
+    return !!(root.channel && typeof root.channel.serialData === "function");
+  }
   function initializeNetwork() {
     if (!(namespace._entry && namespace._entry.active)) return Promise.resolve();
     if (!networkReady) {
-      // Original 3.1.39 initFetch initializes the client's Aegis service with
-      // these defaults. Direct entry owns that lifecycle; secrets stay native.
+      // Original 3.1.39-3.1.46 initFetch initializes the client's Aegis service
+      // with these defaults. Direct entry owns that lifecycle; secrets stay native.
       networkReady = withTimeout(namespace._native.call("network.initAegis", {
-        updateIntervalMinute: 1, publicKeyUpdateIntervalSecond: 120,
-        probeIntervalSecond: 300, probeIntervalSecondMax: 1200,
-        degradeThreshold: 3, degradeTimeWindowSecond: 60
-      }), "network.initAegis").then(function (result) {
-        if (!result || result.errorCode !== 0)
-          throw sdkError("desktop network initialization failed", "NETWORK_INIT_FAILED");
+        updateIntervalMinute: 1,
+        enableClientLogEncrypt: false,
+        enableUploadAegisLog: false,
+        publicKeyUpdateIntervalSecond: 120,
+        probeIntervalSecond: 300,
+        probeIntervalSecondMax: 1200,
+        degradeThreshold: 3,
+        degradeTimeWindowSecond: 60
+      }), "network.initAegis", 5000).then(function (result) {
+        if (!result || result.errorCode !== 0) {
+          var detail = result && result.errorCode !== undefined
+            ? " (code " + result.errorCode + ")" : "";
+          throw sdkError("desktop network initialization failed" + detail, "NETWORK_INIT_FAILED");
+        }
       }).catch(function (error) { networkReady = null; throw error; });
     }
     return networkReady;
+  }
+
+  async function tryAegisEncrypt(bridge, envelope, path) {
+    var encrypted = await withTimeout(
+      Promise.resolve(bridge.call("network.aegisEncrypt", { body: envelope })),
+      "network.aegisEncrypt", 5000
+    );
+    if (!encrypted || encrypted.errorCode !== 0 ||
+        typeof encrypted.encryptedBody !== "string" ||
+        !encrypted.encryptedBody) {
+      if (namespace._entry && namespace._entry.active) networkReady = null;
+      throw sdkError("desktop XeAPI encryption is unavailable", "ENCRYPT_UNAVAILABLE", path);
+    }
+    return encrypted.encryptedBody;
   }
 
   async function encryptEnvelope(bridge, envelope, path) {
@@ -67,23 +97,80 @@
     for (var attempt = 0; ; attempt++) {
       try {
         await initializeNetwork();
-        var encrypted = await withTimeout(
-          Promise.resolve(bridge.call("network.aegisEncrypt", { body: envelope })),
-          "network.aegisEncrypt"
-        );
-        if (!encrypted || encrypted.errorCode !== 0 ||
-            typeof encrypted.encryptedBody !== "string" ||
-            !encrypted.encryptedBody) {
-          if (namespace._entry && namespace._entry.active) networkReady = null;
-          throw sdkError("desktop XeAPI encryption is unavailable", "ENCRYPT_UNAVAILABLE", path);
-        }
-        return encrypted.encryptedBody;
+        return await tryAegisEncrypt(bridge, envelope, path);
       } catch (error) {
         var retryable = error && (error.code === "NETWORK_INIT_FAILED" || error.code === "ENCRYPT_UNAVAILABLE");
-        if (!retryable || attempt >= delays.length) throw error;
+        if (!retryable) throw error;
+        if (attempt >= delays.length) {
+          // Some CloudMusic builds return a non-zero errorCode from initAegis when
+          // Aegis is already initialized or pending a key refresh, even though
+          // aegisEncrypt still succeeds. Probe once before falling back.
+          if (error.code === "NETWORK_INIT_FAILED") {
+            try {
+              var body = await tryAegisEncrypt(bridge, envelope, path);
+              if (namespace._entry && namespace._entry.active) networkReady = Promise.resolve();
+              return body;
+            } catch (_) {}
+          }
+          throw error;
+        }
         await delay(delays[attempt]);
+        if (aegisDegradedUntil > Date.now() && canUseEapiFallback()) throw error;
       }
     }
+  }
+
+  function readEapiHeader(bridge) {
+    if (!eapiHeaderPromise) {
+      eapiHeaderPromise = (async function () {
+        var config = root.APP_CONF || {};
+        var cookies = null;
+        try {
+          var timer;
+          cookies = await Promise.race([
+            bridge.callArgs("browser.getCookies", ["https://music.163.com"]),
+            new Promise(function (resolve) { timer = setTimeout(function () { resolve(null); }, 1500); })
+          ]).finally(function () { clearTimeout(timer); });
+        } catch (_) {}
+        var clientSign = safeToken(config.clientSign) || safeToken(cookies && cookies.clientSign);
+        if (!clientSign) {
+          try {
+            var signTimer;
+            var adId = await Promise.race([
+              bridge.call("os.getADDeviceID"),
+              new Promise(function (resolve) { signTimer = setTimeout(function () { resolve(""); }, 1500); })
+            ]).finally(function () { clearTimeout(signTimer); });
+            clientSign = safeToken(adId);
+          } catch (_) {}
+        }
+        var header = {
+          os: safeToken(config.os) || safeToken(cookies && cookies.os) || "pc",
+          appver: safeToken(config.appver) || safeToken(cookies && cookies.appver) || "3.1.46.205697",
+          deviceId: safeToken(config.deviceId) || safeToken(cookies && cookies.deviceId),
+          requestId: 0,
+          osver: safeToken(config.osver) || safeToken(cookies && cookies.osver)
+        };
+        if (clientSign) header.clientSign = clientSign;
+        if (!header.deviceId && !header.clientSign) eapiHeaderPromise = null;
+        return header;
+      })().catch(function () {
+        eapiHeaderPromise = null;
+        return { os: "pc", appver: "3.1.46.205697", deviceId: "", requestId: 0, osver: "" };
+      });
+    }
+    return eapiHeaderPromise;
+  }
+
+  async function encryptEapi(bridge, path, requestData) {
+    if (!canUseEapiFallback()) return null;
+    var header = await readEapiHeader(bridge);
+    var payload = Object.assign({}, requestData, { header: JSON.stringify(header) });
+    var params = await withTimeout(
+      Promise.resolve(root.channel.serialData([path, JSON.stringify(payload)])),
+      "channel.serialData", 5000
+    );
+    if (typeof params !== "string" || !params) return null;
+    return form({ params: params });
   }
 
   async function desktopRequest(path, data) {
@@ -109,18 +196,52 @@
 
     // The native bridge owns the login session; do not copy cookies into JS.
     var requestData = Object.assign({}, data, { e_r: true });
-    var envelope = JSON.stringify({ method: "POST", body: base64Utf8(form(requestData)) });
-    var encryptedBody = await encryptEnvelope(bridge, envelope, path);
+    var useXeapi = true;
+    var fetchUrl = domain.origin + "/xeapi/" + path.slice(5);
+    var fetchBody = null;
+    var canFallbackEapi = canUseEapiFallback();
+
+    if (aegisDegradedUntil > Date.now() && canFallbackEapi) {
+      fetchBody = await encryptEapi(bridge, path, requestData).catch(function () { return null; });
+      if (fetchBody) {
+        useXeapi = false;
+        fetchUrl = domain.origin + "/eapi/" + path.slice(5);
+      }
+    }
+
+    if (!fetchBody) {
+      var envelope = JSON.stringify({ method: "POST", body: base64Utf8(form(requestData)) });
+      try {
+        fetchBody = await encryptEnvelope(bridge, envelope, path);
+        aegisDegradedUntil = 0;
+      } catch (error) {
+        var fallbackable = error && (
+          error.code === "NETWORK_INIT_FAILED" ||
+          error.code === "ENCRYPT_UNAVAILABLE" ||
+          error.code === "TIMEOUT"
+        );
+        if (fallbackable && canFallbackEapi) {
+          var eapiBody = await encryptEapi(bridge, path, requestData).catch(function () { return null; });
+          if (eapiBody) {
+            useXeapi = false;
+            fetchUrl = domain.origin + "/eapi/" + path.slice(5);
+            fetchBody = eapiBody;
+            aegisDegradedUntil = Date.now() + 60000;
+          }
+        }
+        if (!fetchBody) throw error;
+      }
+    }
 
     var result = await withTimeout(Promise.resolve(bridge.call("network.fetch", {
-      url: domain.origin + "/xeapi/" + path.slice(5),
+      url: fetchUrl,
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       // A timed-out comment may already have reached the server.
       retryCount: path.startsWith("/api/resource/comments/") ? 0 : 3,
       isDecrypt: true,
-      isXeapi: true,
-      body: encryptedBody
+      isXeapi: useXeapi,
+      body: fetchBody
     })), "network.fetch");
     if (!result || result.code !== 0 || result.status !== 200)
       throw sdkError("desktop network request failed", "NETWORK_ERROR", path);
