@@ -7,7 +7,7 @@
   function mountLyrics({
     shadow, $, app, doc, options, music, windowControls, state,
     getPlaybackState, getPrefs, getThemeSettings, cover, artistLinks,
-    buttonIcon, report, comments, isQueueOpen, closeQueue
+    buttonIcon, report, comments, isQueueOpen, closeQueue, onToggle
   }) {
     const { escape } = spotify;
     const { time } = options.sdk.presentation;
@@ -253,6 +253,7 @@
         updateColors(state.current);
         $("#lyrics-close").focus();
       } else { ++lyricsColorVersion; }
+      onToggle?.(open);
     }
 
     function applySettings(values) {

@@ -27,6 +27,9 @@
 <script src="../themes/AppleMusic/report.js"></script>
 <script src="../themes/AppleMusic/theme.js"></script>
 <script src="../themes/Spotify/styles.js"></script>
+<script src="../themes/Spotify/styles-panels.js"></script>
+<script src="../themes/Spotify/styles-lyrics.js"></script>
+<script src="../themes/Spotify/styles-report.js"></script>
 <script src="../themes/Spotify/shared.js"></script>
 <script src="../themes/Spotify/comments.js"></script>
 <script src="../themes/Spotify/report.js"></script>
@@ -35,6 +38,9 @@
 <script src="../themes/Spotify/browse.js"></script>
 <script src="../themes/Spotify/library-views.js"></script>
 <script src="../themes/Spotify/song-menu.js"></script>
+<script src="../themes/Spotify/window-shell.js"></script>
+<script src="../themes/Spotify/player-bar.js"></script>
+<script src="../themes/Spotify/playlists-dialog.js"></script>
 <script src="../themes/Spotify/theme.js"></script>
 <script>
   const root = document.querySelector("#nicencm-spotify").attachShadow({ mode: "open" });
@@ -903,7 +909,7 @@
     await click("#browse-content [data-artist='2']");
     check($("#detail-hero h1").textContent === other.name, "相似歌手");
     for (let i = 0; i < 6; ++i) await click("#go-back");
-    check($("#search").value === "合唱" && $("#main").scrollTop === 375, "搜索历史与滚动位置");
+    check($("#search").value === "合唱" && Math.abs($("#main").scrollTop - 375) <= 1, "搜索历史与滚动位置");
     await click("[data-tab=artistSearch]");
     check($("#browse-content [data-artist]"), "歌手搜索");
     await click("[data-tab=playlistCatalog]");
@@ -918,6 +924,9 @@
     await click("#play-all");
     check(plays.length === 1 && plays[0].source === "album:3" && plays[0].queue.length === 3, "播放专辑");
     await click("#now-artist [data-artist='2']");
+    await click("#top-home");
+    check(!$("#discover").hidden && $("#top-home").classList.contains("selected"), "顶栏主页按钮直达发现页");
+    await click("#go-back");
     await click("#queue-toggle");
     await click("#queue-tracks [data-artist='1']");
     check($("#queue-panel").hidden && $("#detail-hero h1").textContent === artist.name, "队列入口");

@@ -76,6 +76,7 @@
     listening: '<path d="M4 20V10m5 10V4m6 16V8m5 12v-6" stroke-width="2.8"/>',
     recent: '<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2"/>',
     music: '<path d="M9 18V5l11-2v13M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/>',
+    home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1Z"/>',
     discover: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
     library: '<path d="M4 4v16M9 4v16M14 4l6 16"/>',
     heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>',
@@ -157,10 +158,35 @@
   function renderShell({ styles, songInfo }) {
     return '<style>' + styles + '</style>' + `
       <div class="app">
-        <header class="window-bar" data-window-drag><span id="shell-status" role="status" aria-live="polite"></span><div class="window-actions"><button class="icon-button" id="refresh" title="刷新界面" aria-label="刷新界面">${icon("refresh")}</button><button id="plugin-entry" aria-label="NiceNCM" title="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button></div><div class="window-buttons"><button id="window-minimize" class="window-button" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button><button id="window-maximize" class="window-button" aria-label="最大化" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/></svg></button><button id="window-close" class="window-button" aria-label="最小化到系统托盘" title="最小化到系统托盘">${icon("close")}</button></div></header>
+        <header class="window-bar" data-window-drag>
+          <div class="top-left">
+            <span class="top-brand" aria-hidden="true">${icon("music")}<span>NiceNCM</span></span>
+            <div class="history-nav">
+              <button class="icon-button" id="go-back" disabled title="后退 (Alt+←)" aria-label="后退">${icon("arrow")}</button>
+              <button class="icon-button" id="go-forward" disabled title="前进 (Alt+→)" aria-label="前进">${icon("arrow")}</button>
+            </div>
+          </div>
+          <div class="top-center">
+            <button class="top-home selected" id="top-home" type="button" data-home-shortcut title="主页" aria-label="主页">${icon("home")}</button>
+            <label class="search">${icon("search")}<input id="search" type="search" placeholder="搜索歌曲、歌手、专辑、歌单" aria-label="搜索歌曲、歌手、专辑、歌单"></label>
+            <div id="suggestions" hidden></div>
+          </div>
+          <div class="top-right">
+            <span id="shell-status" role="status" aria-live="polite"></span>
+            <div class="window-actions">
+              <button class="icon-button" id="refresh" title="刷新界面" aria-label="刷新界面">${icon("refresh")}</button>
+              <button id="plugin-entry" aria-label="NiceNCM" title="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button>
+            </div>
+            <div class="window-buttons">
+              <button id="window-minimize" class="window-button" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+              <button id="window-maximize" class="window-button" aria-label="最大化" title="最大化"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/></svg></button>
+              <button id="window-close" class="window-button" aria-label="最小化到系统托盘" title="最小化到系统托盘">${icon("close")}</button>
+            </div>
+          </div>
+        </header>
         <div class="resize-handles" aria-hidden="true"><div data-resize="top"></div><div data-resize="bottom"></div><div data-resize="left"></div><div data-resize="right"></div><div data-resize="topleft"></div><div data-resize="topright"></div><div data-resize="bottomleft"></div><div data-resize="bottomright"></div></div>
         <aside class="sidebar" aria-label="音乐导航">
-          <div class="brand"><span class="brand-icon">${icon("music")}</span><span>NiceNCM</span></div>
+          <div class="brand"><span class="brand-icon">${icon("library")}</span><span>你的音乐库</span></div>
           <div class="nav-label">探索音乐</div>
           <nav><button class="nav-item selected" data-view="discover" aria-label="现在就听" aria-current="page">${icon("discover")}<span>现在就听</span></button><button class="nav-item" data-view="listening" aria-label="听歌报告" title="听歌报告">${icon("listening")}<span>听歌报告</span></button><button class="nav-item" data-view="songs" aria-label="歌曲">${icon("music")}<span>歌曲</span></button></nav>
           <div class="nav-label">为你推荐</div>
@@ -174,10 +200,7 @@
         </aside>
         <div class="workspace">
           <header class="toolbar">
-            <div class="history-nav"><button class="icon-button" id="go-back" disabled title="后退 (Alt+←)" aria-label="后退">${icon("arrow")}</button><button class="icon-button" id="go-forward" disabled title="前进 (Alt+→)" aria-label="前进">${icon("arrow")}</button></div>
             <span class="toolbar-title" id="toolbar-title">主页</span>
-            <label class="search">${icon("search")}<input id="search" type="search" placeholder="搜索歌曲、歌手、专辑、歌单" aria-label="搜索歌曲、歌手、专辑、歌单"></label>
-            <div id="suggestions" hidden></div>
           </header>
           <div class="notice" id="notice" role="status" aria-live="polite" hidden><span id="notice-text"></span><button class="text-button" id="retry" hidden>重试</button></div>
           <main id="main" tabindex="-1">
@@ -231,6 +254,8 @@
             <div class="lyrics-scroll" id="lyrics-scroll"><p class="lyrics-status" id="lyrics-status" role="status"></p><div class="lyrics-lines" id="lyrics-lines"></div><button class="lyrics-retry" id="lyrics-retry" hidden>重试</button></div>
           </section>
           <aside id="comments-panel" aria-label="歌曲评论" hidden></aside>
+        </div>
+        <div class="right-dock is-empty" id="right-dock">
           <aside class="queue-panel" id="queue-panel" aria-label="待播清单" hidden><div class="section-heading"><h2>待播清单</h2><button class="icon-button" id="close-queue" aria-label="关闭待播清单">${icon("close")}</button></div><p class="section-detail" id="queue-detail">选择一首歌曲开始播放</p><div id="queue-scroll" tabindex="0" aria-label="待播歌曲"><div id="queue-tracks" role="list"></div></div></aside>
         </div>
         <footer class="player" aria-label="音乐播放器">

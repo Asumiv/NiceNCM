@@ -4,7 +4,7 @@
   var namespace = root.NiceNCM;
   var spotify = namespace._spotify || (namespace._spotify = {});
 
-  function mountQueue({ shadow, $, doc, state, player, trackCopy, selected, comments, isLyricsOpen, closeLyrics }) {
+  function mountQueue({ shadow, $, doc, state, player, trackCopy, selected, comments, isLyricsOpen, closeLyrics, onToggle }) {
     const { icon } = spotify;
     let dragIndex = -1, dragQueue = null;
     const queueList = $("#queue-tracks");
@@ -103,7 +103,9 @@
       if (open) comments.close();
       if (open && isLyricsOpen()) closeLyrics();
       queuePanel.hidden = !open;
+      $("#right-dock")?.classList.toggle("is-empty", !open);
       $("#queue-toggle").setAttribute("aria-expanded", String(open));
+      onToggle?.(open);
       if (open) { draw(true); $("#close-queue").focus(); }
       else { clearRows(); $("#queue-toggle").focus(); }
     }

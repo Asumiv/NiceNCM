@@ -25,10 +25,12 @@ function renderMusic(root) {
     'third_party/amll/ttml.js', ...modules.map(name => 'src/sdk/' + name + '.js'),
     'src/ui/local-files.js', 'src/ui/tray.js', 'src/ui/mini-player.js', 'src/ui/control-center.js', 'themes/AppleMusic/styles.js',
     'themes/AppleMusic/album-styles.js', 'themes/AppleMusic/stage-styles.js', 'themes/AppleMusic/report-styles.js', 'themes/AppleMusic/stage.js', 'themes/AppleMusic/report.js', 'themes/AppleMusic/theme.js', 'src/ui/frontend.js',
-    'themes/Spotify/styles.js', 'themes/Spotify/shared.js', 'themes/Spotify/comments.js',
+    'themes/Spotify/styles.js', 'themes/Spotify/styles-panels.js', 'themes/Spotify/styles-lyrics.js',
+    'themes/Spotify/styles-report.js', 'themes/Spotify/shared.js', 'themes/Spotify/comments.js',
     'themes/Spotify/report.js', 'themes/Spotify/lyrics.js', 'themes/Spotify/queue.js',
-    'themes/Spotify/browse.js', 'themes/Spotify/library-views.js', 'themes/Spotify/song-menu.js',
-    'themes/Spotify/theme.js'
+    'themes/Spotify/browse.js', 'themes/Spotify/library-views.js',
+    'themes/Spotify/song-menu.js', 'themes/Spotify/window-shell.js', 'themes/Spotify/player-bar.js',
+    'themes/Spotify/playlists-dialog.js', 'themes/Spotify/theme.js'
   ];
   const fields = JSON.parse(readUtf8(join(root, 'themes/Spotify/settings.json')));
   return 'const spotifySettings = ' + escapeJsonForScript(fields) + ';\n' +

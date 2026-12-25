@@ -37,18 +37,22 @@
       $("#links-section").hidden = !$("#shortcuts").childElementCount;
     }
 
+    function isGlobalSearchView() {
+      return ["discover", "search", "listening"].includes(state.view) || getRoute().tab === "artistAlbums";
+    }
+
     function drawSuggestions() {
       const history = readList("history");
       const chips = list => list.map(word => '<button data-query="' + escape(word) + '">' + escape(word) + '</button>').join("");
       suggestions.innerHTML = (history.length ? '<button id="clear-history">清空</button><p>最近搜索</p>' + chips(history) : "") +
         (hot.length ? "<p>热门搜索</p>" + chips(hot) : "");
       suggestions.hidden = shadow.activeElement !== searchBox || !!searchBox.value.trim() ||
-        !["discover", "search"].includes(state.view) || !suggestions.childElementCount;
+        !isGlobalSearchView() || !suggestions.childElementCount;
     }
 
     async function suggest() {
       drawSuggestions();
-      if (searchBox.value.trim() || !["discover", "search"].includes(state.view) || hot.length || hotPending || !options.sdk.songs.hotSearches) return;
+      if (searchBox.value.trim() || !isGlobalSearchView() || hot.length || hotPending || !options.sdk.songs.hotSearches) return;
       hotPending = true;
       try { hot = await options.sdk.songs.hotSearches(); } catch (_) { /* History works offline. */ }
       finally { hotPending = false; }
@@ -58,7 +62,7 @@
     searchBox.addEventListener("focus", suggest);
     searchBox.addEventListener("input", suggest);
     searchBox.addEventListener("keydown", event => { if (event.key === "Escape") suggestions.hidden = true; });
-    $(".toolbar").addEventListener("focusout", event => {
+    ($(".top-center") || $(".toolbar")).addEventListener("focusout", event => {
       if (!suggestions.contains(event.relatedTarget) && event.relatedTarget !== searchBox) suggestions.hidden = true;
     });
     suggestions.onclick = event => {
