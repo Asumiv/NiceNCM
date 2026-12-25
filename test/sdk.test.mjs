@@ -1676,6 +1676,7 @@ test('Apple Music 主题支持外观细项设置与侧栏听歌报告视图', as
   assert.equal(appleTheme.fields.radius.default, 10);
   assert.equal(appleTheme.fields.recordTime.default, true);
   assert.equal(appleTheme.fields.haze.default, 42);
+  assert.equal(appleTheme.fields.ambientBlur.default, 0);
 
   const cleanup = appleTheme.mount({
     root,
@@ -2442,4 +2443,248 @@ test('只读接口 /xeapi/ 请求失败时回退 /eapi/，写操作接口不触�
   assert.deepEqual(Array.from(hot), ['热歌']);
   assert.equal(seen.filter(item => item.url.includes('/xeapi/search/hot/detail')).length, 1);
   assert.equal(seen.filter(item => item.url.includes('/eapi/search/hot/detail')).length, 1);
+});
+
+test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销滤镜并节流逐词重绘', () => {
+  const stylesSrc = readFileSync(new URL('../themes/AppleMusic/stage-styles.js', import.meta.url), 'utf8');
+  const stageSrc = readFileSync(new URL('../themes/AppleMusic/stage.js', import.meta.url), 'utf8');
+  const styleCtx = {};
+  vm.runInNewContext(stylesSrc + '\nthis.css = appleStageStyles;', styleCtx);
+  const css = styleCtx.css;
+
+  assert.equal(/\.fog[^{]*\{[^}]*filter:/i.test(css), false, '背景 .fog 不应使用运行时 CSS filter');
+  assert.equal(/blur\(5\.4vw\)/i.test(css), false, '不应存在全屏实时大半径 blur(5.4vw)');
+  assert.equal(/\.verse[^{]*\{[^}]*filter:\s*blur\(/i.test(css), false, '歌词行不应挂载实时 filter: blur');
+  assert.equal(/filter:\s*var\(--glow/i.test(css), false, '逐词高亮不应使用动态 filter: drop-shadow');
+  assert.match(css, /\.am\.immersive>section \.halo\{display:none\}/, '全屏时应隐藏后台 .halo 模糊层');
+  assert.match(css, /\.am\.immersive>section \.row\.current \.index \.eq svg\{animation:none\}/, '全屏时应暂停后台均衡器动画');
+  assert.match(css, /\.immersive \.stage-tools button\{[^}]*backdrop-filter:none/, '全屏工具按钮应关闭多余 backdrop-filter');
+  assert.equal(/\.immersive \.extras button\{[^}]*backdrop-filter/i.test(css), false, '全屏右下角按钮不应使用 backdrop-filter');
+  assert.match(css, /\.no-haze \.fog :is\(canvas,img\),\.no-blur \.fog :is\(canvas,img\)\{animation-play-state:paused\}/, '背景强度或模糊度为 0 时应暂停背景动画');
+
+  function makeClassList(initial = []) {
+    const set = new Set(initial);
+    return {
+      add(...names) { names.forEach(n => set.add(n)); },
+      remove(...names) { names.forEach(n => set.delete(n)); },
+      contains(name) { return set.has(name); },
+      toggle(name, force) {
+        if (force === undefined) {
+          if (set.has(name)) { set.delete(name); return false; }
+          set.add(name); return true;
+        }
+        if (force) set.add(name); else set.delete(name);
+        return !!force;
+      }
+    };
+  }
+  function makeStyle() {
+    const map = new Map();
+    return {
+      setProperty(k, v) { map.set(k, String(v)); },
+      getPropertyValue(k) { return map.get(k) || ''; },
+      removeProperty(k) { map.delete(k); },
+      _map: map
+    };
+  }
+  const drawCalls = [], filterHistory = [], loadedUrls = [];
+  function makeElement(tag) {
+    const el = {
+      tagName: tag.toUpperCase(),
+      className: '',
+      classList: makeClassList(),
+      style: makeStyle(),
+      children: [],
+      dataset: {},
+      attributes: new Map(),
+      hidden: false,
+      scrollTop: 0,
+      clientHeight: 600,
+      offsetTop: 100,
+      offsetHeight: 60,
+      firstElementChild: null,
+      previousElementSibling: null,
+      _html: '',
+      set innerHTML(v) {
+        this._html = String(v);
+        this.firstElementChild = v ? { tagName: 'SPAN' } : null;
+      },
+      get innerHTML() { return this._html; },
+      setAttribute(k, v) { this.attributes.set(k, String(v)); },
+      addEventListener() {},
+      removeEventListener() {},
+      focus() {},
+      matches() { return false; },
+      remove() {
+        if (!this._parent) return;
+        const idx = this._parent.children.indexOf(this);
+        if (idx >= 0) this._parent.children.splice(idx, 1);
+        this._parent._syncLinks();
+      },
+      _syncLinks() {
+        this.firstElementChild = this.children[0] || null;
+        this.children.forEach((c, i) => { c.previousElementSibling = i > 0 ? this.children[i - 1] : null; });
+      },
+      append(...items) {
+        for (const item of items) {
+          item._parent = this;
+          this.children.push(item);
+        }
+        this._syncLinks();
+      },
+      querySelectorAll(sel) {
+        if (sel === 'canvas') return this.children.filter(c => c.tagName === 'CANVAS');
+        if (sel === '.verse') return this._verseNodes || [];
+        if (sel === '.syllable') return this._syllables || [];
+        return [];
+      }
+    };
+    if (tag === 'canvas') {
+      el.width = 0; el.height = 0;
+      const ctx = {
+        _filter: 'none',
+        fillStyle: '',
+        get filter() { return this._filter; },
+        set filter(v) { this._filter = v; filterHistory.push(v); },
+        fillRect() {},
+        clearRect() {},
+        drawImage(...args) { drawCalls.push({ width: el.width, height: el.height, args }); }
+      };
+      el.getContext = type => (type === '2d' ? ctx : null);
+    }
+    return el;
+  }
+
+  let now = 1000, rafId = 0;
+  const rafQueue = new Map();
+  class FakeImage {
+    constructor() { this.naturalWidth = 128; this.naturalHeight = 128; }
+    set src(url) {
+      this._src = url;
+      loadedUrls.push(url);
+      if (this.onload) this.onload();
+    }
+    get src() { return this._src; }
+  }
+  const doc = {
+    hidden: false,
+    createElement: makeElement,
+    addEventListener() {},
+    removeEventListener() {},
+    exitFullscreen: () => Promise.resolve()
+  };
+  const app = Object.assign(makeElement('div'), { ownerDocument: doc, requestFullscreen: () => Promise.resolve() });
+  const stageEl = makeElement('div'), scrollEl = makeElement('div'), artEl = makeElement('div');
+  const ambientEl = makeElement('div'), fullEl = makeElement('button'), collapseEl = makeElement('button');
+  const transEl = makeElement('button'), lyricsBtn = makeElement('button');
+  const asideEl = makeElement('aside'), sectionEl = makeElement('section'), toolsEl = makeElement('div'), stageToolsEl = makeElement('div');
+  const syllable = makeElement('span');
+  const line0 = Object.assign(makeElement('button'), { _syllables: [syllable], offsetTop: 120, offsetHeight: 48 });
+  const line1 = Object.assign(makeElement('button'), { _syllables: [], offsetTop: 200, offsetHeight: 48 });
+  scrollEl._verseNodes = [line0, line1];
+
+  const bySel = {
+    '.stage': stageEl, '.verses': scrollEl, '.sleeve': artEl, '.ambient': ambientEl,
+    '#full': fullEl, '#collapse': collapseEl, '#translation': transEl, '#lyrics': lyricsBtn,
+    'aside': asideEl, 'section': sectionEl, '.tools': toolsEl, '.stage-tools': stageToolsEl
+  };
+  const root = { fullscreenElement: null, querySelector: sel => bySel[sel] || null };
+
+  let lyricsListener = null, settingsListener = null;
+  let currentPrefs = { motion: true, ambientBlur: 0, haze: 42, wordGlow: true, autoScroll: true, lyricsDisplay: 'translation', lyricsSize: 100 };
+  let playerState = {
+    song: { id: 1, name: 'Test', al: { picUrl: 'https://p1.music.126.net/cover.jpg' } },
+    playback: { status: 'playing', current: 0.2 }
+  };
+  const stageCtx = {
+    window: { matchMedia: () => ({ matches: false }) },
+    performance: { now: () => now },
+    requestAnimationFrame: fn => { const id = ++rafId; rafQueue.set(id, fn); return id; },
+    cancelAnimationFrame: id => { rafQueue.delete(id); },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    Image: FakeImage,
+    setTimeout, clearTimeout, Math, Number, String, Array, WeakMap, Object
+  };
+  vm.runInNewContext(stageSrc, stageCtx);
+
+  const stage = stageCtx.createAppleStage({
+    app, root,
+    controls: { setFullscreenFrame() {} },
+    music: {
+      player: { getState: () => playerState, seek: () => Promise.resolve() },
+      lyrics: { subscribe: fn => { lyricsListener = fn; return () => {}; }, setVisible() {} }
+    },
+    presentation: { songInfo: (song, size) => ({ coverUrl: `https://p1.music.126.net/cover.jpg?param=${size}y${size}` }) },
+    esc: s => String(s ?? ''),
+    cover: url => `<img>${url}`,
+    notice() {},
+    settings: {
+      get: () => currentPrefs,
+      set(k, v) { currentPrefs = { ...currentPrefs, [k]: v }; settingsListener?.(); },
+      subscribe: fn => { settingsListener = fn; return () => {}; }
+    }
+  });
+
+  lyricsListener({
+    synced: true,
+    lines: [
+      { time: 0, text: 'hello', words: [{ time: 0, endTime: 1, text: 'hello' }] },
+      { time: 2, text: 'world' }
+    ]
+  });
+  stage.show(true);
+
+  assert.equal(stageEl.classList.contains('no-blur'), true, '默认关闭背景高斯模糊时应标记 no-blur');
+  assert.equal(loadedUrls.length, 0, '默认关闭背景高斯模糊时不应加载封面图');
+  assert.equal(ambientEl.children.length, 0, '默认关闭背景高斯模糊时不应创建 .fog 画布层');
+  assert.equal(syllable.style.getPropertyValue('--sung'), '20%', '首次同步应立即更新逐词进度');
+  assert.equal(syllable.style.getPropertyValue('--glow'), '', '不应再设置逐帧动态 --glow 滤镜');
+
+  // Enable ambientBlur=50 -> pre-bakes 14px blur onto 3 small static canvases
+  currentPrefs = { ...currentPrefs, ambientBlur: 50 };
+  settingsListener();
+  assert.equal(stageEl.classList.contains('no-blur'), false, '开启背景高斯模糊后应移除 no-blur');
+  assert.equal(loadedUrls.length, 1, '开启模糊后应加载 128px 封面用于离屏预模糊');
+  assert.ok(filterHistory.some(f => f.includes('blur(14px)')), '50% 模糊度应在离屏 canvas 上烘焙 14px 模糊');
+  const fog = ambientEl.children[0];
+  assert.equal(fog.querySelectorAll('canvas').length, 3, '背景应包含 3 个预烘焙静态小画布');
+  assert.equal(fog.classList.contains('ready'), true, '预烘焙完成后应标记 ready');
+  assert.equal(drawCalls.length, 4, '应执行 1 次离屏烘焙 + 3 次静态纹理拷贝');
+
+  // Adjust ambientBlur=100 -> updates blur radius to 24px
+  currentPrefs = { ...currentPrefs, ambientBlur: 100 };
+  settingsListener();
+  assert.ok(filterHistory.some(f => f.includes('blur(24px)')), '100% 模糊度应动态更新为 24px 离屏模糊');
+
+  // High-refresh frame within 16ms should be skipped by rAF throttle
+  now += 16;
+  const firstCb = [...rafQueue.values()][0];
+  rafQueue.clear();
+  firstCb(now);
+  assert.equal(syllable.style.getPropertyValue('--sung'), '20%', '16ms 内的高刷帧应跳过重绘');
+
+  // After >= 32ms total interval, progress updates cleanly
+  now += 24;
+  const secondCb = [...rafQueue.values()][0];
+  rafQueue.clear();
+  secondCb(now);
+  assert.equal(syllable.style.getPropertyValue('--sung'), '24%', '超过节流间隔后应平滑更新逐词进度');
+
+  // preview() updates active line without throwing ReferenceError
+  stage.preview(2.1);
+  assert.equal(line1.classList.contains('singing'), true, 'preview 应正确切换到目标歌词行');
+
+  // Turn ambientBlur back to 0 -> clears .fog layers cleanly
+  currentPrefs = { ...currentPrefs, ambientBlur: 0 };
+  settingsListener();
+  assert.equal(stageEl.classList.contains('no-blur'), true, '关闭背景高斯模糊时应重新标记 no-blur');
+  assert.equal(ambientEl.children.length, 0, '关闭背景高斯模糊后应清空 .fog 节点');
+
+  // haze=0 pauses ambient animation via .no-haze
+  currentPrefs = { ...currentPrefs, ambientBlur: 50, haze: 0 };
+  settingsListener();
+  assert.equal(stageEl.classList.contains('no-haze'), true, '背景强度为 0 时应添加 no-haze 类');
+  assert.equal(ambientEl.children.length, 0, '背景强度为 0 时不应渲染 .fog 节点');
+
+  stage.dispose();
 });

@@ -6,7 +6,9 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   const doc=app.ownerDocument, reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   let visible=false, disposed=false, pending=false, data, current=-1, nodes=[], lastSong;
   let frame=0, idle=0, resume=0, manual=false, playing=false, stamp=0, position=0, pulse=0;
-  let source;
+  let source, lastPaint=0, fogVersion=0, cachedKey='', cachedCanvas=null, lastBackdrop='', lastBlurKey='';
+  const FOG_SIZE=192, FOG_MARGIN=40, WORD_FRAME_MS=32;
+  const ambientBlurLevel=()=>Math.max(0,Math.min(100,Number(prefs.ambientBlur)||0));
   // Only condense a leading credit block. Keep the SDK transcript intact for the sidebar.
   const credit=/^\s*(?:作词|作曲|编曲|词曲|词|曲|制作人|录音|混音|和声|吉他|贝斯|钢琴|鼓|(?:nylon|electric|acoustic|lead|rhythm)\s+guitar|guitars?|bass|piano|drums?|strings|arranged by|produced by|lyrics by|music by)\s*[:：]/i;
   function performanceLyrics(value){
@@ -72,7 +74,6 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
       nodes[previous]?.classList.remove('singing');
       for(const el of activeWords){
         el.fraction=undefined;
-        el.style.removeProperty('--glow');
         el.classList.remove('active-word','held');
       }
       current=index;
@@ -112,27 +113,111 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
       }else{
         fraction=Math.min(1,Math.max(0,(t-entry.time)/duration));
       }
-      if(el.fraction===fraction)return;
-      el.fraction=fraction;
-      el.style.setProperty('--sung',(fraction*100).toFixed(1)+'%');
-      const active=fraction>0&&fraction<1;
+      const step=entry.parts?200:100;
+      const quantized=Math.round(fraction*step)/step;
+      if(el.fraction===quantized)return;
+      el.fraction=quantized;
+      el.style.setProperty('--sung',(quantized*100)+'%');
+      const active=quantized>0&&quantized<1;
       const held=duration>.65&&active;
-      if(active){
-        const e=Math.sin(fraction*Math.PI);
-        const shadow=held
-          ?`drop-shadow(0 0 ${(.08+.22*e).toFixed(3)}em rgba(255,255,255,${(.14+.34*e).toFixed(3)}))`
-          :`drop-shadow(0 0 ${(.14*e).toFixed(3)}em rgba(255,255,255,${(.22*e).toFixed(3)}))`;
-        el.style.setProperty('--glow',shadow);
-      }else el.style.removeProperty('--glow');
       el.classList.toggle('active-word',active);
       el.classList.toggle('held',held);
     });
   }
-  function tick(){
+  function paintFogLayers(fog,sourceCanvas){
+    const layers=fog.querySelectorAll('canvas');
+    for(const layer of layers){
+      const ctx=layer.getContext?.('2d');
+      if(!ctx)continue;
+      ctx.clearRect(0,0,FOG_SIZE,FOG_SIZE);
+      ctx.drawImage(sourceCanvas,FOG_MARGIN,FOG_MARGIN,FOG_SIZE,FOG_SIZE,0,0,FOG_SIZE,FOG_SIZE);
+    }
+    fog.classList.add('ready');
+    clearTimeout(pulse);
+    pulse=setTimeout(()=>{if(!disposed&&fog.previousElementSibling)fog.previousElementSibling.remove();},1200);
+  }
+  function bakeAmbient(img,blurPx){
+    const full=FOG_SIZE+FOG_MARGIN*2;
+    const off=doc.createElement('canvas');
+    off.width=off.height=full;
+    const ctx=off.getContext?.('2d');
+    if(!ctx)return null;
+    const nw=img.naturalWidth||img.width||full, nh=img.naturalHeight||img.height||full;
+    const side=Math.min(nw,nh), sx=(nw-side)/2, sy=(nh-side)/2;
+    ctx.fillStyle='#262030';
+    ctx.fillRect(0,0,full,full);
+    if('filter' in ctx)ctx.filter=`blur(${blurPx}px) saturate(2.05) brightness(0.72) contrast(1.06)`;
+    ctx.drawImage(img,sx,sy,side,side,0,0,full,full);
+    if('filter' in ctx)ctx.filter='none';
+    return off;
+  }
+  function updateAmbient(backdrop){
+    const version=++fogVersion;
+    const background=$('.ambient');
+    const blurLevel=ambientBlurLevel();
+    lastBackdrop=backdrop||'';
+    if(!backdrop||blurLevel<=0||prefs.haze===0){
+      lastBlurKey='';
+      clearTimeout(pulse);
+      while(background.firstElementChild)background.firstElementChild.remove();
+      return;
+    }
+    const blurPx=Math.round(4+(blurLevel/100)*20);
+    const cacheKey=backdrop+'@'+blurPx;
+    if(lastBlurKey===cacheKey&&background.children.length)return;
+    lastBlurKey=cacheKey;
+    const fog=doc.createElement('div');
+    fog.className='fog';
+    while(background.children.length>1)background.firstElementChild.remove();
+    background.append(fog);
+    const probe=doc.createElement('canvas');
+    const canCanvas=typeof probe.getContext==='function'&&!!probe.getContext('2d');
+    if(!canCanvas||typeof Image!=='function'){
+      for(let i=0;i<3;i++){
+        const image=doc.createElement('img');
+        image.referrerPolicy='no-referrer';image.alt='';image.src=backdrop;fog.append(image);
+      }
+      fog.classList.add('ready');
+      clearTimeout(pulse);
+      pulse=setTimeout(()=>{if(!disposed&&fog.previousElementSibling)fog.previousElementSibling.remove();},1200);
+      return;
+    }
+    for(let i=0;i<3;i++){
+      const layer=doc.createElement('canvas');
+      layer.width=layer.height=FOG_SIZE;
+      layer.setAttribute('aria-hidden','true');
+      fog.append(layer);
+    }
+    if(cachedKey===cacheKey&&cachedCanvas){
+      paintFogLayers(fog,cachedCanvas);
+      return;
+    }
+    const loader=new Image();
+    loader.referrerPolicy='no-referrer';
+    loader.onload=()=>{
+      if(disposed||version!==fogVersion)return;
+      const baked=bakeAmbient(loader,blurPx);
+      if(!baked){fog.classList.add('ready');return;}
+      cachedKey=cacheKey;cachedCanvas=baked;
+      paintFogLayers(fog,baked);
+    };
+    loader.onerror=()=>{
+      if(disposed||version!==fogVersion)return;
+      fog.classList.add('ready');
+      clearTimeout(pulse);
+      pulse=setTimeout(()=>{if(!disposed&&fog.previousElementSibling)fog.previousElementSibling.remove();},1200);
+    };
+    loader.src=backdrop;
+  }
+  function tick(force){
     frame=0;
     if(!visible||disposed||doc.hidden)return;
-    const elapsed=playing?Math.min(2,(performance.now()-stamp)/1000):0;
-    highlight(position+elapsed);
+    const now=performance.now();
+    const elapsed=playing?Math.min(2,(now-stamp)/1000):0;
+    if(force===true||now-lastPaint>=WORD_FRAME_MS){
+      lastPaint=now;
+      highlight(position+elapsed);
+    }
     if(playing&&activeWords.length&&elapsed<2&&!reduced.matches)frame=requestAnimationFrame(tick);
   }
   function sync(state){
@@ -146,23 +231,13 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     if(lastSong!==state.song||!art.firstElementChild){
       lastSong=state.song;
       const url=lastSong?presentation.songInfo(lastSong,1024).coverUrl:'';
-      // The low-resolution ambient layer is blurred independently of the sleeve.
+      // Pre-blur the low-resolution cover once on an offscreen canvas so the compositor only transforms small static textures.
       const backdrop=lastSong?presentation.songInfo(lastSong,128).coverUrl:'';
       art.innerHTML=cover(url);
-      const fog=doc.createElement('div');
-      fog.className='fog';
-      if(backdrop)for(let i=0;i<3;i++){
-        const image=doc.createElement('img');
-        image.referrerPolicy='no-referrer';image.alt='';image.src=backdrop;fog.append(image);
-      }
-      const background=$('.ambient');
-      while(background.children.length>1)background.firstElementChild.remove();
-      background.append(fog);
-      clearTimeout(pulse);
-      pulse=setTimeout(()=>{if(fog.previousElementSibling)fog.previousElementSibling.remove();},1200);
+      updateAmbient(backdrop);
       manual=false;scroll.classList.remove('browsing');
     }
-    cancelAnimationFrame(frame);tick();
+    cancelAnimationFrame(frame);tick(true);
   }
   function render(value){
     source=value;
@@ -244,14 +319,19 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     prefs=settings.get();
     stage.style.setProperty('--scale',String((prefs.lyricsSize||100)/100));
     stage.classList.toggle('still',!motion());
+    stage.classList.toggle('no-blur',ambientBlurLevel()<=0);
+    stage.classList.toggle('no-haze',prefs.haze===0);
     stage.classList.toggle('no-follow',!prefs.autoScroll);
     $('#translation').classList.toggle('on',prefs.lyricsDisplay!=='original');
-    if(visible)render(source);
+    if(visible){
+      updateAmbient(lastBackdrop);
+      render(source);
+    }
   }
   function resized(){if(visible)align(false);}
   function visibilityChanged(){
     cancelAnimationFrame(frame);
-    tick();
+    tick(true);
   }
   function changed(){
     const active=fullscreen();
@@ -322,13 +402,13 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   doc.addEventListener('visibilitychange',visibilityChanged);
   function preview(seconds){
     if(!visible||!data?.synced||!Number.isFinite(seconds))return;
-    base=seconds;baseAt=performance.now();playing=false;
-    paint(seconds);
+    position=seconds;stamp=performance.now();playing=false;
+    highlight(seconds);
   }
   const revealEvents=['pointermove','pointerdown','focusin','keydown'];
   for(const key of revealEvents)app.addEventListener(key,reveal);
   return {show,sync,preview,fullscreen,toggleFullscreen,get visible(){return visible;},dispose(){
-    disposed=true;visible=false;
+    disposed=true;visible=false;fogVersion++;cachedCanvas=null;cachedKey='';lastBackdrop='';lastBlurKey='';
     unsubscribe();unpref();observer.disconnect();
     clearTimeout(idle);clearTimeout(resume);clearTimeout(pulse);cancelAnimationFrame(frame);clearAnimations();
     doc.removeEventListener('fullscreenchange',changed);

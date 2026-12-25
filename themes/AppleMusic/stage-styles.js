@@ -2,40 +2,45 @@ const appleStageStyles = `
 .am{position:relative;--queue-width:clamp(300px,28vw,420px)}
 .am:fullscreen{width:100vw;height:100vh}
 .am.immersive>aside,.am.immersive>section{visibility:hidden}
+.am.immersive>section .halo{display:none}
+.am.immersive>section .row.current .index .eq svg{animation:none}
 .stage{position:absolute;inset:0;z-index:1;display:grid;grid-template-columns:46% 54%;color:white;background:#1e1c28;overflow:hidden;isolation:isolate;animation:stageIn .46s cubic-bezier(.2,.74,.2,1)}
 @keyframes stageIn{from{opacity:.25;transform:translateY(2.5%) scale(.985)}}
 .ambient,.fog,.ambient:after{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .ambient{z-index:-1;background:radial-gradient(ellipse at 20% 80%,#7a3846,transparent 68%),#25253a}
-.fog{animation:bloom 1.2s ease both;background:#262030;filter:saturate(2.05) brightness(.72) contrast(1.06);transform:scale(1.18)}
-.fog img{position:absolute;object-fit:cover;top:-32%;left:-22%;width:140%;height:175%;filter:blur(5.4vw);animation:floatCover 40s ease-in-out infinite alternate}
-.fog img:nth-child(2){left:-36%;top:-46%;width:105%;height:145%;opacity:.78;animation-duration:28s;animation-delay:-16s}
-.fog img:nth-child(3){left:38%;top:6%;width:98%;height:122%;opacity:.72;animation-duration:33s;animation-delay:-24s}
+.fog{background:#262030;transform:scale(1.18)}
+.fog:not(.ready){visibility:hidden}
+.fog.ready{animation:bloom 1.1s ease both}
+.fog canvas,.fog img{position:absolute;object-fit:cover;top:-32%;left:-22%;width:140%;height:175%;animation:floatCover 40s ease-in-out infinite alternate}
+.stage:not(.paused):not(.still):not(.no-haze):not(.no-blur) .fog :is(canvas,img){will-change:transform}
+.fog :is(canvas,img):nth-child(2){left:-36%;top:-46%;width:105%;height:145%;opacity:.78;animation-duration:28s;animation-delay:-16s}
+.fog :is(canvas,img):nth-child(3){left:38%;top:6%;width:98%;height:122%;opacity:.72;animation-duration:33s;animation-delay:-24s}
 .ambient:after{content:"";background:radial-gradient(ellipse at 50% 45%,transparent 22%,rgba(8,10,20,.46) 100%),linear-gradient(115deg,rgba(12,12,22,.22),rgba(8,10,22,.56)),linear-gradient(0deg,rgba(6,8,18,.52),transparent 55%)}
 @keyframes floatCover{0%{transform:rotate(-28deg) scale(1.08)}50%{transform:translate(8%,9%) rotate(62deg) scale(1.24)}100%{transform:translate(-5%,-8%) rotate(150deg) scale(1.15)}}
 @keyframes bloom{from{opacity:0}}
-.still .fog img,.paused .fog img{animation-play-state:paused}
+.still .fog :is(canvas,img),.paused .fog :is(canvas,img),.no-haze .fog :is(canvas,img),.no-blur .fog :is(canvas,img){animation-play-state:paused}
 .sleeve{position:absolute;left:var(--art-x);top:var(--art-y);width:var(--art);height:var(--art)}
 .sleeve .cover{width:100%;height:100%;border-radius:3.6%;box-shadow:0 22px 58px rgba(0,0,0,.44),0 4px 16px rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.15);transform:scale(1);transition:transform .58s cubic-bezier(.22,1.12,.36,1),box-shadow .55s ease;animation:artIn .6s ease}
 .stage.paused .sleeve .cover{transform:scale(.84);box-shadow:0 10px 28px rgba(0,0,0,.28),inset 0 0 0 1px rgba(255,255,255,.1)}
 @keyframes artIn{from{opacity:0;transform:scale(.93)}}
 .verses{position:relative;height:100%;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:none;padding:39vh 6vw 60vh 2vw;outline:none;-webkit-mask-image:linear-gradient(transparent 2%,black 19%,black 71%,transparent 91%);font-size:calc(clamp(22px,3.1vw,78px)*var(--scale));font-weight:750;line-height:1.22;letter-spacing:-.025em}
 .verses::-webkit-scrollbar{display:none}
-.verse{display:block;width:100%;padding:.38em .34em;text-align:start;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;color:white;opacity:.34;filter:none;transition:opacity .5s ease,filter .45s ease,background .2s ease;border-radius:.32em}
+.verse{display:block;width:100%;padding:.38em .34em;text-align:start;letter-spacing:inherit;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal;color:white;opacity:.32;transition:opacity .5s ease,background .2s ease;border-radius:.32em}
 .word-group{white-space:nowrap}
-.verse.near{opacity:.42}
-.verse.far{opacity:.24}
+.verse.near{opacity:.44}
+.verse.far{opacity:.2}
 .verse .phrase{display:block;transform-origin:left center;transform:scale(.97);transition:transform .62s cubic-bezier(.22,.82,.2,1)}
 .verse small{display:block;color:inherit;font-size:.54em;line-height:1.42;font-weight:550;margin-top:.32em;letter-spacing:0;opacity:.78}
-.browsing .verse,.plain .verse,.no-follow .verse{filter:none!important;opacity:.72}
+.browsing .verse,.plain .verse,.no-follow .verse{opacity:.72}
 .plain .verses,.no-follow .verses{padding-top:18vh;padding-bottom:25vh}
 .plain .verse{cursor:default}
-.verse.singing,.verse:enabled:hover,.verse:focus-visible{opacity:1;filter:none!important}
+.verse.singing,.verse:enabled:hover,.verse:focus-visible{opacity:1}
 .verse:enabled:hover{background:rgba(255,255,255,.08)}
+.verse.singing{contain:layout style}
 .verse.singing .phrase{transform:scale(1.01)}
 .singing .syllable{
   background:linear-gradient(100deg,#fff calc(var(--sung,0%) * 1.22 - 22%),rgba(255,255,255,.38) calc(var(--sung,0%) * 1.22));
-  -webkit-background-clip:text;color:transparent;
-  filter:var(--glow,none)
+  -webkit-background-clip:text;color:transparent
 }
 .blank{font-size:.76em;color:rgba(255,255,255,.76)}
 .blank button{display:block;font-size:.6em;margin-top:1em}
@@ -70,13 +75,13 @@ const appleStageStyles = `
 .on-stage:not(.immersive) .verses{font-size:calc(clamp(17px,1.45vw,24px)*var(--scale));padding:28vh 18px 50vh;line-height:1.28;letter-spacing:-.018em;-webkit-mask-image:linear-gradient(transparent 7%,black 18%,black 82%,transparent)}
 .on-stage:not(.immersive) .verse,.on-stage:not(.immersive) .blank{color:inherit}
 .lyric-source{margin-top:24px;padding-inline:12px;font-size:12px;font-weight:500;opacity:.55;letter-spacing:.02em}
-.on-stage:not(.immersive) .verse.near:not(.singing){opacity:.44;filter:blur(.4px)}
-.on-stage:not(.immersive) .verse.far{opacity:.26;filter:blur(.9px)}
+.on-stage:not(.immersive) .verse.near:not(.singing){opacity:.46}
+.on-stage:not(.immersive) .verse.far{opacity:.24}
 .on-stage:not(.immersive) .verse:hover{background:rgba(255,255,255,.08)}
 .am.on-stage:not(.dark):not(.immersive) .verse:hover{background:rgba(0,0,0,.05)}
 .am.on-stage:not(.dark):not(.immersive) .singing .syllable{
   background:linear-gradient(100deg,#1d1d1f calc(var(--sung,0%) * 1.22 - 22%),rgba(29,29,31,.34) calc(var(--sung,0%) * 1.22));
-  -webkit-background-clip:text;filter:none
+  -webkit-background-clip:text
 }
 .on-stage.with-queue:not(.immersive) .stage{visibility:hidden}
 @media(min-width:1000px){
@@ -101,10 +106,10 @@ const appleStageStyles = `
 .immersive .stage .fog{opacity:clamp(0,calc(var(--haze,.42) * 2.38),1)}
 .immersive .verses{position:absolute;inset:0 auto 0 calc(var(--space)*.502);width:calc(var(--space)*.395);padding:40vh 0 60vh;font-size:calc(clamp(22px,min(2.85vw,5.6vh),76px)*var(--scale));font-weight:750;line-height:1.2;-webkit-mask-image:linear-gradient(transparent,black 24%,black 68%,transparent)}
 .immersive .verse{padding-block:.34em}
-.immersive .verse.near:not(.singing){opacity:.4;filter:blur(.95px)}
-.immersive .verse.far{opacity:.2;filter:blur(2.2px)}
-.immersive:not(.quiet) .verse:is(:focus-visible,:enabled:hover),.immersive .browsing .verse{opacity:.88;filter:none}
-.immersive .verses .verse.singing{opacity:1;filter:none}
+.immersive .verse.near:not(.singing){opacity:.44}
+.immersive .verse.far{opacity:.18}
+.immersive:not(.quiet) .verse:is(:focus-visible,:enabled:hover),.immersive .browsing .verse{opacity:.88}
+.immersive .verses .verse.singing{opacity:1}
 .immersive .intro{display:flex;align-items:center;gap:.2em;height:1.85em;transition:opacity .45s}
 .intro:not(.singing){visibility:hidden}
 .intro i{width:.27em;height:.27em;border-radius:50%;background:currentColor;animation:breath 1.65s ease-in-out infinite}
@@ -116,8 +121,8 @@ const appleStageStyles = `
 .immersive .plain .verses,.immersive .no-follow .verses{padding-block:18vh 30vh}
 .immersive .stage-tools{padding:18px 22px;transition:opacity .32s}
 .immersive .stage-tools .win{display:none}
-.immersive .stage-tools button{background:rgba(255,255,255,.1)}
-.immersive .stage-tools button:hover{background:rgba(255,255,255,.22)}
+.immersive .stage-tools button{background:rgba(255,255,255,.14);backdrop-filter:none}
+.immersive .stage-tools button:hover{background:rgba(255,255,255,.24)}
 .immersive footer{
   top:calc(var(--art-y) + var(--art));left:var(--art-x);width:var(--art);height:var(--controls);
   display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:3em 2.25em 3.5em 1.85em;
@@ -151,8 +156,8 @@ const appleStageStyles = `
 .am.immersive .sound #volume{display:block;flex:1;width:0;margin:0}
 .am.immersive .sound #mute{display:flex;width:1.45em;padding:0}
 .immersive .extras{position:fixed;right:2vw;bottom:3vh;gap:.55em;transition:opacity .3s}
-.immersive .extras button{border-radius:50%;background:rgba(255,255,255,.08);backdrop-filter:blur(10px)}
-.immersive .extras button:hover,.immersive .extras .active{background:rgba(255,255,255,.22)}
+.immersive .extras button{border-radius:50%;background:rgba(255,255,255,.14)}
+.immersive .extras button:hover,.immersive .extras .active{background:rgba(255,255,255,.24)}
 .immersive.quiet,.immersive.quiet *{cursor:none}
 .immersive.quiet :is(.extras,.stage-tools){opacity:0;pointer-events:none}
 .immersive.with-queue .extras{right:calc(var(--queue-width) + 1.2vw)}
