@@ -111,9 +111,12 @@
     let queue;
 
     const listeningReport = spotify.mountReport({
-      shadow, $, player,
+      shadow, $, app, player, songInfo,
       getModel: () => model,
+      getState: () => state,
+      getRecent: () => recentTracks ? recentTracks.list() : [],
       getView: () => state.view,
+      getAccent: () => app.style.getPropertyValue("--accent") || "#1ed760",
       report
     });
     const comments = namespace._mountComments({
@@ -764,7 +767,8 @@
       if (changed.account) { browse.hideSuggestions(); browse.drawLinks(); if (["album", "artist"].includes(route.view)) browse.drawHero(); }
       if (changed.created) createdPlaylists = value.created.items.filter(item => Number(item.specialType) !== 5);
       if (changed.playlist && value.playlist.meta) state.playlistName = value.playlist.meta.name || state.playlistName;
-      if (changed.created || changed.account || changed.verified) libraryViews.drawLibrary();
+      if (changed.created || "account" in changed || "verified" in changed || "verifying" in changed || "accountError" in changed) libraryViews.drawLibrary();
+      if (changed.verified && ((value.created.error && !value.created.loading) || (value.subscribed.error && !value.subscribed.loading))) loadLibrary();
       if (changed.subscribed) libraryViews.drawSubscribed();
       if (changed.recommended || changed.created || changed.playlist) libraryViews.drawAlbums();
       if (changed.playlist && value.playlist.error && state.view === "playlist")

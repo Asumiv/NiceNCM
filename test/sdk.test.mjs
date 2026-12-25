@@ -1661,9 +1661,9 @@ test('Apple Music 主题支持外观细项设置与侧栏听歌报告视图', as
     window: win
   };
   vm.runInNewContext(listeningSrc, context);
-  // Seed one listening session for user 42 so report renders real song stats.
+  // Seed one listening session for user 42 so report renders real song stats and online artwork.
   const seeded = win.NiceNCM._listening.create(storage, '42', () => nowMs);
-  const track = { id: 101, name: '星际漫游', ar: [{ id: 1, name: '林海' }], al: { id: 2, name: '银河' }, dt: 240000 };
+  const track = { id: 101, name: '星际漫游', ar: [{ id: 1, name: '林海' }], al: { id: 2, name: '银河', picUrl: 'https://p1.music.126.net/test-cover.jpg' }, dt: 240000 };
   seeded.update({ song: track, playback: { status: 'playing', playId: 'p-apple-1', songId: '101', current: 0, duration: 240, buffering: false } });
   nowMs += 45000;
   seeded.update({ song: track, playback: { status: 'paused', playId: 'p-apple-1', songId: '101', current: 45, duration: 240, buffering: false } });
@@ -1725,6 +1725,14 @@ test('Apple Music 主题支持外观细项设置与侧栏听歌报告视图', as
     appEl.dispatch('click', { target: { closest: () => reportNav } });
     const mainEl = bySelector('main');
     assert.ok(mainEl.innerHTML.includes('听歌报告') && mainEl.innerHTML.includes('星际漫游'), '听歌报告总览应展示本机统计曲目');
+    assert.ok(mainEl.innerHTML.includes('APPLE MUSIC REPLAY') && mainEl.innerHTML.includes('am-rp-spotlight'), '总览应渲染 Apple Music Replay 眉标与最常听焦点卡');
+    assert.ok(mainEl.innerHTML.includes('https://p1.music.126.net/test-cover.jpg'), '在线歌曲封面应呈现在听歌报告中');
+
+    const yearTab = { disabled: false, dataset: { report: 'year' }, classList: { contains: () => false }, closest() { return this; } };
+    appEl.dispatch('click', { target: { closest: () => yearTab } });
+    assert.ok(mainEl.innerHTML.includes('am-rp-month-card') && mainEl.innerHTML.includes('月度足迹'), '年报视图应展示 Apple Music 月度足迹卡片墙');
+    const monthTab = { disabled: false, dataset: { report: 'month' }, classList: { contains: () => false }, closest() { return this; } };
+    appEl.dispatch('click', { target: { closest: () => monthTab } });
 
     const songsTab = { disabled: false, dataset: { report: 'songsDetail' }, classList: { contains: () => false }, closest() { return this; } };
     appEl.dispatch('click', { target: { closest: () => songsTab } });
@@ -1732,7 +1740,7 @@ test('Apple Music 主题支持外观细项设置与侧栏听歌报告视图', as
 
     const memoriesTab = { disabled: false, dataset: { report: 'memories' }, classList: { contains: () => false }, closest() { return this; } };
     appEl.dispatch('click', { target: { closest: () => memoriesTab } });
-    assert.ok(mainEl.innerHTML.includes('听歌成就') && mainEl.innerHTML.includes('2 首'), '成就页应展示当前账号喜欢的歌曲数');
+    assert.ok(mainEl.innerHTML.includes('听歌成就') && mainEl.innerHTML.includes('2 首') && mainEl.innerHTML.includes('am-award-ring'), '成就页应展示环形里程碑徽章与当前账号喜欢的歌曲数');
 
     // 3. Toggling recordTime updates the paused status copy in the report footer.
     currentPrefs = { ...currentPrefs, recordTime: false, typeface: 'default', sidebarWidth: 204, radius: 4, haze: 20 };
@@ -1979,4 +1987,94 @@ test('桌面歌词原生服务不可用时回滚开关并报告可读错误', as
   assert.equal(dl.settings().enabled, false);
   assert.match(dl.error, /NiceNCM DLL/);
   await session.dispose();
+});
+
+test('首次切换接管后 Aegis 初始化或加密短暂不可用时会自动重试并读取账号', async () => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  app._entry = Object.freeze({
+    active: true, mode: 'spotify',
+    storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  });
+  let initCalls = 0, encryptCalls = 0;
+  const originalCall = env.window.channel.call;
+  env.window.channel.call = function (name, callback, args) {
+    if (name === 'network.initAegis') {
+      initCalls++;
+      if (initCalls === 1) {
+        Promise.resolve().then(() => callback({ errorCode: -1 }));
+        return;
+      }
+    }
+    if (name === 'network.aegisEncrypt') {
+      encryptCalls++;
+      if (encryptCalls === 1) {
+        Promise.resolve().then(() => callback({ errorCode: 1001, encryptedBody: '' }));
+        return;
+      }
+    }
+    return originalCall.call(this, name, callback, args);
+  };
+  const account = await app.sdk.account.getCurrent();
+  assert.equal(account.userId, '42');
+  assert.equal(initCalls, 3, 'initAegis 失败及加密失败后均会重新初始化');
+  assert.equal(encryptCalls, 2, '加密瞬态失败后自动重试成功');
+});
+
+test('存在登录 Cookie 或首次接管时短暂返回空账号会自动重试并验证成功', async () => {
+  const fallback = createApi();
+  let accountCalls = 0;
+  const env = await boot({
+    cookies: { MUSIC_U: 'session-token-fixture' },
+    api: (path, params) => {
+      if (path === '/api/w/nuser/account/get') {
+        accountCalls++;
+        if (accountCalls <= 2) return { code: 200, profile: null, account: null };
+      }
+      return fallback(path, params);
+    }
+  });
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  const { library } = session.view;
+  assert.equal(library.getState().verifying, true, '初始化期间暴露 verifying 状态');
+  await session.view.initialized;
+  assert.equal(accountCalls, 3);
+  assert.equal(library.getState().verified, true);
+  assert.equal(library.getState().verifying, false);
+  assert.equal(library.getState().account?.userId, '42');
+  await session.dispose();
+});
+
+test('原版快照缺少 hostResource 时仍可恢复 host 账号，且接管模式防止原版覆盖 SQL 回调', async () => {
+  const env = await boot();
+  const app = env.window.NiceNCM;
+  app._entry = Object.freeze({
+    active: true, mode: 'spotify',
+    storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  });
+  app._native.routeSpotifyTray();
+  const rawRegister = env.window.channel.registerCall;
+  let originalExecHandlerCalled = false;
+  const origCall = env.window.channel.call;
+  env.window.channel.call = function (name, callback, args) {
+    if (name === 'storage.init') {
+      Promise.resolve().then(() => callback({ code: 0 }));
+      return;
+    }
+    if (name === 'storage.execsql') {
+      const [reqId, query] = args;
+      const rows = query.includes('persistentModel')
+        ? [{ uniKey: 'host', jsonStr: JSON.stringify({ data: { uid: 42, nickName: '原版用户' }, clearTime: Date.now() + 60000 }) }]
+        : [];
+      Promise.resolve().then(() => env.emit('storage.onexecsqldone', reqId, 0, rows));
+      Promise.resolve().then(() => callback({}));
+      return;
+    }
+    return origCall.call(this, name, callback, args);
+  };
+  // Attempt by a lingering original script to register storage.onexecsqldone should be ignored.
+  rawRegister.call(env.window.channel, 'storage.onexecsqldone', () => { originalExecHandlerCalled = true; });
+  const snapshot = await app.sdk.librarySnapshots.original();
+  assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), { account: { userId: '42', nickname: '原版用户' } });
+  assert.equal(originalExecHandlerCalled, false, '接管模式下非 NiceNCM 回调不得接管 storage.onexecsqldone');
 });

@@ -42,6 +42,9 @@
 
   var networkReady = null;
   var lyricResponses = new Map(), lyricRequests = new Map();
+  function delay(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
   function initializeNetwork() {
     if (!(namespace._entry && namespace._entry.active)) return Promise.resolve();
     if (!networkReady) {
@@ -57,6 +60,30 @@
       }).catch(function (error) { networkReady = null; throw error; });
     }
     return networkReady;
+  }
+
+  async function encryptEnvelope(bridge, envelope, path) {
+    var delays = [200, 500];
+    for (var attempt = 0; ; attempt++) {
+      try {
+        await initializeNetwork();
+        var encrypted = await withTimeout(
+          Promise.resolve(bridge.call("network.aegisEncrypt", { body: envelope })),
+          "network.aegisEncrypt"
+        );
+        if (!encrypted || encrypted.errorCode !== 0 ||
+            typeof encrypted.encryptedBody !== "string" ||
+            !encrypted.encryptedBody) {
+          if (namespace._entry && namespace._entry.active) networkReady = null;
+          throw sdkError("desktop XeAPI encryption is unavailable", "ENCRYPT_UNAVAILABLE", path);
+        }
+        return encrypted.encryptedBody;
+      } catch (error) {
+        var retryable = error && (error.code === "NETWORK_INIT_FAILED" || error.code === "ENCRYPT_UNAVAILABLE");
+        if (!retryable || attempt >= delays.length) throw error;
+        await delay(delays[attempt]);
+      }
+    }
   }
 
   async function desktopRequest(path, data) {
@@ -79,20 +106,11 @@
         !/(^|\.)music\.163\.com$/.test(domain.hostname)) {
       throw sdkError("unexpected desktop API domain", "INVALID_DOMAIN", path);
     }
-    await initializeNetwork();
 
     // The native bridge owns the login session; do not copy cookies into JS.
     var requestData = Object.assign({}, data, { e_r: true });
     var envelope = JSON.stringify({ method: "POST", body: base64Utf8(form(requestData)) });
-    var encrypted = await withTimeout(
-      Promise.resolve(bridge.call("network.aegisEncrypt", { body: envelope })),
-      "network.aegisEncrypt"
-    );
-    if (!encrypted || encrypted.errorCode !== 0 ||
-        typeof encrypted.encryptedBody !== "string" ||
-        !encrypted.encryptedBody) {
-      throw sdkError("desktop XeAPI encryption is unavailable", "ENCRYPT_UNAVAILABLE", path);
-    }
+    var encryptedBody = await encryptEnvelope(bridge, envelope, path);
 
     var result = await withTimeout(Promise.resolve(bridge.call("network.fetch", {
       url: domain.origin + "/xeapi/" + path.slice(5),
@@ -102,7 +120,7 @@
       retryCount: path.startsWith("/api/resource/comments/") ? 0 : 3,
       isDecrypt: true,
       isXeapi: true,
-      body: encrypted.encryptedBody
+      body: encryptedBody
     })), "network.fetch");
     if (!result || result.code !== 0 || result.status !== 200)
       throw sdkError("desktop network request failed", "NETWORK_ERROR", path);

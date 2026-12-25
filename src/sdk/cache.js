@@ -182,17 +182,25 @@
     try {
       // Read only. The original frontend owns persistentModel and its writes.
       var rows = await sql("SELECT uniKey,jsonStr FROM persistentModel WHERE uniKey IN ('host','async:hostResource');");
-      var values = new Map(rows.map(function (row) { return [row.uniKey, JSON.parse(row.jsonStr)]; }));
+      var values = new Map();
+      rows.forEach(function (row) {
+        try { values.set(row.uniKey, JSON.parse(row.jsonStr)); } catch (_) {}
+      });
       var host = values.get("host"), resource = values.get("async:hostResource");
       var profile = host && host.data, data = resource && resource.data;
       var owner = String(profile && profile.uid);
-      if (!/^[1-9]\d*$/.test(owner) || !data || !Array.isArray(data.createPlaylist) ||
-        !Array.isArray(data.likeTrackIds) || !String(resource.vipChangeEvent || "").endsWith("," + owner) ||
-        Number(host.clearTime) < Date.now() || Number(resource.clearTime) < Date.now()) return null;
-      var created = data.createPlaylist.filter(function (item) { return item && Number(item.specialType) !== 5; });
-      return { account: { userId: owner, nickname: profile.nickName || "" },
-        created: { items: created, offset: data.createPlaylist.length, more: false },
-        likedIds: data.likeTrackIds.map(String) };
+      if (!/^[1-9]\d*$/.test(owner) || Number(host.clearTime) < Date.now()) return null;
+      var snapshot = { account: { userId: owner, nickname: profile.nickName || "" } };
+      if (data && Array.isArray(data.createPlaylist) && Array.isArray(data.likeTrackIds) &&
+        String(resource.vipChangeEvent || "").endsWith("," + owner) &&
+        !(Number(resource.clearTime) < Date.now())) {
+        snapshot.created = {
+          items: data.createPlaylist.filter(function (item) { return item && Number(item.specialType) !== 5; }),
+          offset: data.createPlaylist.length, more: false
+        };
+        snapshot.likedIds = data.likeTrackIds.map(String);
+      }
+      return snapshot;
     } catch (_) { return null; }
   }
   async function rememberAccount(account) {

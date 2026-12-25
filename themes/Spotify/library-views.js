@@ -271,9 +271,17 @@
       const model = getModel(), createdPlaylists = getCreatedPlaylists();
       var query = state.view === "created" ? state.query.toLocaleLowerCase().trim() : "";
       var items = createdPlaylists.filter(function (item) { return !query || String(item.name).toLocaleLowerCase().includes(query); });
-      $("#account-name").textContent = model.account ? (model.account.profile && model.account.profile.nickname || "已登录网易云音乐") : model.created.loading ? "正在读取账号…" : model.created.error && model.created.error.code === "LOGIN_REQUIRED" ? "尚未登录" : "账号暂不可用";
+      const accountErr = model.created.error || model.accountError;
+      const loginMissing = accountErr && (accountErr.code === "LOGIN_REQUIRED" || Number(accountErr.code) === 301);
+      $("#account-name").textContent = model.account
+        ? (model.account.profile && model.account.profile.nickname || "已登录网易云音乐")
+        : (model.verifying || model.created.loading)
+          ? "正在读取账号…"
+          : loginMissing
+            ? "尚未登录"
+            : "账号暂不可用";
       $("#account-name").title = $("#account-name").textContent;
-      $("#refresh-library").disabled = $("#reload-created").disabled = model.created.loading;
+      $("#refresh-library").disabled = $("#reload-created").disabled = model.verifying || model.created.loading;
       $("#created-detail").textContent = "已载入 " + createdPlaylists.length + " 份歌单" + (query ? " · 匹配 " + items.length + " 份" : "");
       $("#created-status").textContent = model.created.error ? createdPlaylists.length ? "正在显示本地歌单，刷新失败；请点击刷新重试。" : libraryMessage(model.created.error) : model.created.loading ? createdPlaylists.length ? "正在更新歌单…" : "正在读取创建的歌单…" : !items.length ? (query ? "没有找到匹配的歌单。" : "还没有自己创建的歌单。") : "";
       $("#created-status").hidden = !$("#created-status").textContent;

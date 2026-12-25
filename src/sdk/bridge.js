@@ -53,6 +53,7 @@
     }
     Object.defineProperty(dispatch, "_from", { value: "websdk" });
     channel.registerCall = function (event, callback, ...extra) {
+      if (event === "storage.onexecsqldone" && namespace._entry?.active && !callback?._nicencmBridge) return;
       if (event !== trayEvent || typeof callback !== "function")
         return Reflect.apply(register, this, arguments);
       if (!callback._nicencmBridge) original = callback;

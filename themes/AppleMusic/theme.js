@@ -104,9 +104,12 @@ const appleMusicTheme = (() => {
     let currentRow, menuSong, recent, owner, dragQueueIndex = -1, currentAccent = '#52a8ff';
     function listeningEnabled(){ return prefs.recordTime !== false; }
     const reportView = typeof createAppleReport === 'function' ? createAppleReport({
-      root, main, dialog, esc, icon,
+      root, main, dialog, esc, icon, cover, artwork, songInfo,
       getModel: () => model,
+      getState: () => state,
+      getRecent: () => recent ? recent.list() : [],
       getAccent: () => currentAccent,
+      isDark: () => app.classList.contains('dark'),
       isActive: () => route?.page === 'listening',
       isRecording: listeningEnabled,
       onClearError: notice
@@ -751,8 +754,8 @@ const appleMusicTheme = (() => {
       }
       if(d.mode==='shuffle')return run(()=>player.setShuffle(!state.shuffle));
       if(d.mode==='repeat')return run(()=>player.setRepeatOne(!state.repeatOne));
-      if(d.retry!==undefined&&resource(route.page)==='catalog'){loadCatalog();render();return;}
-      if(d.retry!==undefined)return run(()=>library.load(resource(route.page),route.id||resource(route.page)));
+      if(d.retry!==undefined&&resource(route.page)==='catalog'){run(async()=>{if(!model.verified&&library.refresh)await library.refresh();loadCatalog();render();});return;}
+      if(d.retry!==undefined)return run(async()=>{if(!model.verified&&library.refresh)await library.refresh();return library.load(resource(route.page),route.id||resource(route.page));});
       if(d.more!==undefined){
         const key=resource(route.page);
         limit+=100;route.limit=limit;
@@ -875,6 +878,8 @@ const appleMusicTheme = (() => {
           catalog=null;
           if(resource(route?.page)==='catalog'){loadCatalog();render();}
         }
+        if(patch.verified&&((next.created.error&&!next.created.loading)||(next.subscribed.error&&!next.subscribed.loading)))
+          run(()=>Promise.all(['created','subscribed'].map(k=>library.load(k))));
         if(patch.created||patch.subscribed||patch.liked)sidebar();
         if(route&&patch[resource(route.page)])render();
       })];

@@ -8,18 +8,53 @@
   const resources = ["cloud", ...categories, ...modes, ...browse, "playlist", "liked", "playlistSearch"];
   const page = () => ({ items: [], key: "", source: null, meta: null, offset: 0, total: 0, more: false, loading: false, loaded: false, error: null });
   function initial() {
-    return { ...Object.fromEntries(resources.map(name => [name, page()])), account: null, verified: false, accountError: null,
+    return { ...Object.fromEntries(resources.map(name => [name, page()])), account: null, verified: false, verifying: false, accountError: null,
       likes: { ids: new Set(), pending: new Set(), loaded: false, error: null } };
   }
   const unique = items => Array.from(new Map(items.map(item => [String(item.id), item])).values());
   const loginError = () => Object.assign(new Error("请先在网易云登录"), { code: "LOGIN_REQUIRED" });
+  const accountResources = new Set(["liked", "cloud", "created", "subscribed", "daily", "radar", "roaming", "heartmode"]);
+  function isTransientAccountError(error) {
+    const code = error?.code;
+    return ["NETWORK_INIT_FAILED", "ENCRYPT_UNAVAILABLE", "NETWORK_ERROR", "TIMEOUT",
+      "INVALID_RESPONSE", "BRIDGE_UNAVAILABLE"].includes(code) ||
+      Number(code) === 429 || (Number(code) >= 500 && Number(code) < 600);
+  }
   function create(sdk, player, ready, restorePlayer, report) {
     let state = initial(), disposed = false, generation = 0, identity, boot;
+    let hasVerifiedOnce = false, lastVerifyAt = 0, retryWake = null;
     const listeners = new Set(), jobs = new Map(), reads = new Set(), cancellations = new Map();
     const recent = new Map(), following = new Set();
     let selectedPlaylist = null;
     let likeRead = 0, appliedRead = 0;
     const snapshots = sdk.librarySnapshots;
+    function wait(ms) {
+      return new Promise(resolve => {
+        let timer;
+        const done = () => {
+          if (retryWake === done) retryWake = null;
+          root.clearTimeout(timer);
+          resolve();
+        };
+        retryWake = done;
+        timer = root.setTimeout(done, ms);
+      });
+    }
+    async function hasSessionCookie() {
+      if (!ns._native?.ready?.()) return false;
+      let timer;
+      try {
+        const cookies = await Promise.race([
+          ns._native.callArgs("browser.getCookies", ["https://music.163.com"]),
+          new Promise(resolve => { timer = root.setTimeout(() => resolve(null), 1000); })
+        ]);
+        return typeof cookies?.MUSIC_U === "string" && cookies.MUSIC_U.length > 0;
+      } catch (_) {
+        return false;
+      } finally {
+        root.clearTimeout(timer);
+      }
+    }
     function publish(patch) {
       if (disposed) return;
       state = { ...state, ...patch };
@@ -68,18 +103,46 @@
     function verify() {
       if (identity) return identity;
       identity = (async () => {
+        publish({ verifying: true });
         try {
           await ready();
           if (disposed) return;
-          const account = await sdk.account.getCurrent();
-          if (!account?.userId) throw loginError();
+          const delays = [250, 600, 1200];
+          let account;
+          for (let attempt = 0; ; attempt++) {
+            try {
+              account = await sdk.account.getCurrent();
+              if (!account?.userId) throw loginError();
+              break;
+            } catch (error) {
+              if (disposed) return;
+              const code = error?.code;
+              const isLogin = code === "LOGIN_REQUIRED" || Number(code) === 301;
+              let maxAttempts = 0;
+              if (isTransientAccountError(error)) {
+                maxAttempts = delays.length;
+              } else if (isLogin) {
+                const cookiePresent = await hasSessionCookie();
+                if (disposed) return;
+                if (cookiePresent) maxAttempts = delays.length;
+                else if (!hasVerifiedOnce && owner()) maxAttempts = delays.length;
+                else if (!hasVerifiedOnce && ns._entry?.active) maxAttempts = 2;
+              }
+              if (attempt >= maxAttempts) throw error;
+              await wait(delays[attempt]);
+              if (disposed) return;
+            }
+          }
           if (disposed) return;
+          hasVerifiedOnce = true;
+          lastVerifyAt = Date.now();
           if (owner() && owner() !== String(account.userId)) reset();
-          publish({ account, verified: true, accountError: null });
+          publish({ account, verified: true, verifying: false, accountError: null });
           snapshots?.rememberAccount(account).catch(() => {});
           await restorePlayer(String(account.userId), true);
         } catch (error) {
           if (disposed) return;
+          lastVerifyAt = Date.now();
           if (error.code === "LOGIN_REQUIRED") {
             if (owner()) {
               snapshots?.forgetAccount?.(owner()).catch(report);
@@ -87,19 +150,37 @@
             }
             await restorePlayer("guest", true);
           }
-          publish({ verified: false, accountError: error });
+          publish({ verified: false, verifying: false, accountError: error });
         }
-      })().finally(() => { identity = null; });
+      })().finally(() => {
+        identity = null;
+        if (!disposed && state.verifying) publish({ verifying: false });
+      });
       return identity;
     }
     function initialize() {
-      if (!boot) boot = (async () => {
-        await restore().catch(report);
-        if (!disposed) await verify();
-        if (!disposed && state.verified) refreshLikes();
-        return state.account;
-      })();
+      if (!boot) {
+        publish({ verifying: true });
+        boot = (async () => {
+          try {
+            await restore().catch(report);
+            if (!disposed) await verify();
+            if (!disposed && state.verified) refreshLikes();
+            return state.account;
+          } finally {
+            if (!disposed && state.verifying && !identity) publish({ verifying: false });
+          }
+        })();
+      }
       return boot;
+    }
+    async function ensureVerified() {
+      await initialize();
+      if (disposed || state.verified) return;
+      if (Date.now() - lastVerifyAt > 1500) {
+        await verify();
+        if (!disposed && state.verified) refreshLikes();
+      }
     }
     function requireAccount() { if (!state.verified) throw state.accountError || loginError(); }
     async function readLikes(read) {
@@ -193,7 +274,7 @@
       if (!resources.includes(name)) throw new TypeError("Unknown library resource: " + name);
       const cancellation = cancellations.get(name);
       if (name === "playlist") selectedPlaylist = String(key);
-      await initialize();
+      await (accountResources.has(name) ? ensureVerified() : initialize());
       if (disposed || cancellation !== cancellations.get(name) || (name === "playlist" && selectedPlaylist !== String(key))) return;
       const within = name === "playlistSearch", playlistId = within ? String(key.id) : null;
       const keyword = within ? String(key.keyword).trim() : searches.includes(name) ? String(key).trim() : "";
@@ -303,7 +384,7 @@
       }
     }
     async function destinations() {
-      await initialize(); requireAccount();
+      await ensureVerified(); requireAccount();
       const epoch = generation, items = [];
       let offset = 0;
       for (;;) {
@@ -343,7 +424,7 @@
         return ["cloud", "playlist", "liked", "search", "playlistSearch", "artist", "artistSongs", "album", ...modes]
           .map(name => state[name].items.find(match)).find(Boolean) || (includeQueue ? player.getState().queue.find(match) : undefined);
       },
-      dispose() { disposed = true; ++generation; for (const name of jobs.keys()) invalidate(name); listeners.clear(); reads.clear(); release(); },
+      dispose() { disposed = true; retryWake?.(); ++generation; for (const name of jobs.keys()) invalidate(name); listeners.clear(); reads.clear(); release(); },
     };
   }
   ns._createLibrarySession = create;
