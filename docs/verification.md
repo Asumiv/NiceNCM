@@ -15,8 +15,8 @@ npm test
 
 - `test/framework.test.mjs`：DOM 就绪顺序、插件失败隔离与重试、停用开关与生命周期事件；
 - `test/runtime.test.mjs`：插件清单校验、本地插件加载/隔离、目标页过滤与 `build/runtime.js` 一致性；
-- `test/plugin-api.test.mjs`：压缩包内存解压热重载、目录穿越拒绝、权限校验、文件读写与目录监听；
-- `test/sdk.test.mjs`：SDK 接口表面、加密接口、歌词与逐字解析、播放会话状态机、SMTC、NowPlaying、托盘菜单、迷你播放器、窗口圆角/8 向缩放、听歌报告、评论、音乐网盘、Apple Music 与 Spotify 主题同步；
+- `test/plugin-api.test.mjs`：压缩包内存解压热重载、目录穿越拒绝、插件包导入/卸载、第三方主题注册/自动注销、自定义 CSS、权限校验、文件读写与目录监听；
+- `test/sdk.test.mjs`：SDK 接口表面、加密接口、歌词与逐字解析、播放会话状态机、SMTC、动态内部桥接端口与可配置 NowPlaying 端口、托盘菜单、迷你播放器、窗口圆角/8 向缩放、听歌报告、评论、音乐网盘、Apple Music 听歌报告与外观细项设置及 Spotify 主题同步；
 - `test/lyrics-fallback.test.mjs`：原版在线/网盘缺失歌词与主题歌词的 LRCLIB 补全、404 负缓存与 429 退避；
 - `test/update-check.test.mjs`：GitHub Release API、SemVer 比较、Atom 回退、限流冷却与安全打开链接；
 - `test/native.test.mjs`：`msimg32.dll` 导出名与序号与系统 DLL 完全一致。
@@ -33,10 +33,10 @@ npm test
 
 ## 实际客户端验收要点
 
-1. **主题切换**：在原版、Spotify 与 Apple Music 之间来回切换，验证队列/进度持久化、原版音频停止、窗口圆角恢复与控制中心深浅色跟随。
-2. **播放与歌词**：验证 Hi-Res / 无损音源回退、逐字歌词、翻译/音译切换、全屏歌词自动隐藏播放栏以及 LRCLIB 缺失歌词补全。
+1. **主题切换与自定义外观**：在原版、Spotify、Apple Music 及第三方插件主题之间来回切换，验证队列/进度持久化、原版音频停止、窗口圆角恢复、Apple Music 听歌报告/外观细项设置、以及控制中心自定义 CSS 实时注入。
+2. **播放与歌词**：验证 Hi-Res / 无损音源回退、逐字歌词、翻译/音译切换、全屏歌词自动隐藏播放栏与退出全屏还原署名、以及 LRCLIB 缺失歌词补全。
 3. **迷你播放器与托盘**：验证 `Ctrl + Shift + M`、标准/极简模式切换、浅色/深色与强调色同步、最小化到托盘与托盘右键菜单操作。
-4. **SMTC 与 NowPlaying**：验证 Windows 系统媒体卡片切歌/跳转、`node tools/check-nowplaying.mjs` 检查 `/api/query` 与 WebSocket 事件、以及 OBS 文件输出（`title.txt` / `author.txt` / `custom.txt` / `cover.jpg`）。
-5. **本地插件与热重载**：参考 [examples/ApiDemo/README.md](../examples/ApiDemo/README.md) 验证扫描、自动重载、权限授权、文件数据读写与原生调用。
+4. **SMTC 与双端口 NowPlaying**：验证 Windows 系统媒体卡片切歌/跳转（即使外部 9863 端口被占用也不受影响）、NowPlaying 自定义端口监听、`/api/query` 与 WebSocket 事件、以及 OBS 文件输出（`title.txt` / `author.txt` / `custom.txt` / `cover.jpg`）。
+5. **本地插件与生态**：参考 [examples/ApiDemo/README.md](../examples/ApiDemo/README.md) 验证拖拽/选择插件包一键导入、二次确认卸载、扫描、自动重载、权限授权、文件数据读写、第三方主题注册与扩展原生接口调用。
 
 最新界面截图见 [README.md](../README.md)。

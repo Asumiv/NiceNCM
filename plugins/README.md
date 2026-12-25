@@ -62,7 +62,7 @@ plugin.onLoad(({ manifest, sdk, ui }) => {
 
 ## 压缩包与热重载
 
-把 `TrackLog.zip` 或 ZIP 格式的 `TrackLog.plugin` 直接放进 `NiceNCM/Plugins/`。清单可以位于包根目录或一级子目录，入口脚本与清单同层。每包只允许一个清单，最多 256 个条目，所有包声明的解压大小合计最多 16 MiB。运行时在内存里解压，不写回安装目录。不要同时保留同 slug 的文件夹和压缩包。
+在「控制中心 → 插件管理」中点击「选择插件包…」或直接把 `TrackLog.zip` / `TrackLog.plugin` 拖入导入区即可一键安装（导入前会在内存校验清单与脚本）；也可以手动放进 `NiceNCM/Plugins/` 后点击「重新扫描」。已安装的本地插件支持在卡片中二次确认卸载。清单可以位于包根目录或一级子目录，入口脚本与清单同层。每包只允许一个清单，最多 256 个条目，单包导入上限 8 MiB，所有包声明的解压大小合计最多 16 MiB。运行时在内存里解压，不写回安装目录。不要同时保留同 slug 的文件夹和压缩包。
 
 点击「重新扫描」或调用 `await window.NiceNCM.reloadPlugins()`。勾选「自动重载变更」后约每 1.5 秒检查一次。新增插件会加载，删除时会清理，内容相同的插件保持运行。更新时清单解析失败会保留同来源的旧实例，脚本执行失败则显示错误。
 
@@ -96,7 +96,36 @@ plugin.onLoad(async ({ fs, native_plugin }) => {
 | `readFile(path)`、`writeFile(path, data)` | 读出 Blob，写入接受 Blob、ArrayBuffer、Uint8Array 或字符串 |
 | `watchDirectory(path, fn)` | 约每秒比较一次直接子项，变更后回调收到含 name、directory、size、modified 的列表。返回取消函数，可能合并短时间内的多次变化 |
 
-从 `plugin.native_plugin` 或 `betterncm.native_plugin` 调用 `getRegisteredAPIs()` 获取名称列表，用 `call(name)` 调用。两者均返回 Promise。当前 `system.uptime` 返回系统启动以来的毫秒数，`display.primary` 返回主屏幕的 `{ width, height }`。未知名称、无权限或文件操作失败会拒绝 Promise。没有任意 DLL 加载或命令执行入口。
+从 `plugin.native_plugin` 或 `betterncm.native_plugin` 调用 `getRegisteredAPIs()` 获取名称列表，用 `call(name, arg)` 调用。两者均返回 Promise。当前支持：
+- `system.uptime`：返回系统启动以来的毫秒数；
+- `system.platform`：返回 `{ os, arch, dpi }`；
+- `display.primary`：返回主屏幕的 `{ width, height }`；
+- `display.all`：返回所有显示器的位置、尺寸与工作区数组；
+- `clipboard.readText` / `clipboard.writeText`：读写纯文本剪贴板（写入时通过第二参数传入文本或 `{ text }`，单次最大 32K 字符）。
+
+未知名称、无权限或文件操作失败会拒绝 Promise。没有任意 DLL 加载或命令执行入口。
+
+## 注册第三方主题
+
+插件可以通过 `plugin.themes.register(theme)` 注册自定义主题界面，并在控制中心「主题界面」中自动出现对应卡片（插件热重载或卸载时会自动注销）：
+
+```js
+plugin.onLoad(() => {
+  plugin.themes.register({
+    id: 'my-minimal',
+    name: '极简播放',
+    description: '自定义第三方主题示例',
+    apiVersion: plugin.sdk.version,
+    fields: {
+      appearance: { type: 'select', label: '外观', default: 'dark', options: { dark: '深色', light: '浅色' } }
+    },
+    mount({ root, sdk, music, theme }) {
+      root.innerHTML = '<div style="padding:24px;color:#fff">Hello ' + theme.name + '</div>';
+      return () => {};
+    }
+  });
+});
+```
 
 ## 框架接口
 

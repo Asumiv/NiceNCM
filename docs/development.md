@@ -16,8 +16,10 @@
    切换后写入模式标记并重载；下次启动时，NiceNCM 等原文档提交完成后把文档替换为空白
    宿主，通过多主题注册表挂载 `themes/Spotify/theme.js` 或 `themes/AppleMusic/theme.js`。
    如果接管超时、启动中断或缺少存储配置，会自动恢复原版并显示原因。
-5. **NowPlaying**：浏览器进程内的 `native/now_playing.cpp` 在 `127.0.0.1:9863` 启动
-   仅限本机的服务，接收 SDK 的播放状态并对外提供查询/直播文件输出。
+5. **内部桥接与 NowPlaying**：浏览器进程内的 `native/now_playing.cpp` 启动时在 `127.0.0.1:0`
+   绑定操作系统分配的随机空闲回环端口，并通过 `window.__NiceNCMBridgePort` 注入运行时，
+   专供带随机进程令牌的 `/nicencm/*` 内部桥接请求（SMTC、桌面歌词、本地插件、更新检查、窗框等）使用，
+   不再与外部固定端口冲突。NowPlaying 网页 API（`/api/*`）仅在开启时独立绑定用户配置的端口（默认 `9863`）。
 
    `src/sdk/now-playing-transport.js` 通过本机回环 HTTP 连接该服务。
 
@@ -122,8 +124,7 @@ sdk.settings.setPlayback({ reportPlayback: false });
 可以反向跳转。原版仍由网易云处理播放和队列，自定义主题使用 SDK 播放会话。
 
 - `native/smtc.cpp` 在专用线程维护一个无音源的 Windows 媒体会话，音频一直由网易云播放。
-  `src/sdk/smtc.js` 通过已有的本机 9863 端口和进程令牌传输状态及按键。若端口被占用，
-  NiceNCM 的精确同步不可用。
+  `src/sdk/smtc.js` 通过随机分配的本机回环桥接端口和进程令牌传输状态及按键，不受外部 9863 端口占用影响。
 - 时间线以毫秒传输。播放时由 Windows 推进时钟，进度事件每约两秒校准一次，
   偏差达到 300 毫秒、跳转或播放状态变化时立即更新。切换页面和歌曲时丢弃旧命令。
 - `src/sdk/original-media.js` 保留原版的事件处理器。原版首次启动仍暂停时，先按播放条估算
@@ -136,8 +137,8 @@ sdk.settings.setPlayback({ reportPlayback: false });
 
 ## NowPlaying 服务
 
-从「控制中心 → 主题界面」中当前使用主题卡片（Spotify 或 Apple Music）的「主题设置 → NowPlaying」可分别开关两项，**默认均关闭**。
-开启后服务仍在 `127.0.0.1:9863`，只接受本机连接；关闭网页 API 后 `/api/*` 返回 403 并断开
+从「控制中心 → 主题界面」中当前使用主题卡片的「主题设置 → NowPlaying」可分别开关网页 API 与文件输出，**默认均关闭**。
+开启网页 API 后服务仅监听 `127.0.0.1:<端口>`（默认 `9863`，可在设置中改为 `1024–65535` 任意端口）；关闭网页 API 后释放外部监听端口并断开
 已有 WebSocket，关闭文件输出会删除生成的输出文件。
 
 - **网页 API**
@@ -174,10 +175,10 @@ native/
   proxy.cpp/.h         System32\msimg32.dll 加载与 5 个导出函数转发
   msimg32.def          DLL 导出表定义
   cef_hooks.cpp/.h     CEF 浏览器创建 / on_load_start Hook 与运行时注入
-  now_playing.cpp/.h   仅回环 HTTP/WebSocket 服务、文件输出、异步封面下载与内部桥接路由
+  now_playing.cpp/.h   随机端口内部鉴权桥接与独立可配置端口的 NowPlaying HTTP/WebSocket 及文件输出
   chinese_text.h       基于 Win32 LCMapStringEx 的 UTF-8 繁转简工具
   smtc.cpp/.h          Windows SMTC（WinRT）原生媒体会话
-  plugins.cpp/.h       本地插件目录扫描、插件数据文件读写与原生白名单接口
+  plugins.cpp/.h       本地插件目录扫描、包导入/卸载、插件数据文件读写与原生白名单接口
   update_check.cpp/.h  GitHub Release 检查、Atom 回退与系统浏览器打开
   window_frame.cpp/.h  窗口圆角、DPI 与全屏边界控制
   json_fields.h        轻量 JSON 字段提取工具
@@ -189,8 +190,8 @@ src/
   sdk/                 音乐 SDK（api、player、playback、lyrics、cloud-lyrics、library、cache、smtc、...）
   ui/                  多主题接管前端、控制中心、迷你播放器、托盘菜单与本地文件接管
 themes/
-  Spotify/             Spotify 主题、评论面板与设置字段
-  AppleMusic/          Apple Music 主题、沉浸歌词页与样式
+  Spotify/             Spotify 主题入口、样式、听歌报告、歌词、队列、浏览、曲库、菜单与评论模块
+  AppleMusic/          Apple Music 主题、沉浸歌词页、听歌报告与样式
 plugins/NiceNCM/       共用顶栏按钮、状态面板与控制中心入口
 examples/ApiDemo/      官方插件自检示例
 installer/             Windows WPF 安装器源码（C# / XAML / manifest / 构建脚本）
@@ -224,9 +225,9 @@ npm test
 
 - `test/framework.test.mjs`：DOM 就绪、插件顺序、失败隔离、重试、页面过滤、事件；
 - `test/runtime.test.mjs`：清单加载、目录穿越/重复校验、目标页过滤、产物一致性；
-- `test/plugin-api.test.mjs`：压缩包热重载、权限校验、插件数据读写与目录监听；
+- `test/plugin-api.test.mjs`：压缩包热重载、插件包导入/卸载、第三方主题注册清理、自定义 CSS、权限校验、插件数据读写与目录监听；
 - `test/sdk.test.mjs`：SDK 接口表面、账号/搜索/歌单/推荐/网盘/评论网络、歌词/逐字、播放/暂停/进度/
-  音量/收藏/自动切歌、听歌报告、SMTC、NowPlaying、托盘/迷你播放器、界面切换保护、主题设置与 Apple Music 同步；
+  音量/收藏/自动切歌、听歌报告、SMTC、动态桥接端口与可配置 NowPlaying 端口、托盘/迷你播放器、界面切换保护、主题设置与 Apple Music 听歌报告及外观设置；
 - `test/lyrics-fallback.test.mjs`：原版在线歌词、音乐网盘与主题歌词的 LRCLIB 补全与缓存策略；
 - `test/update-check.test.mjs`：SemVer 比较、缓存、限流退避、Atom 回退与安全链接校验；
 - `test/native.test.mjs`：x64 PE 导出表/序号一致性；
