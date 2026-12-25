@@ -1,5 +1,25 @@
 # 更新日志
 
+## [v0.15.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.15.0)
+
+### 歌单管理、可交互听歌报告与快捷键
+- **双主题歌单管理闭环**：Spotify 与 Apple Music 主题均支持直接新建公开/隐私歌单、二次确认删除自建歌单（自动保护「我喜欢的音乐」）以及收藏/取消收藏他人歌单。
+- **听歌报告直达交互**：双主题听歌报告的榜单、焦点卡、单曲统计与回忆卡片支持点击曲目直接播放、点击歌手直达歌手页，并补齐在线歌手 ID 统计与文档截图。
+- **控制中心自定义快捷键**：在「控制中心 → 快捷键」中支持点击录制自定义界面与播放快捷键，内置冲突检测与一键恢复默认。
+
+### 插件生态与主题模块化
+- **冻结版 SDK v1.0 契约与主题示例**：标记 `sdk.apiContractVersion = "1.0"`，对外暴露只读 `sdk.listening` 与 `sdk.recentTracks`，支持插件 `min_nicencm_version` 最低版本校验，并新增第三方主题模板 `examples/ThemeDemo`。
+- **Spotify 主题进一步模块化**：将 Spotify 样式（面板、歌词、报告）与界面组件（窗口壳、播放栏、歌单弹窗）拆分至独立模块，并补齐顶栏主页直达按钮与交互验证。
+
+### 网络容错与稳定性修复
+- **Aegis 初始化失败与 `/eapi/` 自动降级**：修复直启主题模式下因本地 Aegis 公钥缺失/过期或 `network.initAegis` 返回非 0 导致的 `desktop network initialization failed` 断网问题——补齐 3.1.46 默认参数与 5 秒超时保护、在重复初始化非 0 时先探测 `aegisEncrypt`、监听原生 `network.onEncryptStateChange` 事件，并在 Aegis 不可用或只读 `/xeapi/` 请求失败时通过原生 `channel.serialData` 自动降级到 `/eapi/`（严格禁止写接口二次重放，且不读取登录凭证 Cookie）。
+- **同步与界面边界保护**：歌单同步补齐 `ENCRYPT_UNAVAILABLE`、`INVALID_RESPONSE`、`BRIDGE_UNAVAILABLE` 瞬态重试；修复歌手关注状态的空指针风险、Apple Music 网络报错友好中文提示以及双主题快捷键空目标保护。
+
+### 安装与更新
+保存播放进度并退出网易云音乐，运行 [NiceNCM-v0.15.0-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v0.15.0/NiceNCM-v0.15.0-Installer.exe)（Windows x64）。如有其他插件使用安装目录中的同名 DLL，请先自行备份。
+
+[查看自 v0.14.0 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v0.14.0...v0.15.0)
+
 ## [v0.14.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.14.0)
 
 ### 双主题听歌报告风格焕新
