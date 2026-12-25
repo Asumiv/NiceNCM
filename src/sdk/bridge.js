@@ -32,6 +32,7 @@
   // per event and remove only our JS listeners when a playback session ends.
   var events = Object.create(null);
   const trayEvent = "trayicon.onrightclick";
+  const sqlEvent = "storage.onexecsqldone";
   let trayChannel;
 
   // Both frontends can load in one CEF context. Native may retain every
@@ -43,6 +44,7 @@
     if (trayChannel === channel) return true;
     const register = channel.registerCall;
     let bound = false, result, original;
+    let sqlBound = false, sqlResult, sqlOriginal;
     function dispatch(...args) {
       if (channel !== trayChannel) return;
       const listeners = events[trayEvent];
@@ -51,9 +53,27 @@
         try { fn(...args); } catch (error) { namespace.log?.(error.message); }
       });
     }
+    function dispatchSql(...args) {
+      if (channel !== trayChannel) return;
+      const listeners = events[sqlEvent];
+      if (listeners?.size) {
+        listeners.forEach(fn => {
+          try { fn(...args); } catch (error) { namespace.log?.(error.message); }
+        });
+        return;
+      }
+      if (!namespace._entry?.active) return sqlOriginal?.apply(this, args);
+    }
     Object.defineProperty(dispatch, "_from", { value: "websdk" });
+    Object.defineProperty(dispatchSql, "_from", { value: "websdk" });
     channel.registerCall = function (event, callback, ...extra) {
-      if (event === "storage.onexecsqldone" && namespace._entry?.active && !callback?._nicencmBridge) return;
+      if (event === sqlEvent && typeof callback === "function") {
+        if (!callback._nicencmBridge) sqlOriginal = callback;
+        if (sqlBound) return sqlResult;
+        sqlResult = register.call(this, event, dispatchSql, ...extra);
+        sqlBound = true;
+        return sqlResult;
+      }
       if (event !== trayEvent || typeof callback !== "function")
         return Reflect.apply(register, this, arguments);
       if (!callback._nicencmBridge) original = callback;

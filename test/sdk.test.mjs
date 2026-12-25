@@ -2045,7 +2045,7 @@ test('存在登录 Cookie 或首次接管时短暂返回空账号会自动重试
   await session.dispose();
 });
 
-test('原版快照缺少 hostResource 时仍可恢复 host 账号，且接管模式防止原版覆盖 SQL 回调', async () => {
+test('原版快照缺少 hostResource 时仍可恢复 host 账号，且外层包装 registerCall 后 SQL 缓存仍正常响应', async () => {
   const env = await boot();
   const app = env.window.NiceNCM;
   app._entry = Object.freeze({
@@ -2053,7 +2053,11 @@ test('原版快照缺少 hostResource 时仍可恢复 host 账号，且接管模
     storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
   });
   app._native.routeSpotifyTray();
-  const rawRegister = env.window.channel.registerCall;
+  // Simulate CloudMusic's outer registerCall wrapper stripping custom properties from callbacks.
+  const wrappedRegister = env.window.channel.registerCall;
+  env.window.channel.registerCall = function (event, callback, ...extra) {
+    return wrappedRegister.call(this, event, (...args) => callback(...args), ...extra);
+  };
   let originalExecHandlerCalled = false;
   const origCall = env.window.channel.call;
   env.window.channel.call = function (name, callback, args) {
@@ -2072,9 +2076,14 @@ test('原版快照缺少 hostResource 时仍可恢复 host 账号，且接管模
     }
     return origCall.call(this, name, callback, args);
   };
-  // Attempt by a lingering original script to register storage.onexecsqldone should be ignored.
-  rawRegister.call(env.window.channel, 'storage.onexecsqldone', () => { originalExecHandlerCalled = true; });
+  // Attempt by a lingering original script to register storage.onexecsqldone before or after should not break SQL.
+  env.window.channel.registerCall('storage.onexecsqldone', () => { originalExecHandlerCalled = true; });
   const snapshot = await app.sdk.librarySnapshots.original();
   assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), { account: { userId: '42', nickname: '原版用户' } });
   assert.equal(originalExecHandlerCalled, false, '接管模式下非 NiceNCM 回调不得接管 storage.onexecsqldone');
+  // Late registration by original script after NiceNCM subscribed must still route to NiceNCM.
+  env.window.channel.registerCall('storage.onexecsqldone', () => { originalExecHandlerCalled = true; });
+  const snapshotAgain = await app.sdk.librarySnapshots.original();
+  assert.deepEqual(JSON.parse(JSON.stringify(snapshotAgain)), { account: { userId: '42', nickname: '原版用户' } });
+  assert.equal(originalExecHandlerCalled, false);
 });
