@@ -290,6 +290,50 @@
     return playlistManipulateTrack(playlistValue, songValue, "del");
   }
 
+  async function playlistCreate(name, options) {
+    if (typeof name !== "string" || !name.trim() || name.trim().length > 40)
+      throw new TypeError("playlist name must be a nonempty string of at most 40 characters");
+    options = options || {};
+    if (options.privacy !== undefined && typeof options.privacy !== "boolean")
+      throw new TypeError("privacy must be a boolean");
+    var userId = (await accountGetCurrent()).userId;
+    var trimmed = name.trim();
+    var response = await send("/api/playlist/create", {
+      name: trimmed,
+      privacy: options.privacy ? "10" : "0",
+      type: "NORMAL"
+    });
+    await cache.clear(userId).catch(function () {});
+    var created = response.playlist || (response.id ? { id: response.id, name: trimmed } : null);
+    if (!created || !created.id) throw new Error("创建歌单失败，未返回歌单 ID");
+    return created;
+  }
+
+  async function playlistRemove(playlistValue) {
+    var playlistId = id(playlistValue, "playlist ID");
+    var userId = (await accountGetCurrent()).userId;
+    var playlist = await playlistGet(playlistId);
+    if (!isCreated(playlist, userId)) throw playlistOwnershipError();
+    if (Number(playlist.specialType) === 5) {
+      var protectedErr = new Error("cannot delete the account's liked songs playlist");
+      protectedErr.name = "NiceNCMError";
+      protectedErr.code = "PLAYLIST_PROTECTED";
+      throw protectedErr;
+    }
+    await send("/api/playlist/remove", { ids: "[" + playlistId + "]" });
+    await cache.clear(userId).catch(function () {});
+    return { id: playlistId, removed: true };
+  }
+
+  async function playlistSubscribe(playlistValue, subscribed) {
+    var playlistId = id(playlistValue, "playlist ID");
+    if (typeof subscribed !== "boolean") throw new TypeError("subscribed must be a boolean");
+    var userId = (await accountGetCurrent()).userId;
+    await send("/api/playlist/" + (subscribed ? "subscribe" : "unsubscribe"), { id: playlistId });
+    await cache.clear(userId).catch(function () {});
+    return subscribed;
+  }
+
   async function playlistGetLiked() {
     var userId = (await accountGetCurrent()).userId;
     var offset = 0;
@@ -496,12 +540,37 @@
     });
   }
 
+  function openListeningReadonly(owner) {
+    var target = owner != null && String(owner).trim() ? String(owner).trim() : (cacheOwner || "guest");
+    var store = namespace._listening.create(root.localStorage, target);
+    return Object.freeze({
+      period: function (kind, date, selected) { return store.period(kind, date, selected); },
+      month: function (year, index, selected) { return store.month(year, index, selected); },
+      history: function () { return store.history(); }
+    });
+  }
+
+  function listRecentTracks(owner) {
+    var target = owner != null && String(owner).trim() ? String(owner).trim() : (cacheOwner || "guest");
+    if (typeof namespace._recentTracks !== "function") return [];
+    return namespace._recentTracks(root.localStorage, target).list().slice();
+  }
+
   namespace._currentMusicAccountId = function () { return cacheOwner; };
   namespace.sdk = Object.freeze({
     whenReady: namespace.whenReady,
     version: 17,
+    apiContractVersion: "1.0",
     cloud: namespace._cloud,
     comments: namespace._comments,
+    listening: Object.freeze({
+      dayKey: namespace._listening.dayKey,
+      bounds: namespace._listening.bounds,
+      open: openListeningReadonly
+    }),
+    recentTracks: Object.freeze({
+      list: listRecentTracks
+    }),
     account: Object.freeze({ getCurrent: accountGetCurrent }),
     artists: Object.freeze({
       get: artistGet, getSongs: artistSongs, getAlbums: artistAlbums, getSimilar: artistSimilar,
@@ -563,6 +632,9 @@
     playlists: Object.freeze({
       search: (keyword, options) => searchCatalog("playlist", keyword, options),
       get: playlistGet,
+      create: playlistCreate,
+      remove: playlistRemove,
+      subscribe: playlistSubscribe,
       listByUser: playlistListByUser,
       listCreated: playlistListCreated,
       listSubscribed: playlistListSubscribed,

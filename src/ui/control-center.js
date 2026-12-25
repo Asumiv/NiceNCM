@@ -11,6 +11,7 @@
       ['themes','主题界面','M3 4h18v14H3zM3 9h18M9 9v9M9 21h6'],
       ['plugins','插件管理','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7'],
       ['options','偏好设置','M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z'],
+      ['shortcuts','快捷键','M3 6h18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm3 4h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10'],
       ['updates','版本更新','M20 10a8 8 0 1 0-1 6M20 4v6h-6M12 16V8m-3 3 3-3 3 3']
     ];
     const icon = path => '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+path+'"/></svg>';
@@ -158,6 +159,19 @@
       #mini-reset, #dl-reset { flex:none; border-radius:8px; padding:6px 13px; font-size:12.5px }
       .cc-stepper { display:flex; align-items:center; gap:6px; flex:none }
       .cc-stepper button { border-radius:8px; padding:5px 11px; font-size:12.5px }
+      .cc-shortcut-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--line) }
+      .cc-shortcut-row:first-of-type { border-top:0 }
+      .cc-shortcut-copy { min-width:0; flex:1; display:flex; flex-direction:column; gap:2px }
+      .cc-shortcut-copy strong { font-size:13.5px; font-weight:600 }
+      .cc-shortcut-copy small { font-size:12px; color:var(--dim) }
+      .cc-shortcut-ops { display:flex; align-items:center; gap:6px; flex:none }
+      #control-center .cc-keycap { min-width:126px; padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:inherit; font:600 12.5px/1.3 Consolas,"Cascadia Mono",monospace; text-align:center; justify-content:center }
+      #control-center .cc-keycap:hover { border-color:var(--accent) }
+      #control-center .cc-keycap.is-recording { border-color:var(--accent); background:var(--tint); color:var(--accent) }
+      #control-center .cc-keycap.is-empty { color:var(--dim); font-weight:500 }
+      #control-center .cc-key-reset { padding:5px 9px; border-radius:7px; font-size:12px; color:var(--dim); background:#8881 }
+      #control-center .cc-key-reset:hover:not(:disabled) { color:inherit; background:#8882 }
+      .cc-shortcut-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:6px }
       #cc-error { color:var(--accent) }
       #control-center .update { border:0; padding:0; margin:0 }
       #control-center .update .row { padding:20px; gap:12px; flex-wrap:wrap; background:var(--track); border-radius:12px; margin-bottom:16px }
@@ -265,6 +279,19 @@
             </div>
             <small role="status" id="save-status" hidden></small>
           </div>
+        </div>
+        <div id="cc-page-shortcuts" data-screen="shortcuts" hidden>
+          <div class="cc-box" id="cc-global-hotkeys-box" hidden>
+            <div class="cc-line"><b>系统全局热键</b><small id="cc-global-status"></small></div>
+            <button role="switch" id="cc-global-enabled">启用全局播放快捷键</button>
+            <button role="switch" id="cc-media-keys">响应键盘多媒体按键</button>
+          </div>
+          <div class="cc-box">
+            <div class="cc-line"><b>界面与播放快捷键</b><button type="button" id="cc-shortcuts-reset-all" class="cc-action">恢复默认</button></div>
+            <p class="cc-note" style="margin:6px 0 10px">点击快捷键胶囊后直接按下新组合键（需带 Ctrl / Alt / Win 或功能键 F1–F12）；按 Esc 取消，按 Backspace 清空。</p>
+            <div id="cc-shortcuts-list"></div>
+          </div>
+          <small id="cc-shortcut-status" role="status"></small>
         </div>
         <div id="cc-page-updates" data-screen="updates" hidden>
           <div class="update">
@@ -557,7 +584,147 @@
         list.appendChild(card);
       }
     }
+    let recordingShortcut = null, globalPlayerControls = null;
+    function stopShortcutCapture() {
+      if (!recordingShortcut) return;
+      recordingShortcut = null;
+      app._appShortcuts?.setCapturing?.(false);
+      app.sdk?.shortcuts?.captureShortcut?.(false);
+      window.removeEventListener('keydown', onRecordKey, true);
+    }
+    function onRecordKey(event) {
+      if (!recordingShortcut) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const targetId = recordingShortcut;
+      if (event.key === 'Escape') {
+        stopShortcutCapture();
+        renderShortcuts();
+        $('#cc-shortcut-status').textContent = '已取消录制';
+        return;
+      }
+      if ((event.key === 'Backspace' || event.key === 'Delete') && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey) {
+        try {
+          app._appShortcuts.set(targetId, null);
+          error.textContent = '';
+          $('#cc-shortcut-status').textContent = '已清空该快捷键';
+        } catch (cause) {
+          error.textContent = cause?.message || '无法清空快捷键';
+        }
+        stopShortcutCapture();
+        renderShortcuts();
+        return;
+      }
+      const binding = app._appShortcuts?.fromEvent?.(event);
+      if (!binding) return;
+      try {
+        app._appShortcuts.set(targetId, binding);
+        error.textContent = '';
+        $('#cc-shortcut-status').textContent = '已保存：' + app._appShortcuts.formatBinding(binding);
+      } catch (cause) {
+        error.textContent = cause?.message || '快捷键保存失败';
+      }
+      stopShortcutCapture();
+      renderShortcuts();
+    }
+    function renderShortcuts() {
+      const container = $('#cc-shortcuts-list');
+      if (!container || !app._appShortcuts) return;
+      const items = app._appShortcuts.list();
+      container.innerHTML = '';
+      for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'cc-shortcut-row';
+        const copy = document.createElement('div');
+        copy.className = 'cc-shortcut-copy';
+        copy.innerHTML = '<strong>' + esc(item.label) + '</strong><small>' + esc(item.description) + '</small>';
+        const ops = document.createElement('div');
+        ops.className = 'cc-shortcut-ops';
+        const keyBtn = document.createElement('button');
+        keyBtn.type = 'button';
+        const isRec = recordingShortcut === item.id;
+        keyBtn.className = 'cc-keycap' + (isRec ? ' is-recording' : '') + (!item.binding && !isRec ? ' is-empty' : '');
+        keyBtn.dataset.shortcutId = item.id;
+        keyBtn.textContent = isRec ? '请按下快捷键…' : item.formatted;
+        keyBtn.onclick = () => {
+          error.textContent = '';
+          if (recordingShortcut === item.id) {
+            stopShortcutCapture();
+            renderShortcuts();
+            return;
+          }
+          stopShortcutCapture();
+          recordingShortcut = item.id;
+          app._appShortcuts.setCapturing(true);
+          app.sdk?.shortcuts?.captureShortcut?.(true);
+          window.addEventListener('keydown', onRecordKey, true);
+          $('#cc-shortcut-status').textContent = '正在为「' + item.label + '」录制快捷键…';
+          renderShortcuts();
+        };
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'cc-key-reset';
+        resetBtn.textContent = '重置';
+        resetBtn.disabled = !item.customized;
+        resetBtn.onclick = () => {
+          stopShortcutCapture();
+          try {
+            app._appShortcuts.reset(item.id);
+            error.textContent = '';
+            $('#cc-shortcut-status').textContent = '已恢复「' + item.label + '」默认快捷键';
+          } catch (cause) {
+            error.textContent = cause?.message || '重置失败';
+          }
+          renderShortcuts();
+        };
+        ops.append(keyBtn, resetBtn);
+        row.append(copy, ops);
+        container.appendChild(row);
+      }
+    }
+    async function refreshGlobalHotkeys() {
+      const box = $('#cc-global-hotkeys-box');
+      if (!box || typeof app.sdk?.shortcuts?.getPlayerControls !== 'function') return;
+      try {
+        globalPlayerControls = await app.sdk.shortcuts.getPlayerControls();
+        box.hidden = false;
+        $('#cc-global-enabled').setAttribute('aria-checked', String(!!globalPlayerControls.globalEnabled));
+        $('#cc-media-keys').setAttribute('aria-checked', String(!!globalPlayerControls.mediaKeysEnabled));
+        $('#cc-global-status').textContent = globalPlayerControls.globalEnabled ? '已启用' : '已关闭';
+      } catch (_) {
+        box.hidden = true;
+      }
+    }
+    async function toggleGlobalHotkeyFlag(field) {
+      if (!globalPlayerControls || typeof app.sdk?.shortcuts?.savePlayerControls !== 'function') return;
+      try {
+        globalPlayerControls = await app.sdk.shortcuts.savePlayerControls({
+          ...globalPlayerControls,
+          [field]: !globalPlayerControls[field]
+        });
+        error.textContent = '';
+        $('#cc-global-enabled').setAttribute('aria-checked', String(!!globalPlayerControls.globalEnabled));
+        $('#cc-media-keys').setAttribute('aria-checked', String(!!globalPlayerControls.mediaKeysEnabled));
+        $('#cc-global-status').textContent = globalPlayerControls.globalEnabled ? '已启用' : '已关闭';
+      } catch (cause) {
+        error.textContent = cause?.message || '无法保存全局热键设置';
+      }
+    }
+    $('#cc-global-enabled').onclick = () => toggleGlobalHotkeyFlag('globalEnabled');
+    $('#cc-media-keys').onclick = () => toggleGlobalHotkeyFlag('mediaKeysEnabled');
+    $('#cc-shortcuts-reset-all').onclick = () => {
+      stopShortcutCapture();
+      try {
+        app._appShortcuts?.resetAll?.();
+        error.textContent = '';
+        $('#cc-shortcut-status').textContent = '已恢复全部默认快捷键';
+      } catch (cause) {
+        error.textContent = cause?.message || '重置失败';
+      }
+      renderShortcuts();
+    };
     function navigate(id) {
+      stopShortcutCapture();
       page = id;
       error.textContent = '';
       $('h2').textContent = pages.find(item => item[0] === id)[1];
@@ -568,6 +735,7 @@
       for (const view of dialog.querySelectorAll('[data-screen]')) view.hidden = view.dataset.screen !== id;
       $('.cc-body').scrollTop = 0;
       if (id === 'plugins') renderPlugins();
+      if (id === 'shortcuts') { renderShortcuts(); refreshGlobalHotkeys(); }
       if (id === 'updates') readUpdates();
     }
     for (const button of dialog.querySelectorAll('[data-page]')) button.onclick = () => navigate(button.dataset.page);
@@ -646,6 +814,7 @@
     function setDark(dark) { dialog.classList.toggle('dark',dark); }
     function notify(tag) { $('.cc-dot').hidden = !tag; }
     function hide() {
+      stopShortcutCapture();
       if (!panel.hidden) return;
       if (dialog.open) dialog.close();
       panel.hidden = false;

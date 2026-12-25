@@ -77,7 +77,8 @@ await session.dispose();
 | `sdk.songs` | 详情、批量、搜索、热搜 `hotSearches`、歌词、喜欢列表/状态、取播放地址（`standard/exhigh/lossless/hires/jyeffect/vivid/jymaster/sky`） |
 | `sdk.artists` | 详情及热门歌曲 `get`、分页 `getSongs` / `getAlbums`、相似歌手 `getSimilar`、粉丝与关注状态 `getStats`、关注操作 `setFollowed`、搜索 `search` |
 | `sdk.albums` | 专辑信息与曲目 `get`、搜索 `search` |
-| `sdk.playlists` | 详情、分页、已创建/已收藏列表（`listCreated` / `listSubscribed`）、喜欢歌单、增删曲目、分片同步与断点缓存、歌单内搜索、在线歌单搜索 |
+| `sdk.playlists` | 详情、分页、新建/删除自建歌单（`create` / `remove`）、收藏/取消收藏歌单（`subscribe`）、已创建/已收藏列表（`listCreated` / `listSubscribed`）、喜欢歌单、增删曲目、分片同步与断点缓存、歌单内搜索、在线歌单搜索 |
+| `sdk.listening` / `sdk.recentTracks` | 公开只读本机听歌统计（`open(owner)`、`dayKey`、`bounds`）与本机最近播放列表（`list(owner)`），供第三方主题直接构建报告视图 |
 | `sdk.cloud` | `list({ offset, limit })` 分页读取音乐网盘，`select(items, query, order)` 搜索和排序 |
 | `sdk.comments` | 热门、最新、楼中楼、点赞、发表评论、回复和删除自己的评论 |
 | `sdk.recommendations` | 每日推荐、推荐歌单、私人雷达、私人漫游、心动模式 |
@@ -87,13 +88,13 @@ await session.dispose();
 | `sdk.persistence` | 队列、曲目、进度、音量的账号级恢复；默认恢复后暂停 |
 | `sdk.settings` | 播放设置（`getPlayback/setPlayback`）与 NowPlaying 开关（`getNowPlaying/setNowPlaying`） |
 | `sdk.cache` / `sdk.librarySnapshots` / `sdk.audioCache` | 原生 SQLite 曲库缓存、歌单快照、账号快照与音频缓存查询 |
-| `sdk.shortcuts` / `sdk.window` / `sdk.systemMedia` | 全局快捷键、托盘与窗口控制、系统媒体卡片、标题栏缩略图 |
+| `sdk.shortcuts` / `sdk.window` / `sdk.systemMedia` | 全局快捷键开关、应用级自定义快捷键与防冲突录制（`sdk.shortcuts.app`）、托盘与窗口控制、系统媒体卡片、标题栏缩略图 |
 | `sdk.themeSettings` | 主题声明式设置字段的读取、校验、持久化与订阅 |
 | `sdk.presentation` / `sdk.artwork` / `sdk.coverColors` | 歌曲文本/封面展示辅助、封面 URL 规范化与封面取色 |
 | `sdk.nowPlaying` | NowPlaying 服务状态与订阅（另见下节） |
 
 SDK 的内部入口包括 `_native`、`_transport`、`_libraryCache` 和 `_lyricSession`。
-所有公开对象都冻结，异步方法的参数校验失败会以 `TypeError/RangeError` 或带
+所有公开对象都冻结（`sdk.apiContractVersion === "1.0"`），异步方法的参数校验失败会以 `TypeError/RangeError` 或带
 `code` 的 `NiceNCMError` 拒绝。
 
 ### 歌曲评论

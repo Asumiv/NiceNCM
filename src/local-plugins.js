@@ -129,6 +129,16 @@ function unpack(data, budget) {
     .map(name => [name.slice(prefix.length), decoder.decode(entries[name])])];
 }
 
+function compareSemver(a, b) {
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const diff = (pa[i] || 0) - (pb[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 function parse([folder, raw, files], budget) {
   if (raw === null && typeof files === 'string') {
     [raw, files] = unpack(files, budget);
@@ -140,6 +150,14 @@ function parse([folder, raw, files], budget) {
       !['name', 'version'].every(key => typeof manifest[key] === 'string' && manifest[key].trim()) ||
       (manifest.description != null && typeof manifest.description !== 'string'))
     throw new Error('请检查 manifest_version、name、version 和 description');
+  if (manifest.min_nicencm_version !== undefined) {
+    const minVer = typeof manifest.min_nicencm_version === 'string' ? manifest.min_nicencm_version.trim() : '';
+    if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(minVer))
+      throw new Error('min_nicencm_version 须为 X.Y.Z 版本格式');
+    const hostVer = app.getStatus('NiceNCM')?.manifest?.version || app.version;
+    if (hostVer && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(hostVer) && compareSemver(hostVer, minVer) < 0)
+      throw new Error('需要 NiceNCM v' + minVer + ' 或更高版本（当前 v' + hostVer + '）');
+  }
   if (manifest.permissions !== undefined && (!Array.isArray(manifest.permissions) ||
       manifest.permissions.some(name => !['fs', 'native'].includes(name))))
     throw new Error('permissions 仅支持 fs 和 native');

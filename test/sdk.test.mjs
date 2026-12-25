@@ -2087,3 +2087,145 @@ test('原版快照缺少 hostResource 时仍可恢复 host 账号，且外层包
   assert.deepEqual(JSON.parse(JSON.stringify(snapshotAgain)), { account: { userId: '42', nickname: '原版用户' } });
   assert.equal(originalExecHandlerCalled, false);
 });
+
+test('歌单管理闭环：支持新建公开/隐私歌单、删除自建歌单、保护喜欢歌单与收藏/取消收藏他人歌单', async () => {
+  const calls = [];
+  const base = createApi();
+  const env = await boot({
+    api(path, params) {
+      calls.push({ path, params });
+      if (path === '/api/playlist/create') {
+        return { code: 200, id: 9527, playlist: { id: 9527, name: params.name, privacy: Number(params.privacy), creator: { userId: 42 }, subscribed: false, trackCount: 0 } };
+      }
+      if (path === '/api/playlist/remove') return { code: 200 };
+      if (path === '/api/playlist/subscribe' || path === '/api/playlist/unsubscribe') return { code: 200 };
+      return base(path, params);
+    }
+  });
+  const sdk = env.window.NiceNCM.sdk;
+  const created = await sdk.playlists.create('深夜循环', { privacy: true });
+  assert.equal(created.id, 9527);
+  assert.equal(created.name, '深夜循环');
+  assert.ok(calls.some(c => c.path === '/api/playlist/create' && c.params.privacy === '10'));
+
+  await assert.rejects(() => sdk.playlists.create('   '), /nonempty string/);
+  await assert.rejects(() => sdk.playlists.remove(9000), err => err.code === 'PLAYLIST_PROTECTED');
+
+  const removed = await sdk.playlists.remove(9001);
+  assert.equal(removed.removed, true);
+  assert.ok(calls.some(c => c.path === '/api/playlist/remove' && c.params.ids === '[9001]'));
+
+  assert.equal(await sdk.playlists.subscribe(8888, true), true);
+  assert.equal(await sdk.playlists.subscribe(8888, false), false);
+  assert.ok(calls.some(c => c.path === '/api/playlist/subscribe' && c.params.id === '8888'));
+  assert.ok(calls.some(c => c.path === '/api/playlist/unsubscribe' && c.params.id === '8888'));
+});
+
+test('听歌报告可交互化：在线统计记录歌手 ID，点击报告曲目直达播放、点击歌手跳转歌手页', async () => {
+  const { window } = await boot();
+  let now = new Date(2026, 11, 20, 20, 0, 0).getTime();
+  const saved = new Map();
+  const storage = {
+    getItem: k => saved.get(k) ?? null,
+    setItem: (k, v) => saved.set(k, String(v)),
+    removeItem: k => saved.delete(k),
+    key: i => Array.from(saved.keys())[i] ?? null,
+    get length() { return saved.size; }
+  };
+  const stats = window.NiceNCM._listening.create(storage, '42', () => now);
+  stats.update({
+    song: { id: 301, name: '夜航船', ar: [{ id: 8801, name: '林深' }], al: { picUrl: 'https://p1.music.126.net/a.jpg' } },
+    playback: { playId: 'p1', songId: '301', status: 'playing', buffering: false }
+  });
+  now += 15000;
+  stats.update(null);
+  const period = stats.period('month', new Date(now));
+  assert.equal(period.artists[0].name, '林深');
+  assert.equal(period.artists[0].id, '8801');
+
+  const played = [], openedArtists = [];
+  const reportSrc = readFileSync(new URL('../themes/AppleMusic/report.js', import.meta.url), 'utf8');
+  const ctx = {
+    window: { NiceNCM: window.NiceNCM, localStorage: storage },
+    Map, Set, Array, Object, Math, Date, Number, String, JSON
+  };
+  vm.runInNewContext(reportSrc, ctx);
+  const main = { innerHTML: '', contains: () => false, querySelector: () => null };
+  const view = ctx.createAppleReport({
+    root: { activeElement: null },
+    main,
+    dialog: { showModal() {}, close() {}, querySelector: () => null },
+    esc: s => String(s ?? ''),
+    icon: () => '<svg></svg>',
+    getModel: () => ({ likes: { loaded: true, ids: new Set() } }),
+    getAccent: () => '#fa233b',
+    isDark: () => true,
+    isActive: () => true,
+    isRecording: () => true,
+    onPlayTrack: item => played.push(item),
+    onOpenArtist: item => openedArtists.push(item)
+  });
+  view.setOwner('42');
+  const html = view.renderHtml();
+  assert.ok(html.includes('data-report-play="301"'), '报告曲目应包含点击播放属性');
+  view.handleClick({ dataset: { reportPlay: '301' } });
+  assert.equal(played.length, 1);
+  assert.equal(played[0].id, '301');
+  view.handleClick({ dataset: { report: 'artists' } });
+  assert.ok(main.innerHTML.includes('data-report-artist="林深"') && main.innerHTML.includes('data-report-artist-id="8801"'), '歌手排行应包含跳转属性与歌手 ID');
+  view.handleClick({ dataset: { reportArtist: '林深', reportArtistId: '8801' } });
+  assert.equal(openedArtists.length, 1);
+  assert.equal(openedArtists[0].name, '林深');
+  assert.equal(openedArtists[0].id, '8801');
+});
+
+test('自定义快捷键支持持久化、冲突检测、录制互斥与恢复默认', async () => {
+  const { window } = await boot();
+  const appShortcuts = window.NiceNCM.sdk.shortcuts.app;
+  assert.equal(appShortcuts.list().length, 6);
+  assert.equal(appShortcuts.matches('miniPlayer', { ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, code: 'KeyM' }), true);
+
+  // Conflict detection against controlCenter (Ctrl+Shift+P)
+  assert.throws(() => appShortcuts.set('miniPlayer', { ctrl: true, shift: true, alt: false, meta: false, code: 'KeyP' }), /已被/);
+  // Reject bare letter without modifier
+  assert.throws(() => appShortcuts.set('miniPlayer', { ctrl: false, shift: false, alt: false, meta: false, code: 'KeyM' }), /修饰键/);
+
+  // Custom binding & persistence
+  let notified = 0;
+  const unsub = appShortcuts.subscribe(() => { notified++; });
+  appShortcuts.set('miniPlayer', { ctrl: true, alt: true, shift: false, meta: false, code: 'KeyK' });
+  assert.equal(notified, 1);
+  assert.equal(appShortcuts.formatBinding(appShortcuts.get('miniPlayer')), 'Ctrl + Alt + K');
+  assert.equal(appShortcuts.matches('miniPlayer', { ctrlKey: true, altKey: true, shiftKey: false, metaKey: false, code: 'KeyK' }), true);
+  assert.equal(appShortcuts.matches('miniPlayer', { ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, code: 'KeyM' }), false);
+
+  // Capturing suppresses normal matching
+  appShortcuts.setCapturing(true);
+  assert.equal(appShortcuts.matches('miniPlayer', { ctrlKey: true, altKey: true, shiftKey: false, metaKey: false, code: 'KeyK' }), false);
+  appShortcuts.setCapturing(false);
+
+  // Clear and resetAll
+  appShortcuts.set('desktopLyrics', null);
+  assert.equal(appShortcuts.get('desktopLyrics'), null);
+  appShortcuts.resetAll();
+  assert.equal(appShortcuts.formatBinding(appShortcuts.get('miniPlayer')), 'Ctrl + Shift + M');
+  assert.equal(appShortcuts.formatBinding(appShortcuts.get('desktopLyrics')), 'Ctrl + Shift + L');
+  unsub();
+});
+
+test('SDK v1.0 公开契约：暴露只读 sdk.listening 与 sdk.recentTracks 且标记 apiContractVersion', async () => {
+  const { window } = await boot();
+  const sdk = window.NiceNCM.sdk;
+  assert.equal(sdk.apiContractVersion, '1.0');
+  assert.equal(typeof sdk.listening.open, 'function');
+  assert.equal(typeof sdk.listening.dayKey, 'function');
+  assert.equal(typeof sdk.listening.bounds, 'function');
+  assert.equal(typeof sdk.recentTracks.list, 'function');
+
+  const view = sdk.listening.open('guest');
+  assert.equal(typeof view.period, 'function');
+  assert.equal(typeof view.history, 'function');
+  assert.equal('clear' in view, false, '公开只读听歌统计接口不应暴露 clear');
+  assert.equal(view.period('month', new Date()).ms, 0);
+  assert.equal(sdk.recentTracks.list('guest').length, 0);
+});

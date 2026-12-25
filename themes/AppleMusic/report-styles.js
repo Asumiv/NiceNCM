@@ -115,6 +115,18 @@ const appleReportStyles = `
 .am-rp-art.is-lg{width:76px;height:76px;border-radius:14px;box-shadow:0 10px 26px rgba(0,0,0,.28)}
 .am-rp-art.is-hero{width:76px;height:76px;border-radius:12px;box-shadow:0 10px 26px rgba(0,0,0,.35)}
 .am-rp-art.is-lg .am-rp-initial,.am-rp-art.is-hero .am-rp-initial{font-size:26px}
+.am-rp-action{width:100%;text-align:left;justify-content:flex-start;cursor:pointer}
+.am-rp-action:enabled:hover{background:var(--soft)}
+button.am-rp-spotlight{display:block;color:#fff;transition:transform .16s ease,background .16s ease}
+button.am-rp-spotlight:enabled:hover{background:rgba(255,255,255,.16);transform:translateY(-1px)}
+.am-rp-art-wrap{position:relative;display:inline-flex;flex:none}
+.am-rp-play-chip{position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit;background:rgba(0,0,0,.44);color:#fff;opacity:0;transition:opacity .16s ease}
+.am-rp-play-chip svg{width:42%;height:42%}
+.am-rp-action:hover .am-rp-play-chip,.am-rp-action:focus-visible .am-rp-play-chip{opacity:1}
+button.am-stat-main{padding:0;border-radius:8px}
+button.am-stat-main:enabled:hover{background:transparent}
+button.am-memory-hero{padding:8px;margin:-8px;border-radius:14px}
+button.am-memory-song{padding:6px 8px;border-radius:10px}
 
 /* Bento Cards */
 .am-report-columns{display:grid;grid-template-columns:1.14fr 1fr;gap:16px;margin:16px 0}

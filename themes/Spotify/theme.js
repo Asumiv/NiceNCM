@@ -117,6 +117,39 @@
       getRecent: () => recentTracks ? recentTracks.list() : [],
       getView: () => state.view,
       getAccent: () => app.style.getPropertyValue("--accent") || "#1ed760",
+      onPlayTrack: async item => {
+        if (!item?.id || state.disposed || leaving) return;
+        const id = String(item.id);
+        let found = libraryViews.findSong(id) || (recentTracks ? recentTracks.list().find(s => String(s.id) === id) : null);
+        if (!found && /^[1-9]\d*$/.test(id) && typeof options.sdk.songs?.get === "function") {
+          try { found = await options.sdk.songs.get(id); } catch (_) {}
+        }
+        if (!found) {
+          report(id.startsWith("local:") ? "本地曲目需重新拖入窗口播放。" : "暂未找到该歌曲信息。", true);
+          return;
+        }
+        playSong(found, [found]);
+      },
+      onOpenArtist: async item => {
+        if ((!item?.name && !item?.id) || state.disposed) return;
+        if (item.id && /^[1-9]\d*$/.test(String(item.id))) return visit("artist", String(item.id));
+        const name = String(item.name || "").trim();
+        const pool = [state.current, ...(state.queue || []), ...(recentTracks ? recentTracks.list() : []),
+          ...(model.liked?.items || []), ...(model.playlist?.items || [])];
+        for (const s of pool) {
+          for (const a of s?.ar || s?.artists || []) {
+            if (a?.id > 0 && String(a.name || "").trim() === name) return visit("artist", String(a.id));
+          }
+        }
+        if (name && typeof options.sdk.artists?.search === "function") {
+          try {
+            const res = await options.sdk.artists.search(name, { limit: 5 });
+            const hit = (res?.items || []).find(a => String(a.name || "").trim() === name) || res?.items?.[0];
+            if (hit?.id) return visit("artist", String(hit.id));
+          } catch (_) {}
+        }
+        report("未找到歌手「" + name + "」的主页。", true);
+      },
       report
     });
     const comments = namespace._mountComments({
@@ -554,20 +587,27 @@
       }, next);
     }
     function themeShortcut(event) {
-      if (event.ctrlKey && event.shiftKey && event.code === "KeyO") {
+      const sc = namespace._appShortcuts;
+      if (sc?.isCapturing?.()) return;
+      const isReturn = sc ? sc.matches("returnOriginal", event)
+        : (event.ctrlKey && event.shiftKey && event.code === "KeyO");
+      if (isReturn) {
         event.preventDefault();
         if (!event.repeat) returnToOriginal();
         return;
       }
-      if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.isComposing ||
-          event.defaultPrevented || leaving || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      if (event.isComposing || event.defaultPrevented || leaving) return;
+      const isPrev = sc ? sc.matches("prevTrack", event)
+        : (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key === "ArrowLeft");
+      const isNext = sc ? sc.matches("nextTrack", event)
+        : (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key === "ArrowRight");
+      if (!isPrev && !isNext) return;
       const target = event.composedPath()[0];
       if (target.isContentEditable || target.closest?.("input:not([type=range]), textarea, select, dialog")) return;
-      const previous = event.key === "ArrowLeft";
-      if ($(previous ? "#previous" : "#next").disabled) return;
+      if ($(isPrev ? "#previous" : "#next").disabled) return;
       event.preventDefault();
       if (event.repeat) return;
-      if (previous) player.previous({ restartCurrent: false }).catch(playbackError);
+      if (isPrev) player.previous({ restartCurrent: false }).catch(playbackError);
       else nextTrack(1);
     }
     root.addEventListener("keydown", themeShortcut, true);
@@ -709,6 +749,61 @@
     $("#retry").onclick = function () { if (retryAction) retryAction(); else loadPlaylist(state.playlistId); };
     $("#add-playlist").onclick = function () { $("#playlist-dialog").showModal(); $("#playlist-id").focus(); };
     $("#close-dialog").onclick = function () { $("#playlist-dialog").close(); };
+    function openCreatePlaylist() {
+      if (!model.verified) { report("请先在网易云原版登录后再新建歌单。", true); return; }
+      if ($("#playlist-dialog").open) $("#playlist-dialog").close();
+      $("#create-playlist-name").value = "";
+      $("#create-playlist-privacy").checked = false;
+      $("#create-playlist-dialog").showModal();
+      $("#create-playlist-name").focus();
+    }
+    $("#new-playlist").onclick = openCreatePlaylist;
+    $("#switch-create-playlist").onclick = openCreatePlaylist;
+    $("#close-create-dialog").onclick = function () { $("#create-playlist-dialog").close(); };
+    $("#create-playlist-form").onsubmit = async function (event) {
+      event.preventDefault();
+      const name = $("#create-playlist-name").value.trim();
+      if (!name) return;
+      const privacy = $("#create-playlist-privacy").checked;
+      $("#create-playlist-dialog").close();
+      try {
+        const created = await catalog.createPlaylist(name, { privacy });
+        if (!state.disposed && created?.id) visit("playlist", String(created.id), "playlist", created.name || name);
+      } catch (error) {
+        if (!state.disposed) report(libraryMessage(error, "新建歌单失败，请稍后重试。"), true);
+      }
+    };
+    $("#subscribe-playlist").onclick = async function () {
+      const meta = model.playlist.meta;
+      if (!meta?.id || this.disabled) return;
+      const next = this.getAttribute("aria-pressed") !== "true";
+      this.disabled = true;
+      try {
+        await catalog.setPlaylistSubscribed(meta, next);
+      } catch (error) {
+        if (!state.disposed) report(libraryMessage(error, next ? "收藏歌单失败，请稍后重试。" : "取消收藏失败，请稍后重试。"), true);
+      } finally {
+        if (!state.disposed) this.disabled = false;
+      }
+    };
+    $("#delete-playlist").onclick = function () {
+      const meta = model.playlist.meta;
+      if (!meta?.id) return;
+      $("#delete-playlist-copy").textContent = "将永久删除自建歌单「" + (meta.name || meta.id) + "」，且无法恢复。";
+      $("#delete-playlist-dialog").showModal();
+    };
+    $("#cancel-delete-playlist").onclick = function () { $("#delete-playlist-dialog").close(); };
+    $("#confirm-delete-playlist").onclick = async function () {
+      const meta = model.playlist.meta;
+      $("#delete-playlist-dialog").close();
+      if (!meta?.id) return;
+      try {
+        await catalog.removePlaylist(meta);
+        if (!state.disposed) visit("created");
+      } catch (error) {
+        if (!state.disposed) report(libraryMessage(error, "删除歌单失败，请稍后重试。"), true);
+      }
+    };
     $("#playlist-form").onsubmit = function (event) {
       event.preventDefault();
       var id = $("#playlist-id").value.trim();

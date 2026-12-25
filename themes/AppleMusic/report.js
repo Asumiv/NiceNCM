@@ -1,6 +1,7 @@
 function createAppleReport({
   root, main, dialog, esc, icon, artwork, songInfo,
-  getModel, getState, getRecent, getAccent, isDark, isActive, isRecording, onClearError
+  getModel, getState, getRecent, getAccent, isDark, isActive, isRecording,
+  onPlayTrack, onOpenArtist, onClearError
 }) {
   const periodNames = { week: '周', month: '月', year: '年' };
   const dateLabel = key => Number(key.slice(5, 7)) + ' 月 ' + Number(key.slice(8)) + ' 日';
@@ -216,9 +217,9 @@ function createAppleReport({
       const art = resolveCover(track, artIndex, 'track', 120);
       const playsText = track.legacy ? (track.plays ? '≥ ' + track.plays + ' 次' : '未知') : track.plays + ' 次';
       return '<div class="am-stat-song">' +
-        '<div class="am-stat-main"><em class="am-stat-idx">' + (offset + idx + 1) + '</em>' +
-        artTile(art, track.name, 'track', 'is-sm') +
-        '<div class="am-stat-meta"><strong>' + esc(track.name) + '</strong><small>' + esc(track.artists.join(' / ') || '未知艺人') + '</small></div></div>' +
+        '<button type="button" class="am-stat-main am-rp-action" data-report-play="' + esc(track.id) + '" title="播放 ' + esc(track.name) + '"><em class="am-stat-idx">' + (offset + idx + 1) + '</em>' +
+        '<span class="am-rp-art-wrap">' + artTile(art, track.name, 'track', 'is-sm') + '<span class="am-rp-play-chip" aria-hidden="true">' + icon('play') + '</span></span>' +
+        '<div class="am-stat-meta"><strong>' + esc(track.name) + '</strong><small>' + esc(track.artists.join(' / ') || '未知艺人') + '</small></div></button>' +
         '<span class="am-stat-plays">' + playsText + '</span>' +
         '<span class="am-stat-dur">' + shortDuration(track.ms) + '</span>' +
         '<span class="am-stat-when">' + when(all) + '</span></div>';
@@ -285,8 +286,8 @@ function createAppleReport({
       <section class="am-report-box am-memory-feature">
         ${firstCover ? '<div class="am-memory-blur" aria-hidden="true"><img src="' + esc(firstCover) + '" alt=""></div>' : ''}
         <div class="am-report-caption"><div><span class="am-rp-box-kicker">FIRST PLAY</span><h2>最早的听歌记录</h2></div></div>
-        ${first ? `<div class="am-memory-hero">
-          ${artTile(firstCover, first.name, 'track', 'is-lg')}
+        ${first ? `<button type="button" class="am-memory-hero am-rp-action" data-report-play="${esc(first.id)}" title="播放 ${esc(first.name)}">
+          <span class="am-rp-art-wrap">${artTile(firstCover, first.name, 'track', 'is-lg')}<span class="am-rp-play-chip" aria-hidden="true">${icon('play')}</span></span>
           <div class="am-memory-hero-info">
             <h3>${esc(first.name)}</h3>
             <p class="am-memory-artist">${esc(first.artists.join(' / ') || '未知艺人')}</p>
@@ -295,7 +296,7 @@ function createAppleReport({
               <span>累计收听 ${shortDuration(first.ms)}</span>
             </div>
           </div>
-        </div>` : '<p class="am-report-hint">播放第一首歌，留下你的听歌回忆。</p>'}
+        </button>` : '<p class="am-report-hint">播放第一首歌，留下你的听歌回忆。</p>'}
       </section>
       <section class="am-report-box">
         <div class="am-report-caption">
@@ -304,9 +305,9 @@ function createAppleReport({
         </div>
         <div class="am-memory-list">${history.memories.slice(0, 5).map(song => {
           const pic = resolveCover(song, artIndex, 'track', 120);
-          return '<div class="am-memory-song">' + artTile(pic, song.name, 'track', 'is-sm') +
+          return '<button type="button" class="am-memory-song am-rp-action" data-report-play="' + esc(song.id) + '" title="播放 ' + esc(song.name) + '"><span class="am-rp-art-wrap">' + artTile(pic, song.name, 'track', 'is-sm') + '<span class="am-rp-play-chip" aria-hidden="true">' + icon('play') + '</span></span>' +
             '<div class="am-memory-song-meta"><b>' + esc(song.name) + '</b><small>' + esc((song.artists || []).join(' / ') || '未知艺人') + '</small></div>' +
-            '<span class="am-memory-dur">' + shortDuration(song.ms) + '</span></div>';
+            '<span class="am-memory-dur">' + shortDuration(song.ms) + '</span></button>';
         }).join('') || '<p class="am-report-hint">去年这一天没有本机记录。</p>'}</div>
       </section>
     </div>`;
@@ -517,14 +518,18 @@ function createAppleReport({
       const pic = resolveCover(item, artIndex, rankKind, 180);
       const ratio = ranked[0]?.ms ? Math.max(6, Math.round(100 * item.ms / ranked[0].ms)) : 0;
       const playsText = item.plays ? item.plays + ' 次' : '';
-      return '<div class="am-rank-row' + (i === 0 ? ' is-first' : '') + '">' +
+      const actionAttr = rankKind === 'artist'
+        ? 'data-report-artist="' + esc(item.name) + '" data-report-artist-id="' + esc(item.id || '') + '" title="查看艺人 ' + esc(item.name) + '"'
+        : 'data-report-play="' + esc(item.id) + '" title="播放 ' + esc(item.name) + '"';
+      return '<button type="button" class="am-rank-row am-rp-action' + (i === 0 ? ' is-first' : '') + '" ' + actionAttr + '>' +
         '<em class="am-rank-pos">' + (i + 1) + '</em>' +
-        artTile(pic, item.name, rankKind, i === 0 ? 'is-md' : 'is-sm') +
+        '<span class="am-rp-art-wrap">' + artTile(pic, item.name, rankKind, i === 0 ? 'is-md' : 'is-sm') +
+        (rankKind === 'track' ? '<span class="am-rp-play-chip" aria-hidden="true">' + icon('play') + '</span>' : '') + '</span>' +
         '<div class="am-rank-name"><strong>' + esc(item.name) + '</strong>' +
         (item.artists ? '<small>' + esc(item.artists.join(' / ') || '未知歌手') + '</small>' : (playsText ? '<small>' + playsText + '播放</small>' : '')) +
         '<span class="am-rank-bar"><i style="width:' + ratio + '%"></i></span></div>' +
         '<div class="am-rank-stat"><span>' + shortDuration(item.ms) + '</span>' +
-        (item.artists && playsText ? '<small>' + playsText + '</small>' : '') + '</div></div>';
+        (item.artists && playsText ? '<small>' + playsText + '</small>' : '') + '</div></button>';
     }).join('');
 
     const part = periodNames[reportKind];
@@ -536,10 +541,10 @@ function createAppleReport({
     lastData = data; lastLabel = periodLabel; lastDaily = daily;
 
     const spotlightHtml = topSong ? `
-      <div class="am-rp-spotlight">
+      <button type="button" class="am-rp-spotlight am-rp-action" data-report-play="${esc(topSong.id)}" title="播放 ${esc(topSong.name)}">
         <div class="am-rp-spot-head">${sparkSvg}<span>${daily ? '当日' : '本' + part}最常听单曲</span><em>#1</em></div>
         <div class="am-rp-spot-body">
-          ${artTile(topSongCover, topSong.name, 'track', 'is-hero')}
+          <span class="am-rp-art-wrap">${artTile(topSongCover, topSong.name, 'track', 'is-hero')}<span class="am-rp-play-chip" aria-hidden="true">${icon('play')}</span></span>
           <div class="am-rp-spot-info">
             <strong title="${esc(topSong.name)}">${esc(topSong.name)}</strong>
             <span class="am-rp-spot-artist">${esc(topSong.artists.join(' / ') || '未知艺人')}</span>
@@ -549,7 +554,7 @@ function createAppleReport({
             </div>
           </div>
         </div>
-      </div>` : `
+      </button>` : `
       <div class="am-rp-spotlight is-empty">
         <div class="am-rp-spot-head">${icon('music')}<span>REPLAY HIGHLIGHT</span></div>
         <p>开始播放喜欢的音乐，为你点亮${daily ? '这一天' : '本' + part}的专属音乐封面与亮点。</p>
@@ -644,6 +649,15 @@ function createAppleReport({
   }
 
   function handleClick(button) {
+    const playId = button.dataset.reportPlay, artistName = button.dataset.reportArtist;
+    if (playId !== undefined) {
+      onPlayTrack?.({ id: playId });
+      return true;
+    }
+    if (artistName !== undefined) {
+      onOpenArtist?.({ name: artistName, id: button.dataset.reportArtistId || '' });
+      return true;
+    }
     const control = button.dataset.report, day = button.dataset.reportDay;
     if (control === undefined && day === undefined) return false;
     if (control === 'poster') { showPoster(); return true; }

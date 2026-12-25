@@ -200,6 +200,20 @@
       $("#more-recommended").hidden = !rec || !rec.loaded || !mode.dynamic;
       $("#reload-playlist").hidden = !!rec || state.view !== "playlist";
       $("#reload-playlist").disabled = model.playlist.loading;
+      const plMeta = state.view === "playlist" && model.playlist.key === String(state.playlistId) ? model.playlist.meta : null;
+      const ownsPl = !!plMeta && catalog.owns(plMeta);
+      const isLikedPl = !!plMeta && Number(plMeta.specialType) === 5;
+      const subBtn = $("#subscribe-playlist"), delBtn = $("#delete-playlist");
+      if (subBtn) {
+        const canSub = state.view === "playlist" && model.verified && !!plMeta && !ownsPl && typeof catalog.setPlaylistSubscribed === "function";
+        const isSub = !!(plMeta?.subscribed || model.subscribed.items.some(item => String(item.id) === String(plMeta?.id)));
+        subBtn.hidden = !canSub;
+        subBtn.setAttribute("aria-pressed", String(isSub));
+        subBtn.textContent = isSub ? "已收藏" : "收藏歌单";
+      }
+      if (delBtn) {
+        delBtn.hidden = !(state.view === "playlist" && model.verified && ownsPl && !isLikedPl && typeof catalog.removePlaylist === "function");
+      }
       if (rec) {
         $("#list-heading").textContent = mode.title;
         $("#list-eyebrow").textContent = "为你推荐";

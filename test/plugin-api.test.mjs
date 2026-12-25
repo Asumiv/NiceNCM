@@ -120,3 +120,38 @@ test('支持第三方插件主题注册/卸载清理、插件包导入移除与�
   assert.ok(!app.themes.list().includes('retro'), '卸载主题插件后应自动注销对应主题');
   assert.equal(state.rows.some(r => r[0] === 'RetroTheme.plugin'), false);
 });
+
+test('校验插件 min_nicencm_version 版本要求并验证 examples/ThemeDemo 模板可导入注册主题', async () => {
+  const { app } = await fixture();
+  const makeArchive = (manifest, script = 'plugin.onLoad(() => {});') => zip.exports.zipSync({
+    'Pkg/manifest.json': new TextEncoder().encode(JSON.stringify(manifest)),
+    'Pkg/main.js': new TextEncoder().encode(script)
+  });
+
+  await assert.rejects(
+    app.importPluginArchive('BadVer.zip', makeArchive({
+      manifest_version: 1, name: 'BadVer', slug: 'BadVer', version: '1.0.0', min_nicencm_version: 'v1.0',
+      injects: { Main: [{ file: 'main.js' }] }
+    })),
+    /X\.Y\.Z/
+  );
+  await assert.rejects(
+    app.importPluginArchive('TooNew.zip', makeArchive({
+      manifest_version: 1, name: 'TooNew', slug: 'TooNew', version: '1.0.0', min_nicencm_version: '99.0.0',
+      injects: { Main: [{ file: 'main.js' }] }
+    })),
+    /需要 NiceNCM v99\.0\.0/
+  );
+
+  const demoManifest = readFileSync(new URL('../examples/ThemeDemo/manifest.json', import.meta.url));
+  const demoMain = readFileSync(new URL('../examples/ThemeDemo/main.js', import.meta.url));
+  const demoZip = zip.exports.zipSync({
+    'ThemeDemo/manifest.json': new Uint8Array(demoManifest),
+    'ThemeDemo/main.js': new Uint8Array(demoMain)
+  });
+  const loaded = await app.importPluginArchive('ThemeDemo.zip', demoZip);
+  assert.equal(loaded.slug, 'ThemeDemo');
+  assert.ok(app.themes.list().includes('theme-demo-minimal'), 'ThemeDemo 模板应成功注册第三方主题');
+  await app.uninstallLocalPlugin('ThemeDemo');
+  assert.ok(!app.themes.list().includes('theme-demo-minimal'), '卸载 ThemeDemo 后应自动清理主题');
+});

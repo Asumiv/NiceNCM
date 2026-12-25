@@ -358,20 +358,30 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       center.open(panel.classList.contains('dark'), !badge.hidden, page);
     } catch (_) { showError('暂时无法打开控制中心，请重试。'); }
   }
+  const shortcutText = id => {
+    const sc = window.NiceNCM?._appShortcuts;
+    if (!sc) return '';
+    const b = sc.get(id);
+    return b ? ' (' + sc.formatBinding(b) + ')' : '';
+  };
   const miniButton = shadow.getElementById('mini-open');
+  let miniActive = false;
   if (miniButton) {
     window.NiceNCM._mini?.subscribe(active => {
+      miniActive = !!active;
       miniButton.setAttribute('aria-pressed', active);
-      miniButton.title = (active ? '关闭' : '打开') + '迷你播放器 (Ctrl+Shift+M)';
+      miniButton.title = (active ? '关闭' : '打开') + '迷你播放器' + shortcutText('miniPlayer');
     });
     miniButton.onclick = () => { close(); window.NiceNCM._mini.toggle(); };
   }
   const desktopLyricsToggle = shadow.getElementById('desktop-lyrics-toggle');
+  let desktopLyricsActive = false;
   if (desktopLyricsToggle) {
     const syncDesktopLyrics = state => {
       const enabled = !!(state?.active);
+      desktopLyricsActive = enabled;
       desktopLyricsToggle.setAttribute('aria-pressed', String(enabled));
-      desktopLyricsToggle.title = (enabled ? '关闭' : '打开') + '桌面歌词 (Ctrl+Shift+L)';
+      desktopLyricsToggle.title = (enabled ? '关闭' : '打开') + '桌面歌词' + shortcutText('desktopLyrics');
       if (state?.error) showError(state.error);
     };
     if (window.NiceNCM?._desktopLyrics?.subscribe) {
@@ -386,9 +396,18 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
   const centerButton = shadow.getElementById('center-open');
   centerButton.onclick = () => openCenter('themes');
+  const syncShortcutTooltips = () => {
+    if (miniButton) miniButton.title = (miniActive ? '关闭' : '打开') + '迷你播放器' + shortcutText('miniPlayer');
+    if (desktopLyricsToggle) desktopLyricsToggle.title = (desktopLyricsActive ? '关闭' : '打开') + '桌面歌词' + shortcutText('desktopLyrics');
+    if (centerButton) centerButton.title = '控制中心' + shortcutText('controlCenter');
+  };
+  syncShortcutTooltips();
+  window.NiceNCM?._appShortcuts?.subscribe?.(syncShortcutTooltips);
   window.addEventListener('keydown', event => {
-    if (event.code !== 'KeyP' || !event.ctrlKey || !event.shiftKey || event.altKey ||
-        event.repeat || !host.isConnected || trigger.disabled || document.fullscreenElement) return;
+    const shortcuts = window.NiceNCM?._appShortcuts;
+    const hit = shortcuts ? shortcuts.matches('controlCenter', event)
+      : (event.code === 'KeyP' && event.ctrlKey && event.shiftKey && !event.altKey);
+    if (!hit || event.repeat || !host.isConnected || trigger.disabled || document.fullscreenElement) return;
     event.preventDefault();
     event.stopPropagation();
     if (center.visible()) closeButton.click();

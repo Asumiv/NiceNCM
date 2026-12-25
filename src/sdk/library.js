@@ -407,6 +407,42 @@
       if (state.playlist.key === String(meta.id)) { invalidate("playlist"); await load("playlist", String(meta.id)); }
       await load("created");
     }
+    async function createPlaylist(name, options) {
+      requireAccount();
+      const epoch = generation;
+      const created = await sdk.playlists.create(name, options);
+      if (disposed || epoch !== generation) return created;
+      invalidate("created");
+      await load("created");
+      return created;
+    }
+    async function removePlaylist(metaOrId) {
+      requireAccount();
+      const playlistId = String(typeof metaOrId === "object" && metaOrId !== null ? metaOrId.id : metaOrId);
+      const epoch = generation;
+      await sdk.playlists.remove(playlistId);
+      if (disposed || epoch !== generation) return;
+      if (state.playlist.key === playlistId) {
+        cancel("playlist");
+        selectedPlaylist = null;
+        publish({ playlist: page() });
+      }
+      invalidate("created");
+      await load("created");
+    }
+    async function setPlaylistSubscribed(metaOrId, subscribed) {
+      requireAccount();
+      const playlistId = String(typeof metaOrId === "object" && metaOrId !== null ? metaOrId.id : metaOrId);
+      const epoch = generation;
+      const next = await sdk.playlists.subscribe(playlistId, !!subscribed);
+      if (disposed || epoch !== generation) return next;
+      if (state.playlist.key === playlistId && state.playlist.meta) {
+        publish({ playlist: { ...state.playlist, meta: { ...state.playlist.meta, subscribed: next } } });
+      }
+      invalidate("subscribed");
+      await load("subscribed");
+      return next;
+    }
     let lastQueue;
     const release = player.subscribe(value => {
       if (value.queue === lastQueue) return;
@@ -417,7 +453,9 @@
       }
     });
     return { getState: () => state, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-      initialize, load, open, cancel, refresh, refreshLikes, destinations, editTrack, setLiked, setFollowed, canLike,
+      initialize, load, open, cancel, refresh, refreshLikes, destinations, editTrack,
+      createPlaylist, removePlaylist, setPlaylistSubscribed,
+      setLiked, setFollowed, canLike,
       owns(meta) { return state.verified && !!meta && (String(meta.creator?.userId) === owner() || state.created.items.some(item => String(item.id) === String(meta.id))); },
       findSong(id, includeQueue = true) {
         const match = song => String(song.id) === String(id);

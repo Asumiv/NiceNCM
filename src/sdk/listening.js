@@ -33,6 +33,7 @@
             if (item.legacy && !Number.isSafeInteger(item.plays)) item.plays = 0;
             if (!item.hours || typeof item.hours !== "object") item.hours = {};
             if (typeof item.pic !== "string" || !/^https?:\/\//i.test(item.pic)) delete item.pic;
+            if (!Array.isArray(item.aids) || !item.aids.every(x => typeof x === "string" && (x === "" || /^[1-9]\d*$/.test(x)))) delete item.aids;
             entries.set(item.id,item);
           }
         }
@@ -63,9 +64,11 @@
         if (!item) {
           item = { id: active.id, name: active.name, artists: active.artists, ms: 0, first: cursor, plays: 0, hours: {} };
           if (active.pic) item.pic = active.pic;
+          if (active.aids?.length) item.aids = active.aids;
           entries.set(item.id, item);
-        } else if (active.pic && !item.pic) {
-          item.pic = active.pic;
+        } else {
+          if (active.pic && !item.pic) item.pic = active.pic;
+          if (active.aids?.length && !item.aids?.length) item.aids = active.aids;
         }
         // Count a native playback handle only once, even after pause, buffering or midnight.
         if (countedHandle !== active.handle) {
@@ -88,13 +91,23 @@
         active = null;
         if (playing) {
           const name = String(song.name || "未知歌曲").slice(0,160);
-          const artists = [...new Set((song.ar || song.artists || []).map(a => String(a?.name || "").trim().slice(0,100)).filter(Boolean))];
           const isLocal = !!(song.localPath || String(song.id).startsWith("local:"));
+          const rawArtists = song.ar || song.artists || [];
+          const artists = [], aids = [];
+          const seenArtists = new Set();
+          for (const a of rawArtists) {
+            const label = String(a?.name || "").trim().slice(0, 100);
+            if (!label || seenArtists.has(label)) continue;
+            seenArtists.add(label);
+            artists.push(label);
+            const aid = !isLocal && a?.id && /^[1-9]\d*$/.test(String(a.id)) ? String(a.id) : "";
+            aids.push(aid);
+          }
           const id = isLocal ?
             "local:" + JSON.stringify([name, artists, song.dt]) : String(song.id);
           const rawPic = !isLocal ? (song.al?.picUrl || song.album?.picUrl || song.picUrl || "") : "";
           const pic = typeof rawPic === "string" && /^https?:\/\//i.test(rawPic) ? rawPic.slice(0, 320) : "";
-          active = { handle:p.playId, id, name, artists, pic };
+          active = { handle:p.playId, id, name, artists, pic, aids: aids.some(Boolean) ? aids : null };
         }
       }
       if (now - lastWrite >= 15000) flush();
@@ -119,11 +132,13 @@
           entry.legacy ||= !!track.legacy;
           if (track.pic && !entry.pic) entry.pic = track.pic;
           tracks.set(track.id, entry);
-          for (const name of track.artists) {
-            const existing = artists.get(name) || { name, ms: 0, plays: 0, pic: "" };
+          for (let idx = 0; idx < track.artists.length; idx++) {
+            const name = track.artists[idx];
+            const existing = artists.get(name) || { name, id: "", ms: 0, plays: 0, pic: "" };
             existing.ms += track.ms;
             existing.plays += track.plays || 0;
             if (track.pic && !existing.pic) existing.pic = track.pic;
+            if (track.aids?.[idx] && !existing.id) existing.id = track.aids[idx];
             artists.set(name, existing);
           }
           let timed = 0;

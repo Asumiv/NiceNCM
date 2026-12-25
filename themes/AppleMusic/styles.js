@@ -285,6 +285,50 @@ dialog.article .article-head{display:flex;justify-content:space-between;align-it
 dialog.article .article-head b{font-size:1.05em}
 dialog.article .article-head button{width:auto;color:var(--accent);font-weight:600;flex:none;padding:4px 10px}
 dialog.article p{white-space:pre-line;max-height:58vh;overflow:auto;overflow-wrap:anywhere;user-select:text;padding:18px 22px 26px;color:var(--ink)}
+dialog.am-modal{width:min(392px,92vw);padding:22px 24px 20px;border-radius:18px}
+dialog.am-modal .am-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+dialog.am-modal h2{font-size:18px;font-weight:720;letter-spacing:-.02em;color:var(--ink)}
+dialog.am-modal .am-modal-tabs{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--soft)}
+dialog.am-modal .am-modal-tabs button{width:auto;padding:5px 12px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--sub);justify-content:center}
+dialog.am-modal .am-modal-tabs button:hover{color:var(--ink);background:transparent}
+dialog.am-modal .am-modal-tabs button[aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.am.dark dialog.am-modal .am-modal-tabs button[aria-pressed=true]{background:#34343a;color:#fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+dialog.am-modal .am-field{display:block;margin-bottom:14px}
+dialog.am-modal .am-field-label{display:block;font-size:12px;font-weight:600;color:var(--sub);margin:0 0 7px 2px}
+dialog.am-modal input[type=text],dialog.am-modal input[type=search]{
+  width:100%;height:40px;padding:0 13px;margin:0;border-radius:10px;
+  background:var(--soft);border:1px solid var(--line);color:var(--ink);font-size:13.5px;
+  outline:none!important;transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease
+}
+dialog.am-modal input[type=text]:focus,dialog.am-modal input[type=search]:focus{
+  border-color:var(--accent);background:var(--bg);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent)
+}
+dialog.am-modal .am-field-hint{display:block;margin:7px 2px 0;font-size:11.5px;color:var(--sub);line-height:1.5}
+dialog.am-modal .am-switch-row{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:11px 13px;border-radius:12px;background:var(--soft);cursor:pointer;margin-bottom:6px
+}
+dialog.am-modal .am-switch-copy{display:flex;flex-direction:column;gap:1px}
+dialog.am-modal .am-switch-copy strong{font-size:13.5px;font-weight:600;color:var(--ink)}
+dialog.am-modal .am-switch-copy small{font-size:11.5px;color:var(--sub)}
+dialog.am-modal .am-switch{
+  appearance:none;-webkit-appearance:none;position:relative;flex:none;
+  width:40px;height:24px;margin:0;padding:0;border:0;border-radius:999px;
+  background:rgba(142,142,147,.38);cursor:pointer;outline:none!important;transition:background-color .18s ease
+}
+dialog.am-modal .am-switch::after{
+  content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.28);transition:transform .18s cubic-bezier(.22,1,.36,1)
+}
+dialog.am-modal .am-switch:checked{background:var(--accent)}
+dialog.am-modal .am-switch:checked::after{transform:translateX(16px)}
+dialog.am-modal .am-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:18px}
+dialog.am-modal .am-modal-actions button{width:auto;height:36px;padding:0 18px;border-radius:999px;font-size:13px;font-weight:650;justify-content:center}
+dialog.am-modal .am-modal-actions .am-btn-sub{background:var(--soft);color:var(--ink)}
+dialog.am-modal .am-modal-actions .am-btn-sub:hover{background:var(--soft-strong)}
+dialog.am-modal .am-modal-actions .am-btn-primary{background:var(--accent);color:#fff;box-shadow:0 4px 14px color-mix(in srgb,var(--accent) 30%,transparent)}
+dialog.am-modal .am-modal-actions .am-btn-primary:hover{background:var(--accent);filter:brightness(1.07)}
 #toast{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:999px;background:rgba(30,30,34,.9);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.14);color:white;font-size:12.5px;box-shadow:0 8px 28px rgba(0,0,0,.4);z-index:5}
 .grip{position:fixed;z-index:6}
 @media(max-width:850px){.am{grid-template-columns:192px minmax(0,1fr)}.hero{gap:18px}.actions{gap:8px}.actions button{min-width:0;width:auto;padding:0 16px}}

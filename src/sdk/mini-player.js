@@ -233,7 +233,10 @@
     listenersBound = true;
     root.addEventListener('pagehide', () => stop(), { once: true });
     root.addEventListener('keydown', event => {
-      if (event.code === 'KeyM' && event.ctrlKey && event.shiftKey && !event.altKey && !event.repeat) {
+      const shortcuts = app._appShortcuts;
+      const hit = shortcuts ? shortcuts.matches('miniPlayer', event)
+        : (event.code === 'KeyM' && event.ctrlKey && event.shiftKey && !event.altKey);
+      if (hit && !event.repeat) {
         event.preventDefault();
         toggle();
       }

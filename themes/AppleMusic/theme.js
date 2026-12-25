@@ -112,6 +112,36 @@ const appleMusicTheme = (() => {
       isDark: () => app.classList.contains('dark'),
       isActive: () => route?.page === 'listening',
       isRecording: listeningEnabled,
+      onPlayTrack: item => run(async () => {
+        if (!item?.id) return;
+        const id = String(item.id);
+        const pool = [state.song, ...(state.queue || []), ...(recent ? recent.list() : []),
+          ...(model.liked?.items || []), ...(model.playlist?.items || []), ...(model.album?.items || []), ...(model.cloud?.items || [])];
+        let found = pool.find(s => s && String(s.id) === id);
+        if (!found && /^[1-9]\d*$/.test(id) && typeof sdk.songs?.get === 'function') {
+          found = await sdk.songs.get(id);
+        }
+        if (!found) return notice(id.startsWith('local:') ? '本地曲目需重新拖入窗口播放' : '暂未找到该歌曲信息');
+        await music.play(found, { queue: [found], source: 'report' });
+      }),
+      onOpenArtist: item => run(async () => {
+        if (!item?.name && !item?.id) return;
+        if (item.id && /^[1-9]\d*$/.test(String(item.id))) return visit('artist', String(item.id));
+        const name = String(item.name || '').trim();
+        const pool = [state.song, ...(state.queue || []), ...(recent ? recent.list() : []),
+          ...(model.liked?.items || []), ...(model.playlist?.items || []), ...(model.album?.items || [])];
+        for (const s of pool) {
+          for (const a of s?.ar || s?.artists || []) {
+            if (a?.id > 0 && String(a.name || '').trim() === name) return visit('artist', String(a.id));
+          }
+        }
+        if (name && typeof sdk.artists?.search === 'function') {
+          const res = await sdk.artists.search(name, { limit: 5 });
+          const hit = (res?.items || []).find(a => String(a.name || '').trim() === name) || res?.items?.[0];
+          if (hit?.id) return visit('artist', String(hit.id));
+        }
+        notice('未找到歌手「' + name + '」的主页');
+      }),
       onClearError: notice
     }) : (() => {
       let fallback = null;
@@ -339,10 +369,17 @@ const appleMusicTheme = (() => {
       const cloudNote=page==='cloud'&&meta.maxSize?(' · 已用 '+formatBytes(meta.size||meta.usedSize)+' / '+formatBytes(meta.maxSize)):'';
       const followBtn=page==='artist'&&model.verified&&typeof library.setFollowed==='function'?
         '<button data-follow-artist="'+(meta.followed?'0':'1')+'">'+(meta.followed?'已关注':'关注艺人')+'</button>':'';
+      const isOwnedPl=page==='playlist'&&ownPlaylist(meta);
+      const isSubPl=page==='playlist'&&!!(meta?.subscribed||model.subscribed.items.some(p=>String(p.id)===String(meta?.id)));
+      const playlistBtn=page==='playlist'&&model.verified&&meta?.id?(
+        isOwnedPl&&typeof library.removePlaylist==='function'?'<button data-delete-playlist>删除歌单</button>':
+        (!isOwnedPl&&Number(meta.specialType)!==5&&String(meta.creator?.userId)!==String(model.account?.userId)&&typeof library.setPlaylistSubscribed==='function'?
+          '<button data-subscribe-playlist="'+(isSubPl?'0':'1')+'">'+(isSubPl?'已收藏':'收藏歌单')+'</button>':'')
+      ):'';
       return `<div class="hero"><div class="halo">${url?'<img src="'+esc(url)+'" alt="">':''}</div>${cover(url)}
       <div class="info"><h1 title="${esc(title)}">${esc(title)}</h1>
       ${meta.creator?'<div class="by cut">'+esc(meta.creator.nickname)+'</div>':''}
-      <p>${tracks.length} 首歌曲${esc(cloudNote)}</p><div class="actions"><button data-play="0">${icon('play')}播放</button><button data-shuffle>${icon('shuffle')}随机播放</button>${followBtn}</div></div></div>`;
+      <p>${tracks.length} 首歌曲${esc(cloudNote)}</p><div class="actions"><button data-play="0">${icon('play')}播放</button><button data-shuffle>${icon('shuffle')}随机播放</button>${followBtn}${playlistBtn}</div></div></div>`;
     }
     function albumNotes(meta){
       const minutes=Math.round(tracks.reduce((n,t)=>n+Number(t.dt||t.duration||0),0)/60000);
@@ -662,16 +699,39 @@ const appleMusicTheme = (() => {
     $('#volume').oninput=function(){fill(this,this.value);run(()=>music.setVolume(+this.value));};
     $('form').onsubmit=e=>{e.preventDefault();const q=$('form input').value.trim();if(q)visit('search',q);};
     $('#small-search').onclick=()=>{
-      dialog.innerHTML='<input type="search" placeholder="搜索" maxlength="120"><button data-action="search">搜索</button>';
+      dialog.className='am-modal';
+      dialog.innerHTML='<div class="am-modal-head"><h2>搜索音乐</h2></div>'+
+        '<div class="am-field"><input type="search" placeholder="搜索歌曲、艺人、专辑或歌单" maxlength="120"></div>'+
+        '<div class="am-modal-actions"><button type="button" class="am-btn-sub" data-action="cancel">取消</button><button type="button" class="am-btn-primary" data-action="search">搜索</button></div>';
       dialog.showModal();dialog.querySelector('input').focus();
     };
     dialog.onkeydown=e=>{
-      if(e.key==='Enter'&&!e.isComposing&&e.target.matches('input'))dialog.querySelector('[data-action]').click();
+      if(e.key==='Enter'&&!e.isComposing&&e.target.matches('input[type=text],input[type=search]')){
+        e.preventDefault();
+        (dialog.querySelector('.am-modal-panel:not([hidden]) .am-btn-primary')||dialog.querySelector('.am-btn-primary,[data-action]'))?.click();
+      }
     };
-    $('#add').onclick=()=>{
-      dialog.innerHTML='<input placeholder="网易云歌单 ID 或链接" aria-label="歌单 ID 或链接"><button data-action="open">打开歌单</button><button data-action="cancel">取消</button>';
-      dialog.showModal();dialog.querySelector('input').focus();
-    };
+    function openPlaylistModal(initialTab='create'){
+      const canCreate=model.verified&&typeof library.createPlaylist==='function';
+      const active=canCreate&&initialTab==='create'?'create':'open';
+      dialog.className='am-modal';
+      dialog.innerHTML=`<div class="am-modal-head">
+          <h2>${canCreate?'歌单':'打开歌单'}</h2>
+          ${canCreate?'<div class="am-modal-tabs" role="tablist"><button type="button" data-pl-tab="create" aria-pressed="'+(active==='create')+'">新建歌单</button><button type="button" data-pl-tab="open" aria-pressed="'+(active==='open')+'">打开歌单</button></div>':''}
+        </div>
+        ${canCreate?`<div class="am-modal-panel" data-pl-panel="create"${active==='create'?'':' hidden'}>
+          <label class="am-field"><span class="am-field-label">歌单名称</span><input id="am-new-pl" type="text" placeholder="例如：深夜循环" aria-label="新歌单名称" maxlength="40"></label>
+          <label class="am-switch-row"><span class="am-switch-copy"><strong>设为隐私歌单</strong><small>仅当前网易云账号自己可见</small></span><input id="am-new-pl-priv" class="am-switch" type="checkbox"></label>
+          <div class="am-modal-actions"><button type="button" class="am-btn-sub" data-action="cancel">取消</button><button type="button" class="am-btn-primary" data-action="create-playlist">创建歌单</button></div>
+        </div>`:''}
+        <div class="am-modal-panel" data-pl-panel="open"${active==='open'?'':' hidden'}>
+          <label class="am-field"><span class="am-field-label">歌单 ID 或链接</span><input id="am-open-pl" type="text" placeholder="输入网易云歌单 ID 或分享链接" aria-label="歌单 ID 或链接"><span class="am-field-hint">支持纯数字 ID（如 3778678）或完整网页分享链接。</span></label>
+          <div class="am-modal-actions"><button type="button" class="am-btn-sub" data-action="cancel">取消</button><button type="button" class="am-btn-primary" data-action="open">打开歌单</button></div>
+        </div>`;
+      dialog.showModal();
+      dialog.querySelector('.am-modal-panel:not([hidden]) input')?.focus();
+    }
+    $('#add').onclick=()=>openPlaylistModal('create');
     dialog.addEventListener('close',()=>{
       if(!dialog.open){
         const link=dialog.querySelector('#am-save-poster');
@@ -686,6 +746,12 @@ const appleMusicTheme = (() => {
       const b=event.target.closest('button');
       if(!b||b.disabled)return;
       const d=b.dataset;
+      if(d.plTab){
+        for(const tab of dialog.querySelectorAll('[data-pl-tab]'))tab.setAttribute('aria-pressed',String(tab.dataset.plTab===d.plTab));
+        for(const panel of dialog.querySelectorAll('[data-pl-panel]'))panel.hidden=panel.dataset.plPanel!==d.plTab;
+        dialog.querySelector('.am-modal-panel:not([hidden]) input')?.focus();
+        return;
+      }
       if(dialog.open&&dialog.contains(b))dialog.close();
       if(reportView.handleClick(b))return;
       if(d.list)return run(()=>library.load(d.list,d.list,true));
@@ -727,23 +793,55 @@ const appleMusicTheme = (() => {
       if(d.pickPlaylist)return run(async()=>{
         const song=menuSong;
         if(!song)return;
-        await library.editTrack(d.pickPlaylist,'add',song);
+        await library.editTrack({id:d.pickPlaylist},song,true);
         notice('已添加到歌单');
       });
       if(d.action==='remove-from-playlist')return run(async()=>{
         const song=menuSong;
         if(!song||route?.page!=='playlist')return;
-        await library.editTrack(route.id,'del',song);
+        await library.editTrack({id:route.id},song,false);
         notice('已从歌单移出');
       });
       if(d.followArtist!==undefined)return run(()=>library.setFollowed(route.id,d.followArtist==='1'));
+      if(d.subscribePlaylist!==undefined)return run(async()=>{
+        const next=d.subscribePlaylist==='1';
+        await library.setPlaylistSubscribed(model.playlist.meta||{id:route.id},next);
+        notice(next?'已收藏歌单':'已取消收藏歌单');
+      });
+      if(d.deletePlaylist!==undefined){
+        const meta=model.playlist.meta;
+        if(!meta?.id)return;
+        dialog.className='am-confirm-dialog';
+        dialog.innerHTML='<h2>删除这份歌单？</h2><p>将永久删除自建歌单「'+esc(meta.name||meta.id)+'」，且无法恢复。</p>'+
+          '<div class="am-dialog-actions"><button data-action="cancel">取消</button><button class="am-danger" data-action="confirm-delete-playlist">确认删除</button></div>';
+        dialog.showModal();
+        return;
+      }
+      if(d.action==='confirm-delete-playlist')return run(async()=>{
+        const id=model.playlist.meta?.id||route?.id;
+        if(!id)return;
+        await library.removePlaylist(id);
+        notice('已删除歌单');
+        visit('liked');
+      });
+      if(d.action==='create-playlist'){
+        const name=dialog.querySelector('#am-new-pl')?.value.trim();
+        const privacy=!!dialog.querySelector('#am-new-pl-priv')?.checked;
+        if(!name)return notice('请输入歌单名称');
+        return run(async()=>{
+          const created=await library.createPlaylist(name,{privacy});
+          notice('已创建歌单「'+(created?.name||name)+'」');
+          if(created?.id)visit('playlist',created.id);
+        });
+      }
       if(d.action==='search'){
         const q=dialog.querySelector('input').value.trim();
         if(q)visit('search',q);
         return;
       }
       if(d.action==='open'){
-        const id=dialog.querySelector('input').value.trim().match(/(?:^|[?&]id=|playlist\/)([1-9]\d*)(?:$|[&#/?])/);
+        const raw=(dialog.querySelector('#am-open-pl')||dialog.querySelector('input'))?.value.trim()||'';
+        const id=raw.match(/(?:^|[?&]id=|playlist\/)([1-9]\d*)(?:$|[&#/?])/);
         return id?visit('playlist',id[1]):notice('请输入有效的歌单 ID 或链接');
       }
       if(d.dismiss!==undefined)return queueOpen(false);
@@ -811,8 +909,10 @@ const appleMusicTheme = (() => {
     entry.addEventListener('nicencm-return-original',()=>switchMode('original'));
     entry.addEventListener('nicencm-switch-theme',e=>switchMode(e.detail));
     function keydown(e){
-      if(e.isComposing||e.defaultPrevented)return;
-      if(e.ctrlKey&&e.shiftKey&&e.code==='KeyO'){e.preventDefault();return switchMode('original');}
+      const sc=window.NiceNCM?._appShortcuts;
+      if(e.isComposing||e.defaultPrevented||sc?.isCapturing?.())return;
+      const isReturn=sc?sc.matches('returnOriginal',e):(e.ctrlKey&&e.shiftKey&&e.code==='KeyO');
+      if(isReturn){e.preventDefault();return switchMode('original');}
       if(dialog.open)return;
       if(e.key==='Escape'){
         if(!sheet.hidden)return queueOpen(false);
@@ -825,8 +925,10 @@ const appleMusicTheme = (() => {
       if(e.code==='Space'){e.preventDefault();if(!e.repeat)toggle();return;}
       if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.key==='ArrowLeft'){e.preventDefault();return travel(-1);}
       if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.key==='ArrowRight'){e.preventDefault();return travel(1);}
-      if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&!e.repeat&&e.key==='ArrowLeft'){e.preventDefault();return run(()=>player.previous({restartCurrent:false}));}
-      if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&!e.repeat&&e.key==='ArrowRight'){e.preventDefault();return run(()=>player.next());}
+      const isPrev=sc?sc.matches('prevTrack',e):(e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&e.key==='ArrowLeft');
+      const isNext=sc?sc.matches('nextTrack',e):(e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&e.key==='ArrowRight');
+      if(isPrev&&!e.repeat){e.preventDefault();return run(()=>player.previous({restartCurrent:false}));}
+      if(isNext&&!e.repeat){e.preventDefault();return run(()=>player.next());}
     }
     const clearDrag=()=>{drag=null;};
     window.addEventListener('mouseup',clearDrag);

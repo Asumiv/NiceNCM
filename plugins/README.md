@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [音乐 SDK 与调试](../docs/development.md) · [内置插件源码](NiceNCM/main.js)
 
-想直接运行完整示例，可以从 [插件自检（ApiDemo）](../examples/ApiDemo/README.md) 开始。查看 [manifest.json](../examples/ApiDemo/manifest.json) 了解权限声明，查看 [main.js](../examples/ApiDemo/main.js) 了解如何创建设置面板、监听目录变化、调用原生接口，以及在热重载时清理资源。
+想直接运行完整示例，可以从 [插件自检（ApiDemo）](../examples/ApiDemo/README.md) 或 [第三方主题示例（ThemeDemo）](../examples/ThemeDemo/README.md) 开始。查看 [manifest.json](../examples/ApiDemo/manifest.json) 了解权限与 `min_nicencm_version` 声明，查看 [main.js](../examples/ApiDemo/main.js) 了解如何创建设置面板、监听目录变化、调用原生接口，以及在热重载时清理资源。
 
 ## 第一个插件
 
@@ -55,7 +55,7 @@ plugin.onLoad(({ manifest, sdk, ui }) => {
 ## 加载规则与排错
 
 - 每个插件占一个直接子目录或一个压缩包。扫描器跳过缺少清单的目录和符号链接、目录联接。压缩包文件、目录内清单和同层 `.js` 文件的读取预算合计 16 MiB。请只安装可信代码，插件与页面共享权限。
-- `manifest_version` 固定为数字 1。`name` 和 `version` 为非空字符串，`description` 可选。`slug` 默认取目录名，须以英文字母或数字开头，后续可包含英文、数字、点、下划线和短横线。保持唯一且稳定，启用状态依赖它。核心标识 `NiceNCM` 已占用。
+- `manifest_version` 固定为数字 1。`name` 和 `version` 为非空字符串，`description` 可选；可选填 `min_nicencm_version`（如 `"0.14.0"`，`X.Y.Z` 格式），宿主版本低于要求时会拒绝加载并提示升级。`slug` 默认取目录名，须以英文字母或数字开头，后续可包含英文、数字、点、下划线和短横线。保持唯一且稳定，启用状态依赖它。核心标识 `NiceNCM` 已占用。
 - `injects.Main` 是非空数组，按顺序列出同层脚本的文件名，大小写须一致。各脚本有独立作用域，共享 `plugin`，使用普通 JavaScript，不能直接写模块导入。至少同步注册一个 `plugin.onLoad` 回调。
 - 内置插件先注册，本地插件按目录名排序。DOM 就绪后依次执行已启用插件，逐个等待回调返回的 Promise。避免在回调中等待 `NiceNCM.start()` 或 `ready`，否则启动会卡住。
 - 清单、重名和入口文件错误显示为「导入失败」。脚本异常显示为加载失败。重试沿用已读入的代码。改动文件后请重新扫描。普通启用开关在下次页面加载时生效。
@@ -180,7 +180,7 @@ plugin.onAllPluginsLoaded(() => {
 
 本地脚本可直接使用 `dom`、`loadedPlugins` 和 `betterncm`，仅在脚本作用域内提供。只支持本文列出的成员。依赖全局 `window.betterncm_native`、任意路径访问或截屏的插件需要适配。
 
-## 音乐接口（SDK 17）
+## 音乐接口（SDK 17 · v1.0 公开契约）
 
 下面的 `sdk` 指 `plugin.sdk`。访问桌面服务前先等就绪。网络请求可能因未登录、权限或服务异常失败。仅在用户明确操作时调用写入接口。
 
@@ -199,7 +199,9 @@ plugin.onLoad(async ({ sdk }) => {
 | `sdk.songs` | `get(id)`、`getMany(ids)`、`search(keyword, { limit, offset })`、`hotSearches()`，搜索返回含 `items, total, more` 的对象 |
 | `sdk.songs` | `getLyrics(id, { wordTimed: true })`、`getUrl(id, 'standard')`、`getLikedIds(options)`、`setLiked(id, true)` |
 | `sdk.artists`、`sdk.albums` | 均有 `get(id)`、`search(keyword, options)`。歌手另有 `getSongs(id, options)`、`getAlbums(id, options)`、`getSimilar(id)`、`getStats(id)`、`setFollowed(id, followed)` |
-| `sdk.playlists` | `getLiked()`、`listByUser(userId, options)`、`listCreated(options)`、`listSubscribed(options)`、`search(keyword, options)`、`getTracks(id, options)`、`syncTracks(id, onUpdate)`、`searchTracks(id, keyword, options)`、`addTrack(id, songId)`、`removeTrack(id, songId)` |
+| `sdk.playlists` | `getLiked()`、`create(name, { privacy })`、`remove(id)`、`subscribe(id, subscribed)`、`listByUser(userId, options)`、`listCreated(options)`、`listSubscribed(options)`、`search(keyword, options)`、`getTracks(id, options)`、`syncTracks(id, onUpdate)`、`searchTracks(id, keyword, options)`、`addTrack(id, songId)`、`removeTrack(id, songId)` |
+| `sdk.listening` / `sdk.recentTracks` | `listening.open(owner)` 读取只读听歌统计（`period` / `month` / `history`）、`recentTracks.list(owner)` 读取本机最近播放 |
+| `sdk.shortcuts.app` | `list()`、`get(id)`、`set(id, binding)`、`reset(id)`、`resetAll()`、`matches(id, event)`、`subscribe(fn)` |
 | `sdk.cloud` | `list({ offset, limit })` 分页读取音乐网盘，`select(items, query, order)` 筛选与排序 |
 | `sdk.recommendations` | `getDailySongs()`、`getRecommendedPlaylists()`、`getPrivateRadar()`、`getPrivateRoaming()`、`getHeartMode(songId, playlistId)` |
 | `sdk.comments` | `getHot(songId)`、`getLatest(songId)`、`getReplies(songId, commentId)`、`setLiked(songId, commentId, liked)`、`send(songId, content)`、`reply(songId, commentId, content)`、`remove(songId, commentId)` |

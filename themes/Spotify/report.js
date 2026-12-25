@@ -4,7 +4,7 @@
   var namespace = root.NiceNCM;
   var spotify = namespace._spotify || (namespace._spotify = {});
 
-  function mountReport({ shadow, $, app, player, songInfo, getModel, getState, getRecent, getView, getAccent, report }) {
+  function mountReport({ shadow, $, app, player, songInfo, getModel, getState, getRecent, getView, getAccent, onPlayTrack, onOpenArtist, report }) {
     const { icon, escape } = spotify;
     const reportView = $("#listening");
     let listening, reportDay = 0, reportTab = "tracks", recording = true;
@@ -387,9 +387,9 @@
         const pic = resolveCover(track, artIndex, "track", 120);
         const playsText = track.legacy ? (track.plays ? "≥ " + track.plays + " 次" : "未知") : track.plays + " 次";
         return '<div class="stat-song">' +
-          '<div class="sp-stat-main"><em class="sp-stat-idx">' + (offset + idx + 1) + '</em>' +
-          artTile(pic, track.name, "track", "is-sm") +
-          '<div class="sp-stat-meta"><strong>' + escape(track.name) + '</strong><small>' + escape(track.artists.join(" / ") || "未知歌手") + '</small></div></div>' +
+          '<button type="button" class="sp-stat-main sp-rp-action" data-report-play="' + escape(track.id) + '" title="播放 ' + escape(track.name) + '"><em class="sp-stat-idx">' + (offset + idx + 1) + '</em>' +
+          '<span class="sp-art-wrap">' + artTile(pic, track.name, "track", "is-sm") + '<span class="sp-play-chip" aria-hidden="true">' + icon("play") + '</span></span>' +
+          '<div class="sp-stat-meta"><strong>' + escape(track.name) + '</strong><small>' + escape(track.artists.join(" / ") || "未知歌手") + '</small></div></button>' +
           '<span class="sp-stat-plays">' + playsText + '</span>' +
           '<span class="sp-stat-dur">' + shortDuration(track.ms) + '</span>' +
           '<span class="sp-stat-when">' + when(all) + '</span></div>';
@@ -439,8 +439,8 @@
         <section class="report-box sp-memory-card">
           ${firstCover ? '<div class="sp-memory-glow" aria-hidden="true"><img src="' + escape(firstCover) + '" alt=""></div>' : ""}
           <div class="report-caption"><div><span class="sp-kicker">TIME CAPSULE · FIRST PLAY</span><h2>最早的听歌记录</h2></div></div>
-          ${first ? `<div class="sp-first-wrap">
-            ${artTile(firstCover, first.name, "track", "is-lg")}
+          ${first ? `<button type="button" class="sp-first-wrap sp-rp-action" data-report-play="${escape(first.id)}" title="播放 ${escape(first.name)}">
+            <span class="sp-art-wrap">${artTile(firstCover, first.name, "track", "is-lg")}<span class="sp-play-chip" aria-hidden="true">${icon("play")}</span></span>
             <div class="sp-first-copy">
               <h3>${escape(first.name)}</h3>
               <p class="sp-first-artist">${escape(first.artists.join(" / ") || "未知歌手")}</p>
@@ -449,7 +449,7 @@
                 <span>累计收听 ${shortDuration(first.ms)}</span>
               </div>
             </div>
-          </div>` : '<p class="report-hint">播放第一首歌，留下你的听歌回忆。</p>'}
+          </button>` : '<p class="report-hint">播放第一首歌，留下你的听歌回忆。</p>'}
         </section>
         <section class="report-box">
           <div class="report-caption">
@@ -458,9 +458,9 @@
           </div>
           <div class="sp-memory-list">${history.memories.slice(0, 5).map(song => {
             const pic = resolveCover(song, artIndex, "track", 120);
-            return '<div class="memory-song">' + artTile(pic, song.name, "track", "is-sm") +
+            return '<button type="button" class="memory-song sp-rp-action" data-report-play="' + escape(song.id) + '" title="播放 ' + escape(song.name) + '"><span class="sp-art-wrap">' + artTile(pic, song.name, "track", "is-sm") + '<span class="sp-play-chip" aria-hidden="true">' + icon("play") + '</span></span>' +
               '<div class="sp-mem-meta"><b>' + escape(song.name) + '</b><small>' + escape((song.artists || []).join(" / ") || "未知歌手") + '</small></div>' +
-              '<span class="sp-mem-dur">' + shortDuration(song.ms) + '</span></div>';
+              '<span class="sp-mem-dur">' + shortDuration(song.ms) + '</span></button>';
           }).join("") || '<p class="report-hint">去年这一天没有本机记录。</p>'}</div>
         </section>
       </div>`;
@@ -511,14 +511,18 @@
         const pic = resolveCover(item, artIndex, rankKind, 180);
         const ratio = ranked[0]?.ms ? Math.max(6, Math.round(100 * item.ms / ranked[0].ms)) : 0;
         const playsText = item.plays ? item.plays + " 次" : "";
-        return '<div class="rank-row' + (i === 0 ? " is-top" : "") + '">' +
+        const actionAttr = rankKind === "artist"
+          ? 'data-report-artist="' + escape(item.name) + '" data-report-artist-id="' + escape(item.id || "") + '" title="查看歌手 ' + escape(item.name) + '"'
+          : 'data-report-play="' + escape(item.id) + '" title="播放 ' + escape(item.name) + '"';
+        return '<button type="button" class="rank-row sp-rp-action' + (i === 0 ? " is-top" : "") + '" ' + actionAttr + '>' +
           '<em class="sp-rank-idx">0' + (i + 1) + '</em>' +
-          artTile(pic, item.name, rankKind, i === 0 ? "is-md" : "is-sm") +
+          '<span class="sp-art-wrap">' + artTile(pic, item.name, rankKind, i === 0 ? "is-md" : "is-sm") +
+          (rankKind === "track" ? '<span class="sp-play-chip" aria-hidden="true">' + icon("play") + '</span>' : "") + '</span>' +
           '<div class="rank-name"><strong>' + escape(item.name) + '</strong>' +
           (item.artists ? '<small>' + escape(item.artists.join(" / ") || "未知歌手") + '</small>' : (playsText ? '<small>' + playsText + '播放</small>' : "")) +
           '<span class="sp-rank-bar"><i style="width:' + ratio + '%"></i></span></div>' +
           '<div class="sp-rank-stat"><span>' + shortDuration(item.ms) + '</span>' +
-          (item.artists && playsText ? '<small>' + playsText + '</small>' : "") + '</div></div>';
+          (item.artists && playsText ? '<small>' + playsText + '</small>' : "") + '</div></button>';
       }).join("");
 
       const focused = reportView.contains(shadow.activeElement) ? shadow.activeElement?.dataset : null;
@@ -529,10 +533,10 @@
       const periodLabel = daily ? data.dates[reportDay - 1] : label;
 
       const topCardHtml = topSong ? `
-        <div class="sp-wrapped-top">
+        <button type="button" class="sp-wrapped-top sp-rp-action" data-report-play="${escape(topSong.id)}" title="播放 ${escape(topSong.name)}">
           <div class="sp-top-head"><span class="sp-top-tag">#1 ${daily ? "当日循环王" : "本" + part + "头号单曲"}</span></div>
           <div class="sp-top-body">
-            <div class="sp-top-cover">${artTile(topSongCover, topSong.name, "track", "is-hero")}<span class="sp-top-badge">1</span></div>
+            <div class="sp-top-cover"><span class="sp-art-wrap">${artTile(topSongCover, topSong.name, "track", "is-hero")}<span class="sp-play-chip" aria-hidden="true">${icon("play")}</span></span><span class="sp-top-badge">1</span></div>
             <div class="sp-top-meta">
               <strong title="${escape(topSong.name)}">${escape(topSong.name)}</strong>
               <span class="sp-top-artist">${escape(topSong.artists.join(" / ") || "未知歌手")}</span>
@@ -542,7 +546,7 @@
               </div>
             </div>
           </div>
-        </div>` : `
+        </button>` : `
         <div class="sp-wrapped-top is-empty">
           <div class="sp-top-head"><span class="sp-top-tag">YOUR SOUND CAPSULE</span></div>
           <p>播放一首喜欢的歌曲，点亮你${daily ? "今天" : "本" + part}的 Spotify 风格头号单曲卡片。</p>
@@ -622,6 +626,14 @@
     reportView.onclick = event => {
       const button = event.target.closest("button");
       if (!button) return;
+      if (button.dataset.reportPlay !== undefined) {
+        onPlayTrack?.({ id: button.dataset.reportPlay });
+        return;
+      }
+      if (button.dataset.reportArtist !== undefined) {
+        onOpenArtist?.({ name: button.dataset.reportArtist, id: button.dataset.reportArtistId || "" });
+        return;
+      }
       const { control, day } = button.dataset;
       if (control === "poster") return;
       if (control === "clear") return $("#erase-listening").showModal();

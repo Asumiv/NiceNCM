@@ -158,7 +158,18 @@
     dialog h2 { font-size:1.3125rem; }
     dialog p { color:var(--secondary); font-size:0.75rem; margin-bottom:16px; }
     dialog label { display:block; font-size:0.75rem; font-weight:600; margin-bottom:6px; }
-    #playlist-id { width:100%; padding:10px; border:1px solid #d2d2da; border-radius:6px; background:var(--surface); color:inherit; margin-bottom:5px; }
+    #playlist-id,#create-playlist-name { width:100%; height:40px; padding:0 12px; border:1px solid #d2d2da; border-radius:8px; background:var(--surface); color:inherit; margin-bottom:8px; outline:none; transition:border-color .15s ease,box-shadow .15s ease; }
+    #playlist-id:focus,#create-playlist-name:focus { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent); }
+    .playlist-privacy { display:flex!important; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border-radius:8px; background:var(--wash); margin:6px 0 10px; font-weight:600!important; color:var(--ink); cursor:pointer; }
+    .playlist-privacy input { appearance:none; -webkit-appearance:none; position:relative; width:38px; height:22px; margin:0; border-radius:999px; background:#6666; cursor:pointer; transition:background-color .16s ease; }
+    .playlist-privacy input::after { content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff; transition:transform .16s ease; }
+    .playlist-privacy input:checked { background:var(--accent); }
+    .playlist-privacy input:checked::after { transform:translateX(16px); }
+    #delete-playlist:hover { color:#ff6b6b; }
+    #confirm-delete-playlist { background:#d93045; color:#fff; }
+    #confirm-delete-playlist:hover { background:#e63e52; }
+    #switch-create-playlist { background:var(--wash)!important; color:var(--ink)!important; }
+    #switch-create-playlist:hover { background:#ffffff22!important; }
     dialog .soft-button { width:100%; justify-content:center; margin-top:8px; }
     .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
     main,.sidebar,.queue-panel,#sidebar-created { scrollbar-width:none; -ms-overflow-style:none; }
@@ -372,7 +383,8 @@
     #add-track-dialog { width:min(440px,90vw); max-height:75vh; overflow:auto; }
     #add-track-list { display:flex; flex-direction:column; gap:8px; }
     dialog::backdrop { background:#000a; }
-    #playlist-id { border-color:#666; background:#121212; }
+    #playlist-id,#create-playlist-name { border-color:#666; background:#121212; }
+    .light #playlist-id,.light #create-playlist-name { border-color:var(--line); background:var(--surface); color:var(--ink); }
     @media(max-width:1180px) { .app { grid-template-columns:225px minmax(0,1fr); } .toolbar { padding:0 24px; } main { padding:22px 24px 38px; } }
     @media(max-width:950px) { .app { grid-template-columns:185px minmax(0,1fr); } .quick-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .album-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:25px 15px; } .album-grid .album-card:nth-child(n+4) { display:block; } .search { width:210px; } }
     @media(max-width:950px) { .brand { font-size:15px; gap:7px; padding-left:5px; padding-right:5px; } .brand-icon svg { width:24px; height:24px; } }
@@ -518,6 +530,15 @@
     .sp-rp-art.is-lg { width:78px; height:78px; border-radius:8px; box-shadow:0 10px 26px rgba(0,0,0,.42); }
     .sp-rp-art.is-hero { width:76px; height:76px; border-radius:6px; box-shadow:0 10px 24px rgba(0,0,0,.45); }
     .sp-rp-art.is-lg .sp-rp-initial,.sp-rp-art.is-hero .sp-rp-initial { font-size:26px; }
+    .sp-rp-action { width:100%; text-align:left; cursor:pointer; }
+    button.sp-wrapped-top { display:block; color:#fff; transition:transform .15s ease,border-color .15s ease,background-color .15s ease; }
+    button.sp-wrapped-top:hover { transform:translateY(-1px); border-color:color-mix(in srgb,var(--accent) 55%,transparent); background:rgba(20,24,22,.88); }
+    .sp-art-wrap { position:relative; display:inline-flex; flex:none; }
+    .sp-play-chip { position:absolute; inset:0; display:grid; place-items:center; border-radius:4px; background:rgba(0,0,0,.5); color:var(--accent); opacity:0; transition:opacity .15s ease; }
+    .sp-play-chip svg { width:44%; height:44%; }
+    .sp-rp-action:hover .sp-play-chip,.sp-rp-action:focus-visible .sp-play-chip { opacity:1; }
+    button.sp-first-wrap { padding:8px; margin:-8px; border-radius:10px; }
+    button.sp-first-wrap:hover { background:var(--wash); }
 
     /* Bento Cards */
     .report-columns { display:grid; grid-template-columns:1.18fr 1fr; gap:16px; margin:16px 0; }

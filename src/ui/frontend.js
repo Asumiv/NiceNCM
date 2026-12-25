@@ -550,7 +550,10 @@
     root.addEventListener('keydown', event => {
       // Until the theme mounts there is no player to stop. Afterwards its shortcut
       // uses exactly the same progress and retry handling as its return button.
-      if (!session && event.ctrlKey && event.shiftKey && event.code === 'KeyO') {
+      const shortcuts = app._appShortcuts;
+      const hit = shortcuts ? shortcuts.matches('returnOriginal', event)
+        : (event.ctrlKey && event.shiftKey && event.code === 'KeyO');
+      if (!session && hit) {
         event.preventDefault();
         Promise.resolve(setMode('original')).catch(recover);
       }

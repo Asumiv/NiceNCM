@@ -318,6 +318,198 @@
     }
   }
 
+  var appStorageKey = "NiceNCM.shortcuts.v1";
+  var appDefs = [
+    { id: "controlCenter", label: "打开控制中心", description: "打开或关闭 NiceNCM 控制中心面板", defaultBinding: { ctrl: true, alt: false, shift: true, meta: false, code: "KeyP" } },
+    { id: "miniPlayer", label: "迷你播放器", description: "打开或关闭悬浮迷你播放器小窗", defaultBinding: { ctrl: true, alt: false, shift: true, meta: false, code: "KeyM" } },
+    { id: "desktopLyrics", label: "桌面歌词", description: "开启或关闭原生透明桌面歌词（主题模式）", defaultBinding: { ctrl: true, alt: false, shift: true, meta: false, code: "KeyL" } },
+    { id: "returnOriginal", label: "切回网易云原版", description: "从当前主题界面快速切回原版客户端", defaultBinding: { ctrl: true, alt: false, shift: true, meta: false, code: "KeyO" } },
+    { id: "prevTrack", label: "上一首", description: "在主题界面内快速切到上一首歌曲", defaultBinding: { ctrl: true, alt: false, shift: false, meta: false, code: "ArrowLeft" } },
+    { id: "nextTrack", label: "下一首", description: "在主题界面内快速切到下一首歌曲", defaultBinding: { ctrl: true, alt: false, shift: false, meta: false, code: "ArrowRight" } }
+  ];
+  var appDefMap = new Map(appDefs.map(function (item) { return [item.id, item]; }));
+  var appListeners = new Set();
+  var appCapturing = false;
+  var codeLabels = {
+    ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓",
+    Space: "Space", Backspace: "Backspace", Delete: "Delete", Enter: "Enter",
+    Tab: "Tab", Escape: "Esc", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown",
+    Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
+    Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", Backquote: "`"
+  };
+
+  function normalizeBinding(value) {
+    if (value === null) return null;
+    if (!value || typeof value !== "object") return undefined;
+    var code = typeof value.code === "string" ? value.code.trim() : "";
+    if (!code || /^(Control|Shift|Alt|Meta)(Left|Right)$/.test(code) || code === "OSLeft" || code === "OSRight") return undefined;
+    var binding = {
+      ctrl: !!value.ctrl,
+      alt: !!value.alt,
+      shift: !!value.shift,
+      meta: !!value.meta,
+      code: code
+    };
+    var isFnKey = /^F([1-9]|1[0-2])$/.test(code);
+    if (!binding.ctrl && !binding.alt && !binding.meta && !isFnKey) return undefined;
+    return Object.freeze(binding);
+  }
+
+  function bindingSignature(binding) {
+    if (!binding) return "";
+    return [binding.ctrl ? 1 : 0, binding.alt ? 1 : 0, binding.shift ? 1 : 0, binding.meta ? 1 : 0, binding.code].join(":");
+  }
+
+  function formatBinding(binding) {
+    if (!binding) return "未设置";
+    var parts = [];
+    if (binding.ctrl) parts.push("Ctrl");
+    if (binding.alt) parts.push("Alt");
+    if (binding.shift) parts.push("Shift");
+    if (binding.meta) parts.push("Win");
+    var key = binding.code;
+    if (/^Key[A-Z]$/.test(key)) key = key.slice(3);
+    else if (/^Digit[0-9]$/.test(key)) key = key.slice(5);
+    else if (codeLabels[key]) key = codeLabels[key];
+    parts.push(key);
+    return parts.join(" + ");
+  }
+
+  function readAppOverrides() {
+    var result = Object.create(null);
+    try {
+      var raw = JSON.parse(root.localStorage.getItem(appStorageKey) || "{}");
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        Object.keys(raw).forEach(function (id) {
+          if (!appDefMap.has(id)) return;
+          var parsed = normalizeBinding(raw[id]);
+          if (parsed !== undefined) result[id] = parsed;
+        });
+      }
+    } catch (_) {}
+    return result;
+  }
+
+  function writeAppOverrides(overrides) {
+    try {
+      var keys = Object.keys(overrides);
+      if (keys.length) root.localStorage.setItem(appStorageKey, JSON.stringify(overrides));
+      else root.localStorage.removeItem(appStorageKey);
+    } catch (_) {
+      throw new Error("无法保存快捷键设置，请检查本机存储");
+    }
+    var snapshot = listAppShortcuts();
+    appListeners.forEach(function (fn) { try { fn(snapshot); } catch (_) {} });
+  }
+
+  function getAppShortcut(id) {
+    var def = appDefMap.get(id);
+    if (!def) return null;
+    var overrides = readAppOverrides();
+    if (Object.prototype.hasOwnProperty.call(overrides, id)) return overrides[id];
+    return Object.freeze(Object.assign({}, def.defaultBinding));
+  }
+
+  function listAppShortcuts() {
+    var overrides = readAppOverrides();
+    return Object.freeze(appDefs.map(function (def) {
+      var hasCustom = Object.prototype.hasOwnProperty.call(overrides, def.id);
+      var current = hasCustom ? overrides[def.id] : Object.freeze(Object.assign({}, def.defaultBinding));
+      var defaultSig = bindingSignature(def.defaultBinding);
+      return Object.freeze({
+        id: def.id,
+        label: def.label,
+        description: def.description,
+        binding: current,
+        defaultBinding: Object.freeze(Object.assign({}, def.defaultBinding)),
+        formatted: formatBinding(current),
+        customized: bindingSignature(current) !== defaultSig
+      });
+    }));
+  }
+
+  function setAppShortcut(id, value) {
+    var def = appDefMap.get(id);
+    if (!def) throw new RangeError("未知的快捷键动作：" + id);
+    var normalized = normalizeBinding(value);
+    if (normalized === undefined) throw new TypeError("请按下带 Ctrl / Alt / Win 修饰键的组合键或功能键 F1–F12");
+    var overrides = readAppOverrides();
+    var targetSig = bindingSignature(normalized);
+    if (targetSig) {
+      for (var i = 0; i < appDefs.length; i++) {
+        var other = appDefs[i];
+        if (other.id === id) continue;
+        var otherBinding = Object.prototype.hasOwnProperty.call(overrides, other.id) ? overrides[other.id] : other.defaultBinding;
+        if (bindingSignature(otherBinding) === targetSig) {
+          throw new Error("快捷键「" + formatBinding(normalized) + "」已被「" + other.label + "」使用");
+        }
+      }
+    }
+    if (targetSig === bindingSignature(def.defaultBinding)) delete overrides[id];
+    else overrides[id] = normalized;
+    writeAppOverrides(overrides);
+    return getAppShortcut(id);
+  }
+
+  function resetAppShortcut(id) {
+    var def = appDefMap.get(id);
+    if (!def) throw new RangeError("未知的快捷键动作：" + id);
+    return setAppShortcut(id, def.defaultBinding);
+  }
+
+  function resetAllAppShortcuts() {
+    writeAppOverrides(Object.create(null));
+    return listAppShortcuts();
+  }
+
+  function bindingFromEvent(event) {
+    if (!event || event.isComposing) return undefined;
+    var code = event.code || "";
+    if (!code && typeof event.key === "string") {
+      if (event.key.length === 1 && /[a-z]/i.test(event.key)) code = "Key" + event.key.toUpperCase();
+      else if (/^[0-9]$/.test(event.key)) code = "Digit" + event.key;
+      else code = event.key;
+    }
+    return normalizeBinding({
+      ctrl: !!event.ctrlKey,
+      alt: !!event.altKey,
+      shift: !!event.shiftKey,
+      meta: !!event.metaKey,
+      code: code
+    });
+  }
+
+  function matchesAppShortcut(id, event) {
+    if (appCapturing || !event || event.isComposing) return false;
+    var binding = getAppShortcut(id);
+    if (!binding) return false;
+    var code = event.code || (event.key && event.key.length === 1 && /[a-z]/i.test(event.key) ? "Key" + event.key.toUpperCase() : event.key);
+    return !!event.ctrlKey === binding.ctrl &&
+      !!event.altKey === binding.alt &&
+      !!event.shiftKey === binding.shift &&
+      !!event.metaKey === binding.meta &&
+      code === binding.code;
+  }
+
+  var appShortcuts = Object.freeze({
+    list: listAppShortcuts,
+    get: getAppShortcut,
+    set: setAppShortcut,
+    reset: resetAppShortcut,
+    resetAll: resetAllAppShortcuts,
+    matches: matchesAppShortcut,
+    fromEvent: bindingFromEvent,
+    formatBinding: formatBinding,
+    isCapturing: function () { return appCapturing; },
+    setCapturing: function (flag) { appCapturing = !!flag; },
+    subscribe: function (listener) {
+      if (typeof listener !== "function") throw new TypeError("listener must be a function");
+      appListeners.add(listener);
+      return function () { appListeners.delete(listener); };
+    }
+  });
+
+  namespace._appShortcuts = appShortcuts;
   namespace._globalHotkeys = Object.freeze({ start: start, stop: stop, controls: Object.freeze({
     getPlayerControls: getPlayerControls, savePlayerControls: savePlayerControls, formatShortcut: format,
     getShortcutStatus: shortcutStatus, subscribeShortcutStatus: function (listener) {
@@ -328,6 +520,7 @@
       active.capturing = capturing;
       return active.apply();
     },
-    keysFromEvent, localAction, dispatchShortcut: dispatch
+    keysFromEvent, localAction, dispatchShortcut: dispatch,
+    app: appShortcuts
   }) });
 })(window);
