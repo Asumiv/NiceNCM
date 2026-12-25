@@ -95,7 +95,7 @@
         : (event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey && event.key === "ArrowRight");
       if (!isPrev && !isNext) return;
       const target = event.composedPath()[0];
-      if (target.isContentEditable || target.closest?.("input:not([type=range]), textarea, select, dialog")) return;
+      if (target?.isContentEditable || target?.closest?.("input:not([type=range]), textarea, select, dialog")) return;
       if ($(isPrev ? "#previous" : "#next").disabled) return;
       event.preventDefault();
       if (event.repeat) return;

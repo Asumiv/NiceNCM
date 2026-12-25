@@ -263,7 +263,7 @@
         if (current) cancel("artistStats");
         const prev = current ? state.artistStats : recent.get("artistStats:" + id);
         const meta = { ...prev?.meta, followed };
-        if (Number.isFinite(meta.fans) && prev.meta.followed !== followed)
+        if (Number.isFinite(meta.fans) && prev?.meta?.followed !== followed)
           meta.fans = Math.max(0, meta.fans + (followed ? 1 : -1));
         const next = { ...page(), key: id, loaded: true, meta };
         remember("artistStats", next);

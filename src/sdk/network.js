@@ -42,6 +42,8 @@
 
   var networkReady = null;
   var aegisDegradedUntil = 0;
+  var nativeEncryptFallback = false;
+  var encryptStateSubscribed = false;
   var eapiHeaderPromise = null;
   var lyricResponses = new Map(), lyricRequests = new Map();
   function delay(ms) {
@@ -52,6 +54,26 @@
   }
   function canUseEapiFallback() {
     return !!(root.channel && typeof root.channel.serialData === "function");
+  }
+  function isMutatingPath(path) {
+    return /^\/api\/(?:resource\/comments\/|v1\/comment\/(?:un)?like$|v1\/playlist\/manipulate\/|playlist\/(?:create|remove|delete|(?:un)?subscribe)$|song\/like$|artist\/(?:un)?sub$|feedback\/)/.test(path);
+  }
+  function ensureEncryptStateListener(bridge) {
+    if (encryptStateSubscribed || !(namespace._entry && namespace._entry.active)) return;
+    if (!bridge || typeof bridge.subscribe !== "function" || !root.channel || typeof root.channel.registerCall !== "function") return;
+    try {
+      bridge.subscribe("network.onEncryptStateChange", function (state) {
+        var next = Number(state);
+        if (next === 0) {
+          nativeEncryptFallback = false;
+          aegisDegradedUntil = 0;
+        } else if (next > 0) {
+          nativeEncryptFallback = true;
+          networkReady = null;
+        }
+      });
+      encryptStateSubscribed = true;
+    } catch (_) {}
   }
   function initializeNetwork() {
     if (!(namespace._entry && namespace._entry.active)) return Promise.resolve();
@@ -115,7 +137,7 @@
           throw error;
         }
         await delay(delays[attempt]);
-        if (aegisDegradedUntil > Date.now() && canUseEapiFallback()) throw error;
+        if ((nativeEncryptFallback || aegisDegradedUntil > Date.now()) && canUseEapiFallback()) throw error;
       }
     }
   }
@@ -137,7 +159,7 @@
           try {
             var signTimer;
             var adId = await Promise.race([
-              bridge.call("os.getADDeviceID"),
+              bridge.callArgs("os.getADDeviceID", []),
               new Promise(function (resolve) { signTimer = setTimeout(function () { resolve(""); }, 1500); })
             ]).finally(function () { clearTimeout(signTimer); });
             clientSign = safeToken(adId);
@@ -195,13 +217,14 @@
     }
 
     // The native bridge owns the login session; do not copy cookies into JS.
+    ensureEncryptStateListener(bridge);
     var requestData = Object.assign({}, data, { e_r: true });
     var useXeapi = true;
     var fetchUrl = domain.origin + "/xeapi/" + path.slice(5);
     var fetchBody = null;
     var canFallbackEapi = canUseEapiFallback();
 
-    if (aegisDegradedUntil > Date.now() && canFallbackEapi) {
+    if ((nativeEncryptFallback || aegisDegradedUntil > Date.now()) && canFallbackEapi) {
       fetchBody = await encryptEapi(bridge, path, requestData).catch(function () { return null; });
       if (fetchBody) {
         useXeapi = false;
@@ -233,24 +256,49 @@
       }
     }
 
-    var result = await withTimeout(Promise.resolve(bridge.call("network.fetch", {
-      url: fetchUrl,
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      // A timed-out comment may already have reached the server.
-      retryCount: path.startsWith("/api/resource/comments/") ? 0 : 3,
-      isDecrypt: true,
-      isXeapi: useXeapi,
-      body: fetchBody
-    })), "network.fetch");
-    if (!result || result.code !== 0 || result.status !== 200)
-      throw sdkError("desktop network request failed", "NETWORK_ERROR", path);
+    async function sendFetch(url, xeapi, body) {
+      var res = await withTimeout(Promise.resolve(bridge.call("network.fetch", {
+        url: url,
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        // A timed-out comment may already have reached the server.
+        retryCount: path.startsWith("/api/resource/comments/") ? 0 : 3,
+        isDecrypt: true,
+        isXeapi: xeapi,
+        body: body
+      })), "network.fetch");
+      if (!res || res.code !== 0 || res.status !== 200)
+        throw sdkError("desktop network request failed", "NETWORK_ERROR", path);
+      var parsed;
+      try {
+        parsed = JSON.parse(res.blob);
+      } catch (_) {
+        throw sdkError("desktop returned invalid JSON", "INVALID_RESPONSE", path);
+      }
+      return parsed;
+    }
 
     var body;
     try {
-      body = JSON.parse(result.blob);
-    } catch (_) {
-      throw sdkError("desktop returned invalid JSON", "INVALID_RESPONSE", path);
+      body = await sendFetch(fetchUrl, useXeapi, fetchBody);
+    } catch (error) {
+      if (useXeapi && canFallbackEapi && !isMutatingPath(path) &&
+          error && (error.code === "NETWORK_ERROR" || error.code === "INVALID_RESPONSE")) {
+        var retryBody = await encryptEapi(bridge, path, requestData).catch(function () { return null; });
+        if (retryBody) {
+          try {
+            body = await sendFetch(domain.origin + "/eapi/" + path.slice(5), false, retryBody);
+            if (namespace._entry && namespace._entry.active) networkReady = null;
+            aegisDegradedUntil = Date.now() + 60000;
+          } catch (_) {
+            throw error;
+          }
+        } else {
+          throw error;
+        }
+      } else {
+        throw error;
+      }
     }
     if (!body || Number(body.code) !== 200)
       throw sdkError("API returned code " + (body && body.code),

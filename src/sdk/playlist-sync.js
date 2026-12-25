@@ -55,7 +55,8 @@
           catch (error) {
             check();
             var code = error.code;
-            var transient = ["NETWORK_ERROR", "NETWORK_INIT_FAILED", "TIMEOUT"].includes(code) ||
+            var transient = ["NETWORK_ERROR", "NETWORK_INIT_FAILED", "ENCRYPT_UNAVAILABLE",
+              "INVALID_RESPONSE", "BRIDGE_UNAVAILABLE", "TIMEOUT"].includes(code) ||
               Number(code) === 429 || (code >= 500 && code < 600);
             if ((!transient && (code != null || attempt >= 2)) || attempt >= 6) throw error;
             await waitForRetry(current, Math.min(30000, 400 * Math.pow(2, Math.min(attempt, 6))));

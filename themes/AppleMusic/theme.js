@@ -480,7 +480,15 @@ const appleMusicTheme = (() => {
         if(page==='album'&&items.length<=limit)html+=albumNotes(data.meta||{});
       }
       if(!valid||data.loading)html+='<p class="empty">'+(key==='catalog'&&catalog.status||'正在载入…')+'</p>';
-      else if(data.error)html+='<p class="empty">'+esc(data.error.message)+' <button class="chip" data-retry>重试</button></p>';
+      else if(data.error){
+        const code=data.error.code;
+        const msg=code==='LOGIN_REQUIRED'?'请先在网易云原版登录'
+          :code==='NETWORK_INIT_FAILED'||code==='ENCRYPT_UNAVAILABLE'?'桌面端网络初始化失败，请点击重试或先切回原版刷新'
+          :code==='BRIDGE_UNAVAILABLE'?'原生服务未就绪，请重试或返回原版'
+          :code==='NETWORK_ERROR'||code==='TIMEOUT'?'网络请求失败，请检查网络后重试'
+          :(data.error.message||'加载失败');
+        html+='<p class="empty">'+esc(msg)+' <button class="chip" data-retry>重试</button></p>';
+      }
       else if(!items.length&&key!=='recommended')html+='<p class="empty">暂无内容</p>';
       if(items.length>limit||data.more)html+='<button class="chip" data-more'+(data.loading?' disabled':'')+'>'+(data.loading?'正在加载…':'加载更多')+'</button>';
       main.innerHTML=html;
@@ -920,8 +928,8 @@ const appleMusicTheme = (() => {
         return stage.show(false);
       }
       if(e.key==='F11'&&!e.repeat){e.preventDefault();return stage.toggleFullscreen();}
-      if(e.composedPath()[0].matches?.('input,textarea,select'))return;
-      if(e.code==='Space'&&!stage.visible&&e.composedPath()[0].matches?.('button:focus-visible'))return;
+      if(e.composedPath()[0]?.matches?.('input,textarea,select'))return;
+      if(e.code==='Space'&&!stage.visible&&e.composedPath()[0]?.matches?.('button:focus-visible'))return;
       if(e.code==='Space'){e.preventDefault();if(!e.repeat)toggle();return;}
       if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.key==='ArrowLeft'){e.preventDefault();return travel(-1);}
       if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&e.key==='ArrowRight'){e.preventDefault();return travel(1);}

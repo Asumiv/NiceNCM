@@ -89,7 +89,8 @@
     if (!/^audioplayer\.on(Load|PlayState|PlayProgress|End|Buffering|Seek|Volume)$/.test(event) &&
         !["player.onaction", "player.onthumbnailaction", "trayicon.onclick", "trayicon.onrightclick",
           "storage.onreadfromfiledone", "musiclibrary.onreadmusicinfo", "app.onplaylocalmusic", "winhelper.onSizeStatus", "winhelper.onclose", "storage.onexecsqldone", "ipc.onipcmessagerecived",
-          "winhelper.onHotkey", "winhelper.onRegisterHotkeyResult", "winhelper.onUnregisterHotkeyResult"].includes(event))
+          "winhelper.onHotkey", "winhelper.onRegisterHotkeyResult", "winhelper.onUnregisterHotkeyResult",
+          "network.onEncryptStateChange"].includes(event))
       throw new TypeError("unsupported Native event");
     if (typeof listener !== "function") throw new TypeError("listener must be a function");
     if (!root.channel || typeof root.channel.registerCall !== "function")

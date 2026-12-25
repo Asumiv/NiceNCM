@@ -2294,6 +2294,7 @@ test('Aegis 不可用时自动降级到原生 serialData + /eapi/ 并在冷却�
       return;
     }
     if (name === 'os.getADDeviceID') {
+      assert.equal(args.length, 0, 'os.getADDeviceID 应以空参数数组调用');
       Promise.resolve().then(() => callback('client-sign-fixture'));
       return;
     }
@@ -2360,4 +2361,85 @@ test('Aegis 失败且缺少 serialData 回退时仍抛出带错误码的 NETWORK
     app.sdk.account.getCurrent(),
     error => error && error.code === 'NETWORK_INIT_FAILED' && /desktop network initialization failed \(code -7\)/.test(error.message)
   );
+});
+
+test('收到原生 network.onEncryptStateChange 降级事件切到 /eapi/，恢复 NORMAL 后自动切回 /xeapi/', async () => {
+  const env = await boot({ cookies: { appver: '3.1.46.205697', deviceId: 'dev-1' } });
+  const app = env.window.NiceNCM;
+  app._entry = Object.freeze({
+    active: true, mode: 'spotify',
+    storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  });
+  const fetchUrls = [];
+  env.window.channel.serialData = () => 'EAPI_STATE_TOKEN';
+  const originalCall = env.window.channel.call;
+  env.window.channel.call = function (name, callback, args) {
+    if (name === 'network.fetch') {
+      const options = args[0] || {};
+      fetchUrls.push({ url: options.url, isXeapi: options.isXeapi });
+      if (options.url && options.url.includes('/eapi/')) {
+        Promise.resolve().then(() => callback({
+          code: 0, status: 200,
+          blob: JSON.stringify({ code: 200, account: { id: 42 }, profile: { userId: 42, nickname: '原版' } })
+        }));
+        return;
+      }
+    }
+    return originalCall.call(this, name, callback, args);
+  };
+
+  await app.sdk.account.getCurrent();
+  assert.equal(fetchUrls[0].isXeapi, true);
+
+  env.emit('network.onEncryptStateChange', 1, 'encrypt_empty');
+  await app.sdk.account.getCurrent();
+  assert.equal(fetchUrls[1].isXeapi, false);
+  assert.match(fetchUrls[1].url, /\/eapi\/w\/nuser\/account\/get$/);
+
+  env.emit('network.onEncryptStateChange', 0, 'recovered');
+  await app.sdk.account.getCurrent();
+  assert.equal(fetchUrls[2].isXeapi, true);
+  assert.match(fetchUrls[2].url, /\/xeapi\/w\/nuser\/account\/get$/);
+});
+
+test('只读接口 /xeapi/ 请求失败时回退 /eapi/，写操作接口不触发二次重放', async () => {
+  const env = await boot({ cookies: { appver: '3.1.46.205697', deviceId: 'dev-2' } });
+  const app = env.window.NiceNCM;
+  app._entry = Object.freeze({
+    active: true, mode: 'spotify',
+    storage: { downloadDir: 'C:\\Music', capacity: '1024', cacheDir: 'C:\\Cache' }
+  });
+  const seen = [];
+  env.window.channel.serialData = () => 'EAPI_RETRY_TOKEN';
+  const originalCall = env.window.channel.call;
+  env.window.channel.call = function (name, callback, args) {
+    if (name === 'network.fetch') {
+      const options = args[0] || {};
+      seen.push({ url: options.url, isXeapi: options.isXeapi });
+      if (options.url && options.url.includes('/xeapi/playlist/create')) {
+        Promise.resolve().then(() => callback({ code: -1, status: 502, blob: '' }));
+        return;
+      }
+      if (options.url && options.url.includes('/xeapi/search/hot/detail')) {
+        Promise.resolve().then(() => callback({ code: -1, status: 500, blob: '' }));
+        return;
+      }
+      if (options.url && options.url.includes('/eapi/search/hot/detail')) {
+        Promise.resolve().then(() => callback({
+          code: 0, status: 200,
+          blob: JSON.stringify({ code: 200, data: [{ searchWord: '热歌' }] })
+        }));
+        return;
+      }
+    }
+    return originalCall.call(this, name, callback, args);
+  };
+
+  await assert.rejects(app.sdk.playlists.create('新歌单'), error => error && error.code === 'NETWORK_ERROR');
+  assert.equal(seen.filter(item => item.url.includes('/eapi/playlist/create')).length, 0, '写接口失败不应重放 /eapi/');
+
+  const hot = await app.sdk.songs.hotSearches();
+  assert.deepEqual(Array.from(hot), ['热歌']);
+  assert.equal(seen.filter(item => item.url.includes('/xeapi/search/hot/detail')).length, 1);
+  assert.equal(seen.filter(item => item.url.includes('/eapi/search/hot/detail')).length, 1);
 });
