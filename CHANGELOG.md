@@ -1,5 +1,22 @@
 # 更新日志
 
+## [v0.14.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.14.0)
+
+### 双主题听歌报告风格焕新
+- **Apple Music 主题听歌报告（Apple Music Replay 风格）**：补齐侧栏听歌报告入口并按 Apple Music Replay 视觉体系重构——新增封面弥散光晕 Hero 卡与 `#1` 最常听单曲焦点浮窗、macOS 风格分段控件、封面化 Top 榜单（歌手模式为圆形头像）、平滑三次贝塞尔趋势曲线、类屏幕使用时间圆角时段柱图、年报 Monthly Replay 12 个月卡片墙、SVG 环形里程碑徽章、封面光晕回忆卡以及液态玻璃风格 Replay 分享海报。
+- **Spotify 主题听歌报告（Spotify Wrapped 风格）**：重构为炭黑高对比 + 活力荧光绿 + 同心圆弧几何流线 Hero 卡与 `#1` 头号单曲名片，配备高对比实心胶囊切换、左侧强调竖条领衔榜单与无框悬浮曲目行、平滑采样趋势曲线、EQ 频谱听歌时段与聆听风格标签、年报月度胶囊墙、撞色里程碑成就卡及全新 Spotify Wrapped 分享海报。
+- **在线封面与外观细项**：本机听歌统计为在线曲目安全记录可选封面链接（本地歌曲仍不保存路径或封面）；Apple Music 主题新增字体、侧栏宽度、卡片圆角、封面背景强度与记录开关等外观细项设置。
+
+### 主题生态、架构模块化与登录稳定性
+- **第三方主题生态与自定义样式**：开放插件注册第三方主题与自动注销清理，控制中心支持拖拽/选择一键导入与二次确认卸载本地插件包，并新增实时生效的「自定义样式（CSS）」。
+- **Spotify 主题模块化与端口解耦**：将 Spotify 主题拆分为独立职责模块以提升维护性；解耦内部本地桥接动态端口与可配置 NowPlaying 外部端口，避免端口冲突影响 SMTC、桌面歌词与更新检查。
+- **首次切换登录恢复修复**：修复首次从原版切换到接管主题时，因加密通道初始化或短暂返回空账号导致概率读取不到登录状态的问题，支持自动重试与 host 账号快照恢复。
+
+### 安装与更新
+保存播放进度并退出网易云音乐，运行 [NiceNCM-v0.14.0-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v0.14.0/NiceNCM-v0.14.0-Installer.exe)（Windows x64）。如有其他插件使用安装目录中的同名 DLL，请先自行备份。
+
+[查看自 v0.13.0 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v0.13.0...v0.14.0)
+
 ## [v0.13.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.13.0)
 
 ### 桌面歌词与迷你播放器

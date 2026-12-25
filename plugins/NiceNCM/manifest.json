@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "name": "NiceNCM",
   "slug": "NiceNCM",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "提供 NiceNCM 音乐 SDK、Spotify 与 Apple Music 主题界面入口，以及原版状态、迷你播放器与控制中心面板。",
   "injects": {
     "Main": [{ "file": "main.js" }]
