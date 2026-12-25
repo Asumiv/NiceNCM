@@ -46,6 +46,7 @@ button { background:none; color:inherit; border:0 }
   app.sdk={themeSettings:app._themeSettings,settings:{getNowPlaying:()=>({})},nowPlaying:{getState:()=>({})}};
 </script>
 <script src="../src/sdk/mini-player.js"></script>
+<script src="../src/sdk/desktop-lyrics.js"></script>
 <script src="../src/ui/frontend.js"></script>
 <script src="../src/ui/control-center.js"></script>
 <script src="../plugins/NiceNCM/main.js"></script>
@@ -86,12 +87,17 @@ button { background:none; color:inherit; border:0 }
     const click=s=>{ const b=$(s);check(b?.getClientRects().length && !b.disabled,s);b.click(); };
     check(!$('#overview #spotify') && !$('section [data-theme-mode], #open, #settings') &&
       $('#overview .status').textContent==='已加载' && $('#overview #version').textContent.includes('3.1') &&
-      (original || appleMode ? $('#mini-open') && !$('#mini-open').hidden : !$('#mini-open')) && !$('#center-open').hidden,
-      '快捷面板保留插件状态、版本与控制中心入口，在原版和 Apple Music 界面显示迷你播放器，没有重复切换按钮');
+      $('#mini-open') && !$('#mini-open').hidden && !$('#center-open').hidden &&
+      (original ? !$('#desktop-lyrics-toggle') : $('#desktop-lyrics-toggle') && !$('#desktop-lyrics-toggle').hidden),
+      '快捷面板保留插件状态、版本、迷你播放器与控制中心入口，在自定义主题下额外显示桌面歌词开关');
     if(appleMode){
-      let toggles=0;
+      let toggles=0, dlToggles=0;
       app._mini.toggle=()=>toggles++;
-      check($('#mini-open').nextElementSibling===$('#center-open'),'迷你播放器位于控制中心左侧');
+      app._desktopLyrics.toggle=async()=>{dlToggles++;return true;};
+      check($('#mini-open').nextElementSibling===$('#desktop-lyrics-toggle') &&
+        $('#desktop-lyrics-toggle').nextElementSibling===$('#center-open'),'迷你播放器与桌面歌词位于第一行，控制中心在下方');
+      click('#desktop-lyrics-toggle');
+      check(dlToggles===1,'Apple Music 插件页调用桌面歌词开关');
       click('#mini-open');
       check(toggles===1,'调用共用的迷你播放器');
       result.textContent='PASS';
@@ -170,8 +176,8 @@ button { background:none; color:inherit; border:0 }
     click('[data-page=options]');
     click('[value=light]');click('#highlight');
     check(!$('#control-center').classList.contains('dark') && entry.classList.contains('highlight'),'设置生效');
-    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === 5,
-      '偏好页显示面板和迷你播放器设置');
+    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === (original ? 5 : 13),
+      '偏好页显示面板和迷你播放器设置（主题模式附带桌面歌词设置）');
     click('#mini-lyrics');click('#mini-compact');click('#mini-pinned');click('#mini-reset');
     check(app._mini.settings().lyrics && app._mini.settings().compact && !app._mini.settings().pinned && app._mini.settings().x === null, '迷你播放器偏好');
     originalUi.openSettings('library');

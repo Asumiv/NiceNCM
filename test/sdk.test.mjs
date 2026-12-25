@@ -1671,3 +1671,132 @@ test('player.dispose() 清理失败后不会永久死锁 activeSession', async (
   assert.equal(sdk.player.getActiveSession(), second);
   await second.dispose();
 });
+
+test('桌面歌词在 Spotify 与 Apple Music 主题下按需同步逐字/翻译歌词、响应原生操作并在 pagehide 清理', async () => {
+  const pushed = [];
+  const pollQueue = [];
+  let releasePoll = null;
+  const api = createApi();
+  const env = await boot({
+    smtcToken: 'tok-desktop-lyrics',
+    api: async (path, params) => {
+      if (path === '/api/song/lyric/v1') {
+        return {
+          code: 200,
+          yrc: {
+            lyric: '[1000,2000](1000,1000,0)你好(2000,1000,0)世界\n[4000,2000](4000,2000,0)第二行'
+          },
+          tlyric: {
+            lyric: '[00:01.00]Hello World\n[00:04.00]Second Line'
+          },
+          romalrc: {
+            lyric: '[00:01.00]ni hao shi jie'
+          }
+        };
+      }
+      return api(path, params);
+    },
+    fetchNowPlaying: async (url, init) => {
+      if (String(url).endsWith('/nicencm/smtc')) {
+        return { ok: true, status: 200, json: async () => ({ ok: false }) };
+      }
+      if (String(url).endsWith('/nicencm/desktop-lyrics')) {
+        pushed.push(JSON.parse(init.body));
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+      if (String(url).endsWith('/nicencm/desktop-lyrics/poll')) {
+        if (pollQueue.length) {
+          return { ok: true, status: 200, json: async () => pollQueue.shift() };
+        }
+        const cmd = await new Promise((resolve, reject) => {
+          releasePoll = resolve;
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        });
+        return { ok: true, status: 200, json: async () => cmd };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+  const app = env.window.NiceNCM;
+  const dl = app._desktopLyrics;
+  const session = app.sdk.music.createSession({ whenReady: () => {}, persist: false });
+  await session.initialized;
+  const track1 = songCopy(101);
+  const track2 = songCopy(102);
+  await session.view.play(track1, { queue: [track1, track2], source: 'playlist:9001' });
+
+  dl.setAppearance('apple', 'dark', '#fa233b');
+  dl.attach(session.view.player, session.view, 'apple');
+  assert.equal(dl.active, false, '默认关闭，未开启前不主动弹窗');
+  assert.equal(pushed.length, 0);
+
+  await dl.toggle();
+  assert.equal(dl.active, true);
+  assert.equal(JSON.parse(env.storageMap.getItem('NiceNCM.desktopLyrics.v1')).enabled, true);
+
+  // Advance playback into first word-timed line.
+  const playId = session.view.player.getState().playback.playId;
+  env.emit('audioplayer.onPlayProgress', playId, 1.4);
+  await waitFor(() => pushed.some(p => p.visible && p.mainText === '你好世界'), { message: 'word-timed line pushed' });
+  const synced = pushed.findLast(p => p.mainText === '你好世界');
+  assert.equal(synced.theme, 'apple');
+  assert.equal(synced.accent, '#fa233b');
+  assert.equal(synced.subText, 'Hello World');
+  assert.equal(synced.wordTimings, '0,2,1000,2000;2,2,2000,3000');
+  assert.equal(synced.hasTranslation, true);
+  assert.equal(synced.hasRomanization, true);
+
+  // Enable romanization alongside translation -> romaText above + translation below.
+  dl.configure({ romanization: true, fontSize: 36 });
+  await waitFor(() => pushed.some(p => p.romaText === 'ni hao shi jie' && p.fontSize === 36));
+
+  // Native poll commands: lock, move, resetPosition.
+  await waitFor(() => !!releasePoll, { message: 'poll loop active' });
+  const sendCmd = async cmd => {
+    await waitFor(() => !!releasePoll, { message: 'poll ready for ' + cmd.action });
+    const fn = releasePoll;
+    releasePoll = null;
+    fn(cmd);
+  };
+  await sendCmd({ action: 'lock', value: true });
+  await waitFor(() => dl.settings().locked === true, { message: 'native lock command syncs state' });
+  await sendCmd({ action: 'move', x: 320, y: 780 });
+  await waitFor(() => dl.settings().x === 320 && dl.settings().y === 780, { message: 'native drag position persisted' });
+
+  // Reset position sends resetPosition flag.
+  dl.configure({ x: null, y: null });
+  await waitFor(() => pushed.some(p => p.resetPosition === true));
+  assert.equal(dl.settings().x, null);
+
+  // Pagehide hides native overlay while keeping enabled preference for next theme load.
+  env.window.dispatchEvent({ type: 'pagehide' });
+  await waitFor(() => pushed.at(-1)?.visible === false, { message: 'pagehide hides native overlay' });
+  assert.equal(JSON.parse(env.storageMap.getItem('NiceNCM.desktopLyrics.v1')).enabled, true);
+  await session.dispose();
+});
+
+test('桌面歌词原生服务不可用时回滚开关并报告可读错误', async () => {
+  const env = await boot({
+    smtcToken: 'tok-dl-fail',
+    fetchNowPlaying: async url => {
+      if (String(url).endsWith('/nicencm/smtc')) {
+        return { ok: true, status: 200, json: async () => ({ ok: false }) };
+      }
+      if (String(url).endsWith('/nicencm/desktop-lyrics')) {
+        return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+  const app = env.window.NiceNCM;
+  const dl = app._desktopLyrics;
+  const session = app.sdk.music.createSession({ whenReady: () => {}, persist: false });
+  await session.initialized;
+  dl.attach(session.view.player, session.view, 'spotify');
+
+  await assert.rejects(dl.toggle(), /404|桌面歌词/);
+  assert.equal(dl.active, false);
+  assert.equal(dl.settings().enabled, false);
+  assert.match(dl.error, /NiceNCM DLL/);
+  await session.dispose();
+});

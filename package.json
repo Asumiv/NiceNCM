@@ -8,6 +8,6 @@
   "scripts": {
     "build:js": "node tools/build-js.mjs",
     "test": "node --test --test-isolation=none test/framework.test.mjs test/runtime.test.mjs test/plugin-api.test.mjs test/sdk.test.mjs test/lyrics-fallback.test.mjs test/update-check.test.mjs test/native.test.mjs",
-    "test:native": "node tools/build.mjs --check-plugins --check-updates --check-window-frame --check-chinese-text"
+    "test:native": "node tools/build.mjs --check-plugins --check-updates --check-window-frame --check-chinese-text --check-desktop-lyrics"
   }
 }

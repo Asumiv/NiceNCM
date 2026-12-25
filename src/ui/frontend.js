@@ -487,7 +487,11 @@
     session = app.sdk.music.createSession({
       whenReady: app.whenReady, persist: true, getCloseBehavior: () => settings.get().closeBehavior
     });
-    const syncMiniAppearance = () => app._mini?.setAppearance?.(colorScheme(), accentColor());
+    const syncMiniAppearance = () => {
+      const scheme = colorScheme(), accent = accentColor(scheme);
+      app._mini?.setAppearance?.(scheme, accent);
+      app._desktopLyrics?.setAppearance?.(mode, scheme, accent);
+    };
     const unsubMiniSettings = settings.subscribe(syncMiniAppearance);
     const mediaQuery = root.matchMedia?.('(prefers-color-scheme: light)');
     const onSchemeChange = () => syncMiniAppearance();
@@ -521,6 +525,7 @@
     }
     try { root.document.title = skin.name + ' · NiceNCM'; } catch (_) {}
     app._mini.spotify(session.view.player, session.view);
+    app._desktopLyrics?.attach?.(session.view.player, session.view, mode);
     app._globalHotkeys.start(app.sdk.player.getActiveSession());
     files.activate().catch(console.error);
     root.localStorage.removeItem(pending);

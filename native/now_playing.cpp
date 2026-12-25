@@ -26,6 +26,7 @@
 
 #include "log.h"
 #include "now_playing.h"
+#include "desktop_lyrics.h"
 #include "smtc.h"
 #include "update_check.h"
 #include "window_frame.h"
@@ -1020,6 +1021,58 @@ void handleSmtc(SOCKET socket, const HttpRequest& request) {
     } catch (...) { respond(socket, 500, type, badRequest()); }
 }
 
+void handleDesktopLyrics(SOCKET socket, const HttpRequest& request) {
+    constexpr auto type = "application/json; charset=utf-8";
+    const auto& body = request.body;
+    desktop_lyrics::State state;
+    if (body.size() > 32768 || !jsonIntegerField(body, "owner", state.owner)) {
+        respond(socket, 400, type, badRequest());
+        return;
+    }
+    if (request.path == "/nicencm/desktop-lyrics/poll") {
+        respond(socket, 200, type, desktop_lyrics::poll(state.owner));
+        return;
+    }
+    if (!jsonIntegerField(body, "sequence", state.sequence) ||
+        !jsonBooleanField(body, "visible", state.visible)) {
+        respond(socket, 400, type, badRequest());
+        return;
+    }
+    jsonBooleanField(body, "playing", state.playing);
+    jsonIntegerField(body, "positionMs", state.positionMs);
+    jsonIntegerField(body, "rateMilli", state.rateMilli);
+    jsonBooleanField(body, "locked", state.locked);
+    long long fontSize = 32;
+    if (jsonIntegerField(body, "fontSize", fontSize)) state.fontSize = static_cast<int>(fontSize);
+    jsonBooleanField(body, "translation", state.translation);
+    jsonBooleanField(body, "romanization", state.romanization);
+    jsonBooleanField(body, "dualLine", state.dualLine);
+    jsonBooleanField(body, "hasTranslation", state.hasTranslation);
+    jsonBooleanField(body, "hasRomanization", state.hasRomanization);
+    jsonBooleanField(body, "resetPosition", state.resetPosition);
+    long long posX = 0, posY = 0;
+    if (jsonIntegerField(body, "x", posX) && jsonIntegerField(body, "y", posY)) {
+        state.hasPosition = true;
+        state.posX = static_cast<int>(posX);
+        state.posY = static_cast<int>(posY);
+    }
+    jsonStringField(body, "theme", state.theme);
+    jsonStringField(body, "scheme", state.scheme);
+    jsonStringField(body, "accent", state.accent);
+    std::string mainText, subText, romaText, wordTimings;
+    jsonStringField(body, "mainText", mainText);
+    jsonStringField(body, "subText", subText);
+    jsonStringField(body, "romaText", romaText);
+    jsonStringField(body, "wordTimings", wordTimings);
+    state.mainText = widen(mainText);
+    state.subText = widen(subText);
+    state.romaText = widen(romaText);
+    state.words = desktop_lyrics::parseWordTimings(wordTimings, state.mainText.size());
+    try {
+        respond(socket, 200, type, desktop_lyrics::update(std::move(state)) ? R"({"ok":true})" : R"({"ok":false})");
+    } catch (...) { respond(socket, 500, type, badRequest()); }
+}
+
 // Only adjust this process's foreground window after CEF has made it fullscreen.
 // Never accept a window handle, display index or coordinates from the renderer.
 bool fullscreenFrame(bool enter) {
@@ -1141,6 +1194,10 @@ void handleClient(SOCKET socket) {
                    request.method == "POST") {
             if (!internalAuthorized) respond(socket, 403, "application/json; charset=utf-8", forbidden());
             else handleSmtc(socket, request);
+        } else if ((request.path == "/nicencm/desktop-lyrics" || request.path == "/nicencm/desktop-lyrics/poll") &&
+                   request.method == "POST") {
+            if (!internalAuthorized) respond(socket, 403, "application/json; charset=utf-8", forbidden());
+            else handleDesktopLyrics(socket, request);
         } else if (request.path == "/nicencm/configure" && request.method == "POST") {
             if (!internalAuthorized) respond(socket, 403, "application/json; charset=utf-8", forbidden());
             else handleConfigure(socket, request);

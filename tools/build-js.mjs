@@ -18,7 +18,7 @@ function renderMusic(root) {
   const modules = [
     'startup', 'preferences', 'theme-settings', 'bridge', 'network', 'update-check', 'client-log-crypto',
     'play-history', 'play-report', 'lyrics', 'local-music', 'audio-source',
-    'now-playing-transport', 'now-playing', 'playback', 'smtc', 'cloud-lyrics', 'mini-player', 'original-media', 'desktop', 'shortcuts', 'cache',
+    'now-playing-transport', 'now-playing', 'playback', 'smtc', 'cloud-lyrics', 'mini-player', 'desktop-lyrics', 'original-media', 'desktop', 'shortcuts', 'cache',
     'playlist-sync', 'player', 'persistence', 'listening', 'presentation', 'cloud', 'library', 'music', 'comments', 'api'
   ];
   const scripts = [

@@ -71,10 +71,15 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     .status { gap:7px }
     .status:before { content:""; width:7px; height:7px; border-radius:50%; background:#21ba81 }
     #music-error, #cc-message { display:block; margin-top:8px; color:var(--accent) }
-    footer { justify-content:space-between; border-top:1px solid var(--line); margin-top:14px; padding-top:8px }
-    footer button { flex:1; justify-content:center; gap:6px; white-space:nowrap; padding:8px; font-weight:600 }
-    footer button:only-child { justify-content:flex-start; gap:9px; margin:0 -8px }
-    footer button:hover, footer button:focus-visible, #mini-open[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
+    footer { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px;
+      border-top:1px solid var(--line); margin-top:14px; padding-top:10px }
+    footer button { justify-content:center; gap:6px; white-space:nowrap; padding:8px 10px;
+      border-radius:9px; font-weight:600; transition:background .15s ease, color .15s ease }
+    footer button:only-child { grid-column:1 / -1; justify-content:flex-start; gap:9px; margin:0 -8px }
+    footer.three #center-open { grid-column:1 / -1; background:var(--track) }
+    footer button:hover, footer button:focus-visible,
+    #mini-open[aria-pressed=true], #desktop-lyrics-toggle[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
+    footer.three #center-open:hover, footer.three #center-open:focus-visible { background:#9198a51f; color:var(--accent) }
     .themes { display:flex; padding:3px; margin:9px 0 12px; border-radius:10px; background:var(--track) }
     .themes label { flex:1; position:relative; cursor:pointer }
     .themes input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
@@ -118,10 +123,13 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       <div class="row" id="client">网易云音乐<span id="version"></span></div>
       <button type="button" id="update-available" hidden></button>
       <small id="music-error" role="alert" hidden></small>
-      <footer>
-        ${ui?.mode === 'spotify' ? '' : `<button id="mini-open" type="button" title="迷你播放器 (Ctrl+Shift+M)">
+      <footer${inTheme ? ' class="three"' : ''}>
+        <button id="mini-open" type="button" title="迷你播放器 (Ctrl+Shift+M)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/></svg>迷你播放器
-        </button>`}
+        </button>
+        ${inTheme ? `<button id="desktop-lyrics-toggle" type="button" aria-pressed="false" title="桌面歌词 (Ctrl+Shift+L)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5h13a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4 3v-3h-.5A2.5 2.5 0 0 1 3 15V7a2.5 2.5 0 0 1 2.5-2.5Z"/><path d="M7.5 9.5h9M7.5 13h5.5"/></svg>桌面歌词
+        </button>` : ''}
         <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="12" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/></svg>控制中心
         </button>
@@ -357,6 +365,24 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       miniButton.title = (active ? '关闭' : '打开') + '迷你播放器 (Ctrl+Shift+M)';
     });
     miniButton.onclick = () => { close(); window.NiceNCM._mini.toggle(); };
+  }
+  const desktopLyricsToggle = shadow.getElementById('desktop-lyrics-toggle');
+  if (desktopLyricsToggle) {
+    const syncDesktopLyrics = state => {
+      const enabled = !!(state?.active);
+      desktopLyricsToggle.setAttribute('aria-pressed', String(enabled));
+      desktopLyricsToggle.title = (enabled ? '关闭' : '打开') + '桌面歌词 (Ctrl+Shift+L)';
+      if (state?.error) showError(state.error);
+    };
+    if (window.NiceNCM?._desktopLyrics?.subscribe) {
+      window.NiceNCM._desktopLyrics.subscribe(syncDesktopLyrics);
+    }
+    desktopLyricsToggle.onclick = () => {
+      const dl = window.NiceNCM?._desktopLyrics;
+      if (!dl) { showError('当前版本暂不支持桌面歌词。'); return; }
+      showError('');
+      dl.toggle().then(() => close(), err => showError(err?.message || '无法切换桌面歌词，请重试。'));
+    };
   }
   const centerButton = shadow.getElementById('center-open');
   centerButton.onclick = () => openCenter('themes');

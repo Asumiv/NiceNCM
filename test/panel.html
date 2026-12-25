@@ -158,7 +158,8 @@
         throw new Error('browser unavailable');
       }
     }, undefined, 'spotify');
-    check(!spotify.find('#spotify') && !spotify.find('#mini-open'), 'Spotify 快捷面板没有切换按钮和迷你播放器入口');
+    check(!spotify.find('#spotify') && spotify.find('#mini-open') && spotify.find('#desktop-lyrics-toggle'),
+      'Spotify 快捷面板没有切换按钮，提供迷你播放器与桌面歌词入口');
     spotify.open('updates');
     spotify.click('#check-update');
     await new Promise(resolve => setTimeout(resolve, 0));

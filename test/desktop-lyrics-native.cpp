@@ -1,0 +1,123 @@
+#include "desktop_lyrics.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+namespace {
+void require(bool condition, const char* reason) {
+    if (condition) return;
+    std::fprintf(stderr, "desktop-lyrics-native failed: %s\n", reason);
+    std::exit(1);
+}
+}  // namespace
+
+int main() {
+    using namespace nicencm::desktop_lyrics;
+
+    uint8_t r = 0, g = 0, b = 0;
+    require(parseHexColor("#1ed760", r, g, b) && r == 0x1e && g == 0xd7 && b == 0x60,
+            "parse 6-digit hex color");
+    require(parseHexColor("#f3a", r, g, b) && r == 0xff && g == 0x33 && b == 0xaa,
+            "parse 3-digit hex color");
+    require(parseHexColor("fa233bff", r, g, b) && r == 0xfa && g == 0x23 && b == 0x3b,
+            "parse 8-digit hex color");
+    require(!parseHexColor("xyz", r, g, b) && !parseHexColor("#12", r, g, b),
+            "reject invalid hex colors");
+
+    const auto words = parseWordTimings("0,2,1000,1500;2,3,1500,2200;bad;99,2,3000,3500;4,9,2200,2600", 6);
+    require(words.size() == 3, "parse valid word timings and skip invalid/out-of-range");
+    require(words[0].startChar == 0 && words[0].charCount == 2 && words[0].startMs == 1000 && words[0].endMs == 1500,
+            "first word timing matches");
+    require(words[1].startChar == 2 && words[1].charCount == 3 && words[1].startMs == 1500 && words[1].endMs == 2200,
+            "second word timing matches");
+    require(words[2].startChar == 4 && words[2].charCount == 2 && words[2].startMs == 2200 && words[2].endMs == 2600,
+            "third word timing clamps charCount to text length");
+
+    State show;
+    show.owner = 1001;
+    show.sequence = 1;
+    show.visible = true;
+    show.playing = true;
+    show.positionMs = 1250;
+    show.rateMilli = 1000;
+    show.locked = false;
+    show.fontSize = 32;
+    show.translation = true;
+    show.dualLine = true;
+    show.hasTranslation = true;
+    show.theme = "apple";
+    show.scheme = "dark";
+    show.accent = "#fa233b";
+    show.mainText = L"\x6D4B\x8BD5\x6B4C\x8BCD\x6548\x679C";
+    show.subText = L"Test subtitle line";
+    show.words = words;
+    require(update(show), "show desktop lyrics overlay window");
+
+    // Stale sequence must be rejected.
+    State stale = show;
+    stale.sequence = 1;
+    require(!update(stale), "reject duplicate/stale sequence");
+
+    // Simulate real toolbar hover + click (Toggle) on THIS process's overlay window.
+    struct FindCtx { DWORD pid; HWND hwnd; } findCtx{GetCurrentProcessId(), nullptr};
+    EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL {
+        auto* ctx = reinterpret_cast<FindCtx*>(lParam);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (pid != ctx->pid) return TRUE;
+        wchar_t cls[64]{};
+        if (GetClassNameW(hwnd, cls, 64) > 0 && wcscmp(cls, L"NiceNCMDesktopLyricsOverlayV1") == 0) {
+            ctx->hwnd = hwnd;
+            return FALSE;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&findCtx));
+    const HWND overlay = findCtx.hwnd;
+    require(overlay != nullptr, "find current process overlay window");
+    RECT rc{};
+    require(GetWindowRect(overlay, &rc), "read overlay rect");
+    using GetDpiFn = UINT(WINAPI*)(HWND);
+    const auto getDpi = reinterpret_cast<GetDpiFn>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    const float scale = getDpi ? static_cast<float>(getDpi(overlay)) / 96.0f : 1.0f;
+    const float dipW = static_cast<float>(rc.right - rc.left) / scale;
+    // Button 1 (Toggle) center in DIPs: totalW = 10*28 + 7*4 + 2*11 = 330, left = (dipW-330)/2, index 1 starts at left + 32.
+    const int clickX = static_cast<int>(std::lround(((dipW - 330.0f) * 0.5f + 32.0f + 14.0f) * scale));
+    const int clickY = static_cast<int>(std::lround(19.0f * scale));
+    const LPARAM pt = MAKELPARAM(clickX, clickY);
+    SendMessageW(overlay, WM_MOUSEMOVE, 0, pt);
+    // Advance hover alpha via timer ticks so toolbar becomes interactive.
+    for (int i = 0; i < 10; ++i) SendMessageW(overlay, WM_TIMER, 1, 0);
+    SendMessageW(overlay, WM_LBUTTONDOWN, MK_LBUTTON, pt);
+    SendMessageW(overlay, WM_LBUTTONUP, 0, pt);
+    require(poll(1001) == R"({"action":"toggle"})", "toolbar button click dispatches command through ReleaseCapture");
+
+    // Lock + Spotify light scheme + font size update.
+    State locked = show;
+    locked.sequence = 2;
+    locked.locked = true;
+    locked.fontSize = 38;
+    locked.theme = "spotify";
+    locked.scheme = "light";
+    locked.accent = "#0d8a3f";
+    locked.romaText = L"ce shi ge ci";
+    require(update(locked), "update locked state, font size, and romanization");
+
+    // Hide cleanly.
+    State hide;
+    hide.owner = 1001;
+    hide.sequence = 3;
+    hide.visible = false;
+    require(update(hide), "hide desktop lyrics overlay window");
+    require(poll(1001) == R"({"inactive":true})", "poll reports inactive after hide");
+
+    resetForTest();
+    std::puts("Native desktop lyrics fixtures: color/timing parsing, layered Direct2D render, lock toggle and clean hide passed");
+    return 0;
+}

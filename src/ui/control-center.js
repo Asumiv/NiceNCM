@@ -135,7 +135,9 @@
       #panel-options .cc-pref-label { display:flex; flex-direction:column; gap:2px; min-width:0 }
       #panel-options .cc-pref-label span { font-size:14px }
       #panel-options .cc-pref-label small { font-size:12px; color:var(--dim) }
-      #mini-reset { flex:none; border-radius:8px; padding:6px 13px; font-size:12.5px }
+      #mini-reset, #dl-reset { flex:none; border-radius:8px; padding:6px 13px; font-size:12.5px }
+      .cc-stepper { display:flex; align-items:center; gap:6px; flex:none }
+      .cc-stepper button { border-radius:8px; padding:5px 11px; font-size:12.5px }
       #cc-error { color:var(--accent) }
       #control-center .update { border:0; padding:0; margin:0 }
       #control-center .update .row { padding:20px; gap:12px; flex-wrap:wrap; background:var(--track); border-radius:12px; margin-bottom:16px }
@@ -208,6 +210,25 @@
                 <button type="button" id="mini-reset" class="cc-action">重置位置</button>
               </div>
             </div>
+            ${['spotify', 'apple'].includes(activeMode) ? `<div class="cc-pref-group" id="cc-desktop-lyrics-group">
+              <div class="cc-pref-title">桌面歌词</div>
+              <button role="switch" id="dl-enabled">开启桌面歌词</button>
+              <button role="switch" id="dl-locked">锁定窗口（鼠标穿透）</button>
+              <button role="switch" id="dl-translation">显示翻译歌词</button>
+              <button role="switch" id="dl-romanization">显示罗马音</button>
+              <button role="switch" id="dl-dualLine">双行显示</button>
+              <div class="cc-pref-row">
+                <div class="cc-pref-label"><span>歌词字号</span><small id="dl-font-label">32 px</small></div>
+                <div class="cc-stepper">
+                  <button type="button" id="dl-font-down" class="cc-action" aria-label="减小字号">A-</button>
+                  <button type="button" id="dl-font-up" class="cc-action" aria-label="增大字号">A+</button>
+                </div>
+              </div>
+              <div class="cc-pref-row">
+                <div class="cc-pref-label"><span>窗口位置</span><small>恢复到屏幕默认底部居中</small></div>
+                <button type="button" id="dl-reset" class="cc-action">重置位置</button>
+              </div>
+            </div>` : ''}
             <small role="status" id="save-status" hidden></small>
           </div>
         </div>
@@ -255,7 +276,54 @@
     };
     window.addEventListener('storage', event => {
       if (dialog.open && event.key === 'NiceNCM.mini.v1') refreshMini();
+      if (dialog.open && event.key === 'NiceNCM.desktopLyrics.v1') refreshDesktopLyrics();
     });
+    function refreshDesktopLyrics(state) {
+      const group = $('#cc-desktop-lyrics-group');
+      if (!group || !app._desktopLyrics) return;
+      const data = state || { ...app._desktopLyrics.settings(), active: app._desktopLyrics.active };
+      $('#dl-enabled').setAttribute('aria-checked', String(!!data.active));
+      for (const name of ['locked', 'translation', 'romanization', 'dualLine'])
+        $('#dl-' + name).setAttribute('aria-checked', String(!!data[name]));
+      const size = Number(data.fontSize) || 32;
+      $('#dl-font-label').textContent = size + ' px';
+      $('#dl-font-down').disabled = size <= 20;
+      $('#dl-font-up').disabled = size >= 52;
+    }
+    if ($('#cc-desktop-lyrics-group')) {
+      app._desktopLyrics?.subscribe?.(state => { if (dialog.open) refreshDesktopLyrics(state); });
+      $('#dl-enabled').onclick = () => {
+        if (!app._desktopLyrics) return;
+        error.textContent = '';
+        app._desktopLyrics.toggle().catch(cause => { error.textContent = cause?.message || '无法切换桌面歌词'; });
+      };
+      for (const name of ['locked', 'translation', 'romanization', 'dualLine']) {
+        $('#dl-' + name).onclick = () => {
+          if (!app._desktopLyrics) return;
+          app._desktopLyrics.configure({ [name]: !app._desktopLyrics.settings()[name] });
+          refreshDesktopLyrics();
+        };
+      }
+      $('#dl-font-down').onclick = () => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ fontSize: app._desktopLyrics.settings().fontSize - 2 });
+        refreshDesktopLyrics();
+      };
+      $('#dl-font-up').onclick = () => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ fontSize: app._desktopLyrics.settings().fontSize + 2 });
+        refreshDesktopLyrics();
+      };
+      let dlResetTimer;
+      $('#dl-reset').onclick = () => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ x: null, y: null });
+        const btn = $('#dl-reset');
+        btn.textContent = '已重置';
+        clearTimeout(dlResetTimer);
+        dlResetTimer = setTimeout(() => { btn.textContent = '重置位置'; }, 1500);
+      };
+    }
     let page, releases = [];
     const error = $('#cc-error');
     const names = {loaded:'已加载', failed:'加载失败', loading:'加载中', pending:'等待加载', disabled:'已停用'};
@@ -445,6 +513,7 @@
     }
     function open(dark, tag, initialPage = 'themes') {
       refreshMini();
+      refreshDesktopLyrics();
       if (dialog.open) { navigate(initialPage); return; }
       setDark(dark);
       notify(tag);
