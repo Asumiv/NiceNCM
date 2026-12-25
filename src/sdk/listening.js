@@ -32,6 +32,7 @@
             item.legacy = item.legacy || !Number.isSafeInteger(item.plays);
             if (item.legacy && !Number.isSafeInteger(item.plays)) item.plays = 0;
             if (!item.hours || typeof item.hours !== "object") item.hours = {};
+            if (typeof item.pic !== "string" || !/^https?:\/\//i.test(item.pic)) delete item.pic;
             entries.set(item.id,item);
           }
         }
@@ -61,7 +62,10 @@
         let item = entries.get(active.id);
         if (!item) {
           item = { id: active.id, name: active.name, artists: active.artists, ms: 0, first: cursor, plays: 0, hours: {} };
+          if (active.pic) item.pic = active.pic;
           entries.set(item.id, item);
+        } else if (active.pic && !item.pic) {
+          item.pic = active.pic;
         }
         // Count a native playback handle only once, even after pause, buffering or midnight.
         if (countedHandle !== active.handle) {
@@ -85,9 +89,12 @@
         if (playing) {
           const name = String(song.name || "未知歌曲").slice(0,160);
           const artists = [...new Set((song.ar || song.artists || []).map(a => String(a?.name || "").trim().slice(0,100)).filter(Boolean))];
-          const id = song.localPath || String(song.id).startsWith("local:") ?
+          const isLocal = !!(song.localPath || String(song.id).startsWith("local:"));
+          const id = isLocal ?
             "local:" + JSON.stringify([name, artists, song.dt]) : String(song.id);
-          active = { handle:p.playId, id, name, artists };
+          const rawPic = !isLocal ? (song.al?.picUrl || song.album?.picUrl || song.picUrl || "") : "";
+          const pic = typeof rawPic === "string" && /^https?:\/\//i.test(rawPic) ? rawPic.slice(0, 320) : "";
+          active = { handle:p.playId, id, name, artists, pic };
         }
       }
       if (now - lastWrite >= 15000) flush();
@@ -106,12 +113,19 @@
           total += track.ms;
           if (selected && dates.length !== selected) continue;
           ms += track.ms;
-          const entry = tracks.get(track.id) || { id:track.id, name:track.name, artists:track.artists, ms:0, plays:0, legacy:false };
+          const entry = tracks.get(track.id) || { id:track.id, name:track.name, artists:track.artists, ms:0, plays:0, legacy:false, pic:"" };
           entry.ms += track.ms;
           entry.plays += track.plays || 0;
           entry.legacy ||= !!track.legacy;
+          if (track.pic && !entry.pic) entry.pic = track.pic;
           tracks.set(track.id, entry);
-          for (const name of track.artists) artists.set(name, (artists.get(name) || 0) + track.ms);
+          for (const name of track.artists) {
+            const existing = artists.get(name) || { name, ms: 0, plays: 0, pic: "" };
+            existing.ms += track.ms;
+            existing.plays += track.plays || 0;
+            if (track.pic && !existing.pic) existing.pic = track.pic;
+            artists.set(name, existing);
+          }
           let timed = 0;
           for (const [hour,n] of Object.entries(track.hours || {})) {
             if (!Number.isInteger(+hour) || +hour < 0 || +hour > 23 || !Number.isFinite(n) || n <= 0) continue;
@@ -125,7 +139,7 @@
       }
       const byTime = (a,b) => b.ms - a.ms || a.name.localeCompare(b.name);
       return { days, dates, months, hours, untimed, ms, tracks:[...tracks.values()].sort(byTime),
-        artists:Array.from(artists, ([name, ms]) => ({name, ms})).sort(byTime), failed };
+        artists:[...artists.values()].sort(byTime), failed };
     }
     function month(year,index,selected = 0) { return period("month",new Date(year,index,1),selected); }
     function history() {
@@ -154,10 +168,11 @@
         for (const item of entries.values()) {
           ms += item.ms;
           const track = tracks.get(item.id) || { name:item.name, artists:item.artists, id:item.id, firstDay:key,
-            first:item.legacy ? null : item.first, ms:0, plays:0, legacy:false };
+            first:item.legacy ? null : item.first, ms:0, plays:0, legacy:false, pic:"" };
           track.ms += item.ms;
           track.plays += item.plays || 0;
           track.legacy ||= !!item.legacy;
+          if (item.pic && !track.pic) track.pic = item.pic;
           tracks.set(item.id,track);
           if (key === anniversary) memories.push(item);
         }
