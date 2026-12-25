@@ -1,5 +1,17 @@
 # 更新日志
 
+## [v0.15.1](https://github.com/Asumiv/NiceNCM/releases/tag/v0.15.1)
+
+### Apple Music 全屏歌词性能优化与背景高斯模糊可调
+- **背景高斯模糊改为可调且默认关闭**：在 Apple Music 主题设置中新增「背景高斯模糊」（`0% ~ 100%`，默认 `0%` 关闭），关闭时不加载背景图、不创建模糊画布也不运行旋转动画，维持最低显卡占用；调高后改用离屏 `<canvas>` 一次性预烘焙封面模糊与调色纹理（彻底移除运行时全屏实时 `filter: blur(5.4vw)` 与父层叠加滤镜），让合成器只处理轻量小纹理变换。
+- **逐词高亮与歌词列表渲染减负**：移除逐帧动态计算的 `filter: drop-shadow(...)`，为 `requestAnimationFrame` 逐词插值加入 `32ms` 帧率节流与百分比量化步进以减少高刷屏无效重绘；移除非当前歌词行的实时 `filter: blur(...)` 与模糊过渡动画，改为纯合成器零开销的透明度阶梯与缩放层次，并顺手修复拖动进度条预览歌词时的 `preview()` 引用错误。
+- **全屏合成层清理**：移除全屏工具栏与右下角按钮多余的 `backdrop-filter`，全屏状态下停用后台隐藏区域中的 `.halo` 模糊层与均衡器无限动画。
+
+### 安装与更新
+保存播放进度并退出网易云音乐，运行 [NiceNCM-v0.15.1-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v0.15.1/NiceNCM-v0.15.1-Installer.exe)（Windows x64）。如有其他插件使用安装目录中的同名 DLL，请先自行备份。
+
+[查看自 v0.15.0 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v0.15.0...v0.15.1)
+
 ## [v0.15.0](https://github.com/Asumiv/NiceNCM/releases/tag/v0.15.0)
 
 ### 歌单管理、可交互听歌报告与快捷键
