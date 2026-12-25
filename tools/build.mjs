@@ -243,7 +243,7 @@ function main() {
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
       join(root, 'test', 'window-frame-native.cpp')], 'window-frame-test'), 'compile window frame fixtures');
     ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, object,
-      join(objDirectory, 'window_frame.obj'), 'user32.lib', 'gdi32.lib'], 'window-frame-test-link'), 'link window frame fixtures');
+      join(objDirectory, 'window_frame.obj'), 'user32.lib', 'gdi32.lib', 'dwmapi.lib'], 'window-frame-test-link'), 'link window frame fixtures');
     const result = runTool(check, [], 'window-frame-test-run');
     ensureSuccess(result, 'window frame fixtures');
     console.log(result.stdout.trim());

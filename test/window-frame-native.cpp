@@ -1,5 +1,7 @@
 #include "window_frame.h"
 
+#include <dwmapi.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -39,10 +41,30 @@ HWND createWindow(int width, int height, const wchar_t* type = L"STATIC") {
     return window;
 }
 
+bool supportsDwmCorners(HWND window) {
+    BOOL enabled = FALSE;
+    if (FAILED(DwmIsCompositionEnabled(&enabled)) || !enabled) return false;
+    DWORD preference{};
+    return SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                           &preference, sizeof(preference)));
+}
+
 void corners(HWND window, int width, int height, bool rounded) {
     const HRGN region = CreateRectRgn(0, 0, 0, 0);
     require(region != nullptr, "read buffer");
     const int kind = GetWindowRgn(window, region);
+    if (supportsDwmCorners(window)) {
+        DWORD preference{};
+        require(SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                                &preference, sizeof(preference))),
+                "read DWM corner preference");
+        require(kind == ERROR, "Windows 11 DWM corners must not install a jagged GDI window region");
+        require(preference == static_cast<DWORD>(rounded ? DWMWCP_ROUND : DWMWCP_DEFAULT),
+                rounded ? "expected Windows 11 DWM anti-aliased rounded corners"
+                        : "expected original DWM corner preference");
+        DeleteObject(region);
+        return;
+    }
     if (rounded) {
         require(kind != ERROR, "expected an actual Win32 window clip");
         require(!PtInRegion(region, 0, 0) && !PtInRegion(region, width - 1, 0) &&
@@ -185,6 +207,20 @@ int main() {
     corners(window, 700, 420, true);
     require(send(replacement, 7, "restore"), "restore resized window drops stale smaller host clip");
     corners(window, 700, 420, false);
+
+    if (supportsDwmCorners(window)) {
+        require(send(replacement, 8, "round"), "re-enable DWM rounded corners");
+        const DWORD square = DWMWCP_DONOTROUND;
+        require(SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &square, sizeof(square))),
+                "simulate external fullscreen frame squaring corners");
+        require(send(replacement, 9, "restore"), "restore must not undo external DWM corner override");
+        DWORD currentPref{};
+        require(SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &currentPref, sizeof(currentPref))) &&
+                currentPref == static_cast<DWORD>(DWMWCP_DONOTROUND),
+                "external DWMWCP_DONOTROUND must remain intact");
+        const DWORD reset = DWMWCP_DEFAULT;
+        DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &reset, sizeof(reset));
+    }
 
     DestroyWindow(window);
     DestroyWindow(other);

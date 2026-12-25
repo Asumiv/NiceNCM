@@ -1,5 +1,7 @@
 #include "window_frame.h"
 
+#include <dwmapi.h>
+
 #include <algorithm>
 #include <charconv>
 #include <memory>
@@ -60,29 +62,55 @@ struct Shape {
     Region original;
     SIZE originalSize{};
     Region applied;
+    bool dwmActive{};
+    bool clearedRegion{};
+    DWORD originalDwm{};
+    DWORD appliedDwm{};
 };
 std::mutex g_shapeMutex;
 Shape g_shape;
 
+bool dwmCompositionEnabled() {
+    BOOL enabled = FALSE;
+    return SUCCEEDED(DwmIsCompositionEnabled(&enabled)) && enabled;
+}
+
 bool restore() {
-    if (!g_shape.applied) return true;
+    if (!g_shape.applied && !g_shape.dwmActive && !g_shape.clearedRegion) return true;
     if (valid(g_shape.target)) {
         const auto window = g_shape.target.window;
-        Region current;
-        if (!readRegion(window, current)) return false;
-        // Don't overwrite a newer clip installed by the host.
-        if (current && EqualRgn(current.get(), g_shape.applied.get())) {
-            HRGN replacement = nullptr;
-            if (g_shape.original) {
-                RECT bounds{};
-                if (GetWindowRect(window, &bounds) &&
-                    bounds.right - bounds.left == g_shape.originalSize.cx &&
-                    bounds.bottom - bounds.top == g_shape.originalSize.cy) {
-                    replacement = g_shape.original.get();
+        if (g_shape.dwmActive) {
+            DWORD currentPref{};
+            if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                                &currentPref, sizeof(currentPref))) &&
+                currentPref == g_shape.appliedDwm &&
+                g_shape.originalDwm != g_shape.appliedDwm) {
+                DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                      &g_shape.originalDwm, sizeof(g_shape.originalDwm));
+            }
+        }
+        if (g_shape.applied || g_shape.clearedRegion) {
+            Region current;
+            if (!readRegion(window, current)) return false;
+            // Don't overwrite a newer clip installed by the host.
+            const bool ours = g_shape.applied
+                ? (current && EqualRgn(current.get(), g_shape.applied.get()))
+                : !current;
+            if (ours) {
+                HRGN replacement = nullptr;
+                if (g_shape.original) {
+                    RECT bounds{};
+                    if (GetWindowRect(window, &bounds) &&
+                        bounds.right - bounds.left == g_shape.originalSize.cx &&
+                        bounds.bottom - bounds.top == g_shape.originalSize.cy) {
+                        replacement = g_shape.original.get();
+                    }
+                }
+                if (replacement || g_shape.applied) {
+                    if (!SetWindowRgn(window, replacement, TRUE)) return false;
+                    if (replacement) g_shape.original.release();  // The system owns a region passed successfully.
                 }
             }
-            if (!SetWindowRgn(window, replacement, TRUE)) return false;
-            if (replacement) g_shape.original.release();  // The system owns a region passed successfully.
         }
     }
     g_shape = {};
@@ -134,8 +162,56 @@ bool unclipFullscreen(HWND window, const RECT& bounds) {
     return SetWindowRgn(window, nullptr, TRUE) != 0;
 }
 
+// Prefer Windows 11 DWM anti-aliased rounded corners over a 1-bit GDI region.
+bool applyDwmCorners(const Target& target, int width, int height) {
+    if (!dwmCompositionEnabled()) return false;
+    const auto window = target.window;
+    DWORD currentPref{};
+    if (FAILED(DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                     &currentPref, sizeof(currentPref)))) {
+        return false;
+    }
+    Region current;
+    if (!readRegion(window, current)) return false;
+
+    const DWORD desired = DWMWCP_ROUND;
+    if (currentPref != desired &&
+        FAILED(DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
+                                     &desired, sizeof(desired)))) {
+        return false;
+    }
+
+    // Any GDI window region disables or cuts inside DWM's smooth rounded corners.
+    const bool oursApplied = current && g_shape.applied && EqualRgn(current.get(), g_shape.applied.get());
+    const bool oursCleared = !current && g_shape.clearedRegion;
+    const bool keepOriginal = (oursApplied || oursCleared) && g_shape.original &&
+        g_shape.originalSize.cx == width && g_shape.originalSize.cy == height;
+    if (current) {
+        if (!SetWindowRgn(window, nullptr, TRUE)) return false;
+        if (!oursApplied) {
+            g_shape.original = std::move(current);
+            g_shape.originalSize = SIZE{width, height};
+        } else if (!keepOriginal) {
+            g_shape.original.reset();
+            g_shape.originalSize = {};
+        }
+        g_shape.applied.reset();
+        g_shape.clearedRegion = true;
+    } else if (!keepOriginal) {
+        g_shape.original.reset();
+        g_shape.originalSize = {};
+    }
+
+    if (!g_shape.dwmActive) g_shape.originalDwm = currentPref;
+    g_shape.appliedDwm = desired;
+    g_shape.dwmActive = true;
+    g_shape.target = target;
+    return true;
+}
+
 bool render(const Target& target, bool round) {
-    if (g_shape.applied && !same(target, g_shape.target) && !restore()) return false;
+    if ((g_shape.applied || g_shape.dwmActive || g_shape.clearedRegion) &&
+        !same(target, g_shape.target) && !restore()) return false;
     if (!valid(target)) return false;
     const auto window = target.window;
     const WindowDpi dpiScope(window);
@@ -149,6 +225,8 @@ bool render(const Target& target, bool round) {
     const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
     const int diameter = MulDiv(kRadius * 2, dpiScope.dpi, 96);
     if (width <= diameter || height <= diameter) return restore();  // Includes the 32px startup shell at high DPI.
+
+    if (applyDwmCorners(target, width, height)) return true;
 
     Region current;
     if (!readRegion(window, current)) return false;
