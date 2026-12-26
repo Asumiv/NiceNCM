@@ -126,12 +126,55 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   }
   function paintFogLayers(fog,sourceCanvas){
     const layers=fog.querySelectorAll('canvas');
-    for(const layer of layers){
+    const full=FOG_SIZE+FOG_MARGIN*2, crop=Math.round(FOG_SIZE*.7), inset=Math.round(FOG_MARGIN*.65);
+    const crops=[
+      [FOG_MARGIN,FOG_MARGIN,FOG_SIZE,FOG_SIZE],
+      [inset,inset,crop,crop],
+      [full-inset-crop,full-inset-crop,crop,crop]
+    ];
+    layers.forEach((layer,index)=>{
       const ctx=layer.getContext?.('2d');
-      if(!ctx)continue;
+      if(!ctx)return;
+      const [sx,sy,sw,sh]=crops[index]||crops[0];
       ctx.clearRect(0,0,FOG_SIZE,FOG_SIZE);
-      ctx.drawImage(sourceCanvas,FOG_MARGIN,FOG_MARGIN,FOG_SIZE,FOG_SIZE,0,0,FOG_SIZE,FOG_SIZE);
-    }
+      ctx.drawImage(sourceCanvas,sx,sy,sw,sh,0,0,FOG_SIZE,FOG_SIZE);
+      if(typeof ctx.createRadialGradient==='function'){
+        const half=FOG_SIZE/2;
+        if(index===0){
+          const sheen=ctx.createRadialGradient(FOG_SIZE*.32,FOG_SIZE*.3,0,FOG_SIZE*.32,FOG_SIZE*.3,FOG_SIZE*.78);
+          sheen.addColorStop(0,'rgba(255,255,255,.16)');
+          sheen.addColorStop(.55,'rgba(255,255,255,0)');
+          sheen.addColorStop(1,'rgba(8,6,18,.24)');
+          ctx.fillStyle=sheen;
+          ctx.fillRect(0,0,FOG_SIZE,FOG_SIZE);
+        }else{
+          const cx=index===1?FOG_SIZE*.42:FOG_SIZE*.58, cy=index===1?FOG_SIZE*.38:FOG_SIZE*.6;
+          const glow=ctx.createRadialGradient(cx,cy,0,cx,cy,FOG_SIZE*.62);
+          if(index===1){
+            glow.addColorStop(0,'rgba(255,255,255,.26)');
+            glow.addColorStop(.55,'rgba(255,255,255,.06)');
+            glow.addColorStop(1,'rgba(255,255,255,0)');
+            ctx.globalCompositeOperation='screen';
+          }else{
+            glow.addColorStop(0,'rgba(255,255,255,.18)');
+            glow.addColorStop(.5,'rgba(255,255,255,0)');
+            glow.addColorStop(1,'rgba(10,8,22,.28)');
+            ctx.globalCompositeOperation='source-over';
+          }
+          ctx.fillStyle=glow;
+          ctx.fillRect(0,0,FOG_SIZE,FOG_SIZE);
+          const mask=ctx.createRadialGradient(half,half,FOG_SIZE*.08,half,half,half);
+          mask.addColorStop(0,'rgba(0,0,0,1)');
+          mask.addColorStop(.42,'rgba(0,0,0,.86)');
+          mask.addColorStop(.72,'rgba(0,0,0,.32)');
+          mask.addColorStop(1,'rgba(0,0,0,0)');
+          ctx.globalCompositeOperation='destination-in';
+          ctx.fillStyle=mask;
+          ctx.fillRect(0,0,FOG_SIZE,FOG_SIZE);
+          ctx.globalCompositeOperation='source-over';
+        }
+      }
+    });
     fog.classList.add('ready');
     clearTimeout(pulse);
     pulse=setTimeout(()=>{if(!disposed&&fog.previousElementSibling)fog.previousElementSibling.remove();},1200);
@@ -146,7 +189,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     const side=Math.min(nw,nh), sx=(nw-side)/2, sy=(nh-side)/2;
     ctx.fillStyle='#262030';
     ctx.fillRect(0,0,full,full);
-    if('filter' in ctx)ctx.filter=`blur(${blurPx}px) saturate(2.05) brightness(0.72) contrast(1.06)`;
+    if('filter' in ctx)ctx.filter=`blur(${blurPx}px) saturate(2.35) brightness(0.84) contrast(1.18)`;
     ctx.drawImage(img,sx,sy,side,side,0,0,full,full);
     if('filter' in ctx)ctx.filter='none';
     return off;

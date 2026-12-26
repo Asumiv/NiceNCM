@@ -1842,7 +1842,7 @@ test('Apple Music 主题支持外观细项设置与侧栏听歌报告视图', as
   assert.equal(appleTheme.fields.radius.default, 10);
   assert.equal(appleTheme.fields.recordTime.default, true);
   assert.equal(appleTheme.fields.haze.default, 42);
-  assert.equal(appleTheme.fields.ambientBlur.default, 0);
+  assert.equal(appleTheme.fields.ambientBlur.default, 35);
 
   const cleanup = appleTheme.mount({
     root,
@@ -2631,6 +2631,9 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
   assert.match(css, /\.immersive \.stage-tools button\{[^}]*backdrop-filter:none/, '全屏工具按钮应关闭多余 backdrop-filter');
   assert.equal(/\.immersive \.extras button\{[^}]*backdrop-filter/i.test(css), false, '全屏右下角按钮不应使用 backdrop-filter');
   assert.match(css, /\.no-haze \.fog :is\(canvas,img\),\.no-blur \.fog :is\(canvas,img\)\{animation-play-state:paused\}/, '背景强度或模糊度为 0 时应暂停背景动画');
+  assert.match(css, /@keyframes ambientBase\{/, '底层流动幕布应具备独立关键帧动画');
+  assert.match(css, /@keyframes ambientOrbA\{/, '第二层流光光团应具备独立关键帧动画');
+  assert.match(css, /@keyframes ambientOrbB\{/, '第三层流光光团应具备独立反向关键帧动画');
 
   function makeClassList(initial = []) {
     const set = new Set(initial);
@@ -2657,7 +2660,7 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
       _map: map
     };
   }
-  const drawCalls = [], filterHistory = [], loadedUrls = [];
+  const drawCalls = [], filterHistory = [], loadedUrls = [], compositeHistory = [];
   function makeElement(tag) {
     const el = {
       tagName: tag.toUpperCase(),
@@ -2713,9 +2716,13 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
       el.width = 0; el.height = 0;
       const ctx = {
         _filter: 'none',
+        _gco: 'source-over',
         fillStyle: '',
         get filter() { return this._filter; },
         set filter(v) { this._filter = v; filterHistory.push(v); },
+        get globalCompositeOperation() { return this._gco; },
+        set globalCompositeOperation(v) { this._gco = v; compositeHistory.push(v); },
+        createRadialGradient() { return { addColorStop() {} }; },
         fillRect() {},
         clearRect() {},
         drawImage(...args) { drawCalls.push({ width: el.width, height: el.height, args }); }
@@ -2821,6 +2828,10 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
   assert.equal(fog.querySelectorAll('canvas').length, 3, '背景应包含 3 个预烘焙静态小画布');
   assert.equal(fog.classList.contains('ready'), true, '预烘焙完成后应标记 ready');
   assert.equal(drawCalls.length, 4, '应执行 1 次离屏烘焙 + 3 次静态纹理拷贝');
+  const layerCrops = drawCalls.slice(1).map(c => c.args.slice(1, 5).join(','));
+  assert.equal(new Set(layerCrops).size, 3, '三层预烘焙画布应采样封面不同区域以增强流动色彩对比');
+  assert.equal(compositeHistory.filter(op => op === 'destination-in').length, 2, '两层流光光团应在离屏烘焙阶段执行径向羽化');
+  assert.equal(compositeHistory[compositeHistory.length - 1], 'source-over', '羽化结束后应恢复默认合成模式');
 
   // Adjust ambientBlur=100 -> updates blur radius to 24px
   currentPrefs = { ...currentPrefs, ambientBlur: 100 };

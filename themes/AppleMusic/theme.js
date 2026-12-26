@@ -10,7 +10,7 @@ const appleMusicTheme = (() => {
     playlistOrder: {"type": "select", "label": "侧栏歌单排序", "default": "original", "options": {"original": "默认", "name": "按名称", "count": "按歌曲数"}},
     recordTime: {"type": "boolean", "label": "在本机记录听歌时长", "default": true},
     motion: {type:'boolean',label:'流动封面背景与滚动动效',default:true},
-    ambientBlur: {"type": "range", "label": "背景高斯模糊", "description": "0% 为关闭（最低显卡占用），调高后叠加预模糊流动封面背景", "default": 0, "min": 0, "max": 100, "step": 5, "unit": "%"},
+    ambientBlur: {"type": "range", "label": "背景高斯模糊", "description": "调整预模糊流动封面背景的模糊程度，0% 为关闭（最低显卡占用）", "default": 35, "min": 0, "max": 100, "step": 5, "unit": "%"},
     haze: {"type": "range", "label": "封面背景强度", "default": 42, "min": 0, "max": 100, "step": 4, "unit": "%"},
     wordGlow: {type:'boolean',label:'逐词高亮',default:true},
     lyricsDisplay: {type:'select',label:'辅助歌词',default:'translation',options:{translation:'翻译',romanization:'音译',both:'翻译和音译',original:'仅原文'}},

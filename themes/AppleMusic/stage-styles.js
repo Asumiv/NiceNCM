@@ -8,15 +8,17 @@ const appleStageStyles = `
 @keyframes stageIn{from{opacity:.25;transform:translateY(2.5%) scale(.985)}}
 .ambient,.fog,.ambient:after{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .ambient{z-index:-1;background:radial-gradient(ellipse at 20% 80%,#7a3846,transparent 68%),#25253a}
-.fog{background:#262030;transform:scale(1.18)}
+.fog{background:#262030;transform:scale(1.16)}
 .fog:not(.ready){visibility:hidden}
 .fog.ready{animation:bloom 1.1s ease both}
-.fog canvas,.fog img{position:absolute;object-fit:cover;top:-32%;left:-22%;width:140%;height:175%;animation:floatCover 40s ease-in-out infinite alternate}
-.stage:not(.paused):not(.still):not(.no-haze):not(.no-blur) .fog :is(canvas,img){will-change:transform}
-.fog :is(canvas,img):nth-child(2){left:-36%;top:-46%;width:105%;height:145%;opacity:.78;animation-duration:28s;animation-delay:-16s}
-.fog :is(canvas,img):nth-child(3){left:38%;top:6%;width:98%;height:122%;opacity:.72;animation-duration:33s;animation-delay:-24s}
-.ambient:after{content:"";background:radial-gradient(ellipse at 50% 45%,transparent 22%,rgba(8,10,20,.46) 100%),linear-gradient(115deg,rgba(12,12,22,.22),rgba(8,10,22,.56)),linear-gradient(0deg,rgba(6,8,18,.52),transparent 55%)}
-@keyframes floatCover{0%{transform:rotate(-28deg) scale(1.08)}50%{transform:translate(8%,9%) rotate(62deg) scale(1.24)}100%{transform:translate(-5%,-8%) rotate(150deg) scale(1.15)}}
+.fog canvas,.fog img{position:absolute;object-fit:cover;top:-38%;left:-28%;width:156%;height:176%;animation:ambientBase 24s ease-in-out infinite alternate}
+.stage:not(.paused):not(.still):not(.no-haze):not(.no-blur) .fog :is(canvas,img){will-change:transform,opacity}
+.fog :is(canvas,img):nth-child(2){left:-22%;top:-26%;width:118%;height:136%;opacity:.92;animation:ambientOrbA 15s ease-in-out infinite alternate;animation-delay:-5s}
+.fog :is(canvas,img):nth-child(3){left:8%;top:-8%;width:114%;height:132%;opacity:.86;animation:ambientOrbB 19s ease-in-out infinite alternate;animation-delay:-11s}
+.ambient:after{content:"";background:radial-gradient(ellipse at 44% 46%,transparent 32%,rgba(8,10,20,.34) 100%),linear-gradient(112deg,rgba(12,12,22,.08) 10%,rgba(8,10,22,.36) 85%),linear-gradient(0deg,rgba(6,8,18,.34),transparent 50%)}
+@keyframes ambientBase{0%{transform:translate(-5%,-4%) rotate(-24deg) scale(1.14)}50%{transform:translate(7%,6%) rotate(56deg) scale(1.26)}100%{transform:translate(-4%,7%) rotate(138deg) scale(1.18)}}
+@keyframes ambientOrbA{0%{transform:translate(-14%,-10%) rotate(-18deg) scale(.96);opacity:.82}35%{transform:translate(24%,-2%) rotate(68deg) scale(1.26);opacity:1}70%{transform:translate(16%,22%) rotate(156deg) scale(1.06);opacity:.74}100%{transform:translate(-10%,14%) rotate(238deg) scale(1.22);opacity:.94}}
+@keyframes ambientOrbB{0%{transform:translate(18%,14%) rotate(30deg) scale(1.22);opacity:.74}36%{transform:translate(-24%,8%) rotate(-64deg) scale(1.02);opacity:.96}72%{transform:translate(-14%,-18%) rotate(-158deg) scale(1.28);opacity:.8}100%{transform:translate(16%,-12%) rotate(-238deg) scale(1.08);opacity:.92}}
 @keyframes bloom{from{opacity:0}}
 .still .fog :is(canvas,img),.paused .fog :is(canvas,img),.no-haze .fog :is(canvas,img),.no-blur .fog :is(canvas,img){animation-play-state:paused}
 .sleeve{position:absolute;left:var(--art-x);top:var(--art-y);width:var(--art);height:var(--art)}
@@ -62,9 +64,9 @@ const appleStageStyles = `
   box-shadow:inset 0 1px 0 rgba(255,255,255,.8),-10px 0 28px rgba(0,0,0,.08);color:#1d1d1f
 }
 .on-stage:not(.immersive) .stage :is(.sleeve,.win){display:none}
-.on-stage:not(.immersive) .stage .ambient{opacity:var(--haze,.42)}
-.am.on-stage:not(.dark):not(.immersive) .stage .ambient{opacity:calc(var(--haze,.42) * .34)}
-.am.on-stage:not(.dark):not(.immersive) .stage .ambient:after{background:linear-gradient(180deg,rgba(255,255,255,.55),rgba(246,246,248,.75))}
+.on-stage:not(.immersive) .stage .ambient{opacity:clamp(0,calc(var(--haze,.42) * 1.45),.88)}
+.am.on-stage:not(.dark):not(.immersive) .stage .ambient{opacity:clamp(0,calc(var(--haze,.42) * .72),.48)}
+.am.on-stage:not(.dark):not(.immersive) .stage .ambient:after{background:linear-gradient(180deg,rgba(255,255,255,.42),rgba(246,246,248,.62))}
 .on-stage:not(.immersive) .stage-tools{padding:10px 12px}
 .on-stage:not(.immersive) .stage-tools button{color:rgba(255,255,255,.78);background:rgba(255,255,255,.08);width:28px;height:28px}
 .on-stage:not(.immersive) .stage-tools button:hover{background:rgba(255,255,255,.18);color:white}
