@@ -1,5 +1,26 @@
 # 更新日志
 
+## [v0.15.3](https://github.com/Asumiv/NiceNCM/releases/tag/v0.15.3)
+
+### 客户端内一键更新
+- 控制中心「版本更新」新增应用内下载安装：优先通过 `fastgit.cc` 加速镜像下载安装器到用户 `Downloads` 目录并实时显示进度，镜像不可用时自动回退 GitHub 官方直连。
+- 下载完成后自动执行多层完整性校验（HTTPS 与域名白名单、64 位 PE 结构、NiceNCM 身份与目标版本标记，以及来自 GitHub API 的 SHA-256 摘要校验），避免第三方镜像损坏或篡改风险。
+- 安装器新增 `--auto-update` 自动更新模式，由客户端拉起后自动关闭网易云音乐、替换 `msimg32.dll` 并重新启动客户端。
+
+### Apple Music 主题与窗口外观
+- Apple Music 窗口内歌词播放器新增最大化、还原和全屏切换支持（支持右上角按钮、双击顶部空白、双击大封面或按 `F11`），退出全屏后停留在播放器界面。
+- 加粗 Apple Music 歌词原文与翻译字重，提升阅读清晰度。
+- Windows 11 启用 DWM 抗锯齿圆角时自动隐藏系统默认 1px 窗口边缘细线（`DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE`），最大化、全屏或切回原版界面时自动恢复默认边框。
+
+### 体积优化
+- 使用 Windows 内置 LZMS（4 MiB 单块）无损压缩内嵌 JavaScript 运行时并在构建期逐字节回环校验；移除原生 `<regex>` 依赖、启用 MSVC 体积与全程序优化（`/O1 /Gy /Gw /GL /GR-` + `/LTCG`）并复用系统自带 Universal CRT（零 VC++ 运行库依赖）。
+- `msimg32.dll` 从约 1.87 MiB 缩减至约 660 KiB，安装器从约 1.94 MiB 缩减至约 735 KiB（降幅超 60%），功能与界面显示效果完全不变。
+
+### 安装与更新
+保存播放进度并退出网易云音乐，运行 [NiceNCM-v0.15.3-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v0.15.3/NiceNCM-v0.15.3-Installer.exe)（Windows x64）。如有其他插件使用安装目录中的同名 DLL，请先自行备份。
+
+[查看自 v0.15.2 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v0.15.2...v0.15.3)
+
 ## [v0.15.2](https://github.com/Asumiv/NiceNCM/releases/tag/v0.15.2)
 
 ### 播放与账号

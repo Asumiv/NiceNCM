@@ -1,4 +1,4 @@
-# NiceNCM 0.15.2 交付验证
+# NiceNCM 0.15.3 交付验证
 
 目标客户端：网易云音乐 `3.1.44.205670`（CEF 91，Windows x64）
 
@@ -30,7 +30,7 @@ npm test
 
 - 以 `/W3` 零警告编译 MinHook 1.3.4、以 `/W4 /WX` 严格零警告编译 `native/*.cpp` 并链接 `build/msimg32.dll`；
 - 运行 `test/native/now-playing-native.cpp`、`test/native/plugins-native.cpp`、`test/native/update-check-native.cpp`、`test/native/window-frame-native.cpp`、`test/native/chinese-text-native.cpp`、`test/native/desktop-lyrics-native.cpp` 原生固件测试（可选加 `--check-smtc` 验证 `test/native/smtc.cpp`）；
-- 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v0.15.2-Installer.exe`）。
+- 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v0.15.3-Installer.exe`）。
 
 ## 浏览器交互测试
 
