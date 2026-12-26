@@ -110,6 +110,46 @@ public static class Installer
         return "";
     }
 
+    // An install-local marker, never a machine-wide preference. Do not follow
+    // links, overwrite files, delete directory contents or stop a running client.
+    const string SafeModeMarker = "NiceNCM.safe-mode";
+
+    static bool ReadSafeMode(string dir)
+    {
+        var marker = Path.Combine(dir, SafeModeMarker);
+        FileAttributes attrs;
+        try { attrs = File.GetAttributes(marker); }
+        catch (FileNotFoundException) { return false; }
+        if ((attrs & FileAttributes.Directory) == 0 || (attrs & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("安全模式标记不是普通目录。已保留原项，请手动检查：" + marker);
+        return true;
+    }
+
+    static void SetSafeMode(string dir, bool enabled)
+    {
+        if (!Valid(dir)) throw new IOException("请选择有效的 64 位网易云音乐目录。");
+        if (ReadSafeMode(dir) == enabled) return;
+        string path = Path.Combine(dir, SafeModeMarker);
+        if (enabled) Directory.CreateDirectory(path);
+        else Directory.Delete(path, false); // Refuse to remove a nonempty marker.
+        if (ReadSafeMode(dir) != enabled) throw new IOException("启动模式未成功保存，请刷新后重试。");
+    }
+
+    // Older releases have the same package version during local development.
+    // Look for the actual native marker rather than comparing version numbers.
+    static bool SupportsSafeMode(byte[] image)
+    {
+        byte[] sig = System.Text.Encoding.Unicode.GetBytes(SafeModeMarker + "\0");
+        for (int i = 0; i <= image.Length - sig.Length; ++i)
+        {
+            if (image[i] != sig[0]) continue;
+            int j = 1;
+            while (j < sig.Length && image[i+j] == sig[j]) ++j;
+            if (j == sig.Length) return true;
+        }
+        return false;
+    }
+
     public static string Install(string dir) { return Apply(dir, false, null, false); }
 
     // Only act on the selected installation in the current desktop session.
@@ -293,12 +333,16 @@ public static class Installer
         var browse = (Button)window.FindName("Browse");
         var install = (Button)window.FindName("Install");
         var remove = (Button)window.FindName("Remove");
+        var safe = (Button)window.FindName("SafeMode");
+        bool nextSafe = true, currentSupportsSafeMode = false;
         var bar = (Border)window.FindName("Bar");
         Action<double> progress = value => bar.RenderTransform = new ScaleTransform(value, 1);
         string dir = (!string.IsNullOrEmpty(initialDir) && Valid(initialDir)) ? Path.GetFullPath(initialDir) : Detect();
         Action refresh = delegate {
             progress(0);
-            install.IsEnabled = remove.IsEnabled = false;
+            currentSupportsSafeMode = false;
+            install.IsEnabled = remove.IsEnabled = safe.IsEnabled = false;
+            safe.Content = "进入安全模式（下次启动原版）";
             install.Content = "安装";
             installed.Text = client.Text = "—";
             folder.Text = dir;
@@ -331,6 +375,23 @@ public static class Installer
                     old == version ? "版本号相同，文件内容不同。重装将直接替换原文件。" :
                     "将自动关闭网易云音乐并替换原文件。";
                 if (same) progress(1);
+                try
+                {
+                    bool on = ReadSafeMode(dir);
+                    bool supported = same || (old != null && SupportsSafeMode(current));
+                    nextSafe = !on;
+                    currentSupportsSafeMode = supported;
+                    safe.IsEnabled = old != null || on;
+                    safe.Content = on ? "退出安全模式（恢复主题和插件）" : "进入安全模式（下次启动原版）";
+                    if (on) status.Text = supported ? "安全模式已开启。完全退出并重新启动后只加载原版。" :
+                        "已保留安全模式标记。请安装支持此功能的 NiceNCM，或退出安全模式。";
+                    else if (old != null && !supported)
+                    {
+                        safe.Content = "预设安全模式（安装本版后生效）";
+                        status.Text += " 可先预设安全模式，再点击安装或更新。";
+                    }
+                }
+                catch (Exception ex) { safe.IsEnabled = false; status.Text = ex.Message; }
             }
             catch (Exception ex) { status.Text = ex.Message; install.IsEnabled = remove.IsEnabled = false; }
         };
@@ -344,6 +405,19 @@ public static class Installer
             refresh();
         };
         bool busy = false;
+        safe.Click += delegate {
+            if (busy || !safe.IsEnabled) return;
+            bool enable = nextSafe;
+            try
+            {
+                SetSafeMode(dir, enable);
+                refresh();
+                status.Text = enable ? (currentSupportsSafeMode ? "安全模式已开启。请从托盘完全退出网易云音乐，再启动原版。" :
+                    "已预设安全模式；当前旧版不会生效。请安装本版，自动重启后将使用原版。") :
+                    "安全模式已退出。请完全退出后重新启动，原有主题、插件设置将恢复生效。";
+            }
+            catch (Exception ex) { refresh(); status.Text = "未切换启动模式：" + ex.Message; }
+        };
         window.Closing += (sender, e) => e.Cancel = busy;
         bool autoCloseOnSuccess = false;
         RoutedEventHandler run = async delegate(object sender, RoutedEventArgs args) {
@@ -351,7 +425,7 @@ public static class Installer
             if (uninstall && MessageBox.Show(window, "确定删除 NiceNCM DLL 并卸载？设置将保留。",
                 window.Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             busy = true;
-            browse.IsEnabled = install.IsEnabled = remove.IsEnabled = false;
+            browse.IsEnabled = install.IsEnabled = remove.IsEnabled = safe.IsEnabled = false;
             status.Text = uninstall ? "正在卸载…" : "正在安装…";
             progress(0.1);
             bool succeeded = false;

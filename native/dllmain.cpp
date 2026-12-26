@@ -7,6 +7,7 @@
 #include "log.h"
 #include "now_playing.h"
 #include "proxy.h"
+#include "safe_mode.h"
 
 namespace {
 
@@ -63,6 +64,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
             // forwarding exports; the page injection lives in the browser.
             return TRUE;
         }
+
+        // Persistent recovery: leave the stock client alone, before starting
+        // the runtime, any themes/plugins, or the native services.
+        if (nicencm::safe_mode::requested(module)) return TRUE;
 
         const bool installed = nicencm::cef_hooks::install();
         nicencm::log::line(L"[NiceNCM] proxy loaded in browser process; hooks=%d",

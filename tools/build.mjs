@@ -326,6 +326,14 @@ function main() {
     ensureSuccess(result, 'desktop lyrics fixtures');
     console.log(result.stdout.trim());
   }
+  if (process.argv.includes('--check-safe-mode')) {
+    const obj = join(objDirectory, 'safe-mode-probe.obj');
+    const probe = join(buildDirectory, 'safe-mode-probe.exe');
+    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + obj, join(root, 'test', 'native', 'safe-mode-probe.cpp')],
+      'safe-mode-probe-test'), 'compile standalone recovery gate probe');
+    ensureSuccess(runTool(link, ['/nologo', '/LTCG', '/INCREMENTAL:NO', '/OUT:' + probe, obj, join(objDirectory, 'dllmain.obj')],
+      'safe-mode-probe-link'), 'link recovery gate probe');
+  }
   if (process.argv.includes('--check-smtc')) {
     const check = join(buildDirectory, 'smtc-check.exe');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + join(objDirectory, 'check.obj'),

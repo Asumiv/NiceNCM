@@ -42,6 +42,17 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 - 运行 `test/native/now-playing-native.cpp`、`test/native/plugins-native.cpp`、`test/native/update-check-native.cpp`、`test/native/window-frame-native.cpp`、`test/native/chinese-text-native.cpp`、`test/native/desktop-lyrics-native.cpp` 原生固件测试（可选加 `--check-smtc` 验证 `test/native/smtc.cpp`）；
 - 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v0.15.3-Installer.exe`）。
 
+### 安全模式恢复入口
+
+在 Windows PowerShell 中运行以下命令。测试在临时目录模拟两份客户端，触发实际安装器的 WPF 安全模式按钮，并以独立进程执行与客户端相同的启动判断；不安装或运行真实网易云音乐。
+
+```powershell
+.\build.ps1 --check-safe-mode
+powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
+```
+
+验证开关跨启动保留、仅影响指定安装、正常模式可恢复，以及设置、插件文件和已安装 DLL 均未变化；冲突文件与非空标记目录不会被删除。真机验收需完全退出客户端再重开，确认安全模式下显示原版、没有 NiceNCM 控制中心，恢复后原配置仍在。
+
 ## 浏览器交互测试
 
 用浏览器打开 [test/browser](../test/browser/) 中的页面。页面使用模拟数据，无需登录真实账号。
