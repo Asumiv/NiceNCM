@@ -255,7 +255,7 @@ function exclusive(task) {
 }
 app.reloadPlugins = () => job || exclusive(refresh);
 app.isLocalPlugin = slug => locals.has(slug);
-async function importArchive(filename, data) {
+async function importArchive(filename, data, listing, previousHash) {
   const safeName = String(filename || '').trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(zip|plugin)$/i.test(safeName))
     throw new Error('插件包文件名仅支持英文、数字、点、下划线和短横线，且扩展名须为 .zip 或 .plugin');
@@ -270,6 +270,13 @@ async function importArchive(filename, data) {
   const row = [safeName, null, encoded];
   const budget = { bytes: 16 * 1024 * 1024 };
   const definition = parse(row, budget, true);
+  if (listing) {
+    const m = definition.manifest;
+    if (['slug','name','description','version'].some(k => listing[k] !== m[k]) ||
+        listing.min_nicencm_version !== (m.min_nicencm_version ?? null) ||
+        JSON.stringify(listing.permissions) !== JSON.stringify(m.permissions || []))
+      throw new Error('插件清单与市场声明不一致');
+  }
   if (definition.manifest.slug === 'NiceNCM') throw new Error('不能覆盖核心插件 NiceNCM');
   return exclusive(async () => {
     const slug = definition.manifest.slug;
@@ -277,12 +284,22 @@ async function importArchive(filename, data) {
     const existing = previous.get(slug);
     if (app.getStatus(slug) && existing?.folder !== safeName)
       throw new Error('插件 slug 重复: ' + slug);
+    if (listing && (Boolean(existing) !== Boolean(previousHash) ||
+        (existing && await request('packageDigest', {filename:safeName}) !== previousHash)))
+      throw new Error('本地插件已变更，无法覆盖');
     const rows = await request('scan');
+    if (existing && !rows.some(other => other[0] === safeName)) throw new Error('本地插件已移除，请重新扫描');
+    let storedBytes = bytes.length;
     for (const other of rows) {
       if (other[0].toLowerCase() === safeName.toLowerCase()) {
         if (other[0] !== safeName || other[1] !== null || existing?.snapshot !== JSON.stringify(other))
           throw new Error('同名插件文件已存在或已变更，请重新扫描');
         continue;
+      }
+      if (listing) {
+        if (other[1] === null) storedBytes += bytesOf(other[2]).length;
+        else if (other[2]) storedBytes += new TextEncoder().encode(other[1] + other[2].map(pair => pair[1]).join('')).length;
+        if (!other[2] || storedBytes > 16 * 1024 * 1024) throw new Error('插件目录存在读取错误或超过 16 MiB');
       }
       let parsed;
       try { parsed = parse(other, budget); }
@@ -290,20 +307,26 @@ async function importArchive(filename, data) {
         if (budget.bytes < 0) throw error;
         continue;
       }
-      if (parsed.manifest.slug === slug) throw new Error('插件 slug 重复: ' + slug);
+      if (parsed.manifest.slug === slug || (listing && parsed.manifest.slug.toLowerCase() === slug.toLowerCase())) throw new Error('插件 slug 重复: ' + slug);
     }
     const next = new Map(previous);
     next.set(slug, { folder: safeName, definition, snapshot: JSON.stringify(row) });
     // Load from memory first. The on-disk package remains untouched until
     // activation succeeds; a rejected write also restores the old runtime.
+    const reset = listing ? ['fs','native'].filter(name =>
+      !existing?.definition.manifest.permissions?.includes(name) && app.hasPermission(slug,name)) : [];
     try {
+      for (const name of reset) app.grantPermission(slug,name,false);
       await applyPlugins(next);
       const status = app.getStatus(slug);
       if (!['loaded', 'disabled'].includes(status?.status))
         throw new Error('插件加载失败：' + (status?.error?.message || slug));
-      await request('importPackage', { filename: safeName, data: encoded });
+      await request('importPackage', { filename: safeName, data: encoded,
+        ...(listing ? {previousDigest: previousHash || ''} : {}) });
+      if (!listing) app._market?.forget(slug);
       return definition.manifest;
     } catch (error) {
+      for (const name of reset) app.grantPermission(slug,name,true);
       if (locals === next) {
         await applyPlugins(previous);
         if (existing && app.getStatus(slug)?.status === 'failed')
@@ -314,6 +337,10 @@ async function importArchive(filename, data) {
   });
 }
 
+app._importMarketPlugin = async (listing, bytes, previousHash) => {
+  try { return await importArchive(listing.slug + '.plugin', bytes, listing, previousHash); }
+  catch (error) { app._recordPluginIssue(listing.slug, '市场安装', error); throw error; }
+};
 app.importPluginArchive = async (filename, data) => {
   try { return await importArchive(filename, data); }
   catch (error) { app._recordPluginIssue(filename, '导入插件包', error); throw error; }
@@ -322,6 +349,7 @@ app.uninstallLocalPlugin = slug => exclusive(async () => {
   const entry = locals.get(slug);
   if (!entry) throw new Error('只能卸载已安装的本地插件');
   await request('removePlugin', { name: entry.folder });
+  app._market?.forget(slug);
   await refresh();
   return true;
 });

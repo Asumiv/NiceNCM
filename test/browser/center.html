@@ -36,6 +36,7 @@ button { background:none; color:inherit; border:0 }
   app._updateCheck={
     start(version, notify){ notifyUpdate=notify; },
     async check(){ checks++; return {status:'update',tag:'v1.2.3',notes:'示例版本 <安全文本>',releaseUrl:'https://example.test'}; },
+    async installUpdate(){opened=true;return {state:'launched'};},
     async openRelease(url,download){opened=download;}
   };
   let run;
@@ -53,9 +54,13 @@ button { background:none; color:inherit; border:0 }
 <script src="../../src/sdk/mini-player.js"></script>
 <script src="../../src/sdk/desktop-lyrics.js"></script>
 <script src="../../src/ui/frontend.js"></script>
+<script src="../../src/sdk/plugin-market.js"></script>
+<script src="../../src/ui/plugin-market.js"></script>
 <script src="../../src/ui/control-center.js"></script>
 <script src="../../plugins/NiceNCM/main.js"></script>
 <script>
+  // This fixture loads the control center without the full theme bundles.
+  for (const id of ['apple','spotify']) app.themes.register({id,apiVersion:app.sdkVersion,mount(){}});
   const originalUi = app.ui;
   let attemptedMode, modeCalls = 0, resolveSwitch;
   const pendingSwitch = new Promise(resolve => { resolveSwitch = resolve; });
@@ -98,7 +103,7 @@ button { background:none; color:inherit; border:0 }
     if(appleMode){
       let toggles=0, dlToggles=0;
       app._mini.toggle=()=>toggles++;
-      app._desktopLyrics.toggle=async()=>{dlToggles++;return true;};
+      app._desktopLyrics={...app._desktopLyrics,toggle:async()=>{dlToggles++;return true;}};
       check($('#mini-open').nextElementSibling===$('#desktop-lyrics-toggle') &&
         $('#desktop-lyrics-toggle').nextElementSibling===$('#center-open'),'迷你播放器与桌面歌词位于第一行，控制中心在下方');
       click('#desktop-lyrics-toggle');
@@ -110,6 +115,57 @@ button { background:none; color:inherit; border:0 }
     }
     click('#center-open');
     check($('#control-center').open && !$('[data-screen=themes]').hidden,'打开主题页');
+    if (location.hash.includes('market')) {
+      let downloaded = false;
+      window.__NiceNCMToken = 'test';
+      const openedPages = [];
+      app._bridgeUrl = route => '/nicencm/' + route;
+      const plugins = ['tools','theme','playback','lyrics'].map((category,i) => ({
+        slug:'Test'+i,name:['插件自检','极简主题','正在听','双语歌词'][i],category,version:'1.0.0',
+        author:'Example',tags:['test'],description:'示例插件 <img src=x> 纯文本',
+        repository:'Example/Demo',min_nicencm_version:null,permissions:['fs'],changelog:'测试版本',
+        release:{tag:'v1',asset:'Demo.zip',size:3,sha256:'a'.repeat(64)}
+      }));
+      window.fetch = async (url,options) => url === '/nicencm/open-market' ? {
+        ok:true, json:async()=> {
+          check(options.method==='POST' && options.headers['X-NiceNCM-Token']==='test','浏览器请求带令牌');
+          openedPages.push(options.body);
+          return {ok:openedPages.length < 3};
+        }
+      } : options.body === 'index' ?
+        {ok:true,json:async()=>({schema_version:1,updated_at:new Date().toISOString(),plugins,revoked:[]})} :
+        {ok:true,arrayBuffer:async()=>{ downloaded=true; return new Uint8Array(3); }};
+      app._importMarketPlugin = async p => check(p.slug === 'Test1','确认安装目标');
+      $('#control-center').classList.toggle('dark',!location.hash.includes('light'));
+      $('[data-page=market]').focus();
+      click('[data-page=market]');
+      await settle();
+      check($('.mk-grid').children.length===4 && !$('.mk-grid img'),'显示市场和纯文本');
+      check($('.cc-body').scrollWidth <= $('.cc-body').clientWidth,'市场无横向溢出');
+      if (location.hash.startsWith('#preview')) return;
+      click('.mk-end a'); await settle();
+      check(openedPages[0]==='Asumiv/NiceNCM-Plugins/blob/main/CONTRIBUTING.md' &&
+        $('.mk-alert').textContent.includes('默认浏览器'),'提交插件通过原生接口打开');
+      click('[data-category=theme]');
+      check($('.mk-grid').children.length===1,'分类筛选');
+      const search=$('#cc-page-market input');
+      search.value='其他';search.dispatchEvent(new Event('input'));
+      check(!$('.mk-item'),'搜索空结果');
+      search.value='极简';search.dispatchEvent(new Event('input'));
+      click('.mk-open');
+      check(!downloaded && $('.mk-detail').textContent.includes('读写插件数据'),'下载前展示权限');
+      click('.mk-detail a'); await settle();
+      click('.mk-detail a + a'); await settle();
+      check(openedPages[1]==='Example/Demo' && openedPages[2]==='Example/Demo/issues' &&
+        $('.mk-alert input')?.value==='https://github.com/Example/Demo/issues','源码、问题反馈与失败复制');
+      click('.mk-item .mk-foot button');
+      await settle();
+      check(downloaded && $('.mk-alert').textContent.includes('已安装'),'确认安装');
+      click('.mk-back');
+      check($('.mk-grid').children.length===1,'保留筛选');
+      result.textContent='PASS';
+      return;
+    }
     if (location.hash.includes('shortcuts')) {
       $('#control-center').classList.toggle('dark',!location.hash.includes('light'));
       panel.activeElement?.blur();
@@ -168,8 +224,8 @@ button { background:none; color:inherit; border:0 }
       return;
     }
     const apple = $('[data-theme-mode=apple]');
-    check(apple.textContent==='Apple Music' && apple.getBoundingClientRect().top > $('[data-theme-mode=original]').getBoundingClientRect().top &&
-      $('#cc-client').getBoundingClientRect().top > apple.getBoundingClientRect().bottom, 'Apple Music 在第二行，客户端版本在底部');
+    check(apple.textContent==='Apple Music' && apple.getBoundingClientRect().top >= $('[data-theme-mode=original]').getBoundingClientRect().top &&
+      $('#cc-client').getBoundingClientRect().top > apple.getBoundingClientRect().bottom, 'Apple Music 位于主题网格，客户端版本在底部');
     const activeMode = original ? 'original' : 'spotify';
     const targetMode = original ? 'spotify' : 'original';
     const activeSelector = '[data-theme-mode='+activeMode+']';
@@ -185,8 +241,8 @@ button { background:none; color:inherit; border:0 }
       const settingsButton = $('#cc-theme-settings');
       check(settingsButton && settingsButton.textContent === '主题设置' &&
         settingsButton.closest('.cc-card')?.querySelector('[data-theme-mode="spotify"]') &&
-        settingsButton.nextElementSibling?.classList.contains('status'),
-        'Spotify 使用中卡片在「使用中」左侧显示「主题设置」');
+        settingsButton.closest('.cc-card').querySelector('.cc-head .status'),
+        'Spotify 使用中卡片显示「主题设置」');
     }
     $(targetSelector).focus();
     check(panel.activeElement === $(targetSelector) && $(targetSelector).tagName === 'BUTTON',
@@ -238,7 +294,7 @@ button { background:none; color:inherit; border:0 }
     click('[data-page=options]');
     click('[value=light]');click('#highlight');
     check(!$('#control-center').classList.contains('dark') && entry.classList.contains('highlight'),'设置生效');
-    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === (original ? 5 : 13),
+    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === (original ? 7 : 15),
       '偏好页显示面板和迷你播放器设置（主题模式附带桌面歌词设置）');
     click('#mini-lyrics');click('#mini-compact');click('#mini-pinned');click('#mini-reset');
     check(app._mini.settings().lyrics && app._mini.settings().compact && !app._mini.settings().pinned && app._mini.settings().x === null, '迷你播放器偏好');

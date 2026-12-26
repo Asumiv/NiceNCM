@@ -10,6 +10,7 @@
     const pages = [
       ['themes','主题界面','M3 4h18v14H3zM3 9h18M9 9v9M9 21h6'],
       ['plugins','插件管理','M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM17.5 14v7M14 17.5h7'],
+      ['market','插件市场','M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0M5 13v7h14v-7M10 20v-5h4v5'],
       ['options','偏好设置','M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z'],
       ['shortcuts','快捷键','M3 6h18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm3 4h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10'],
       ['updates','版本更新','M20 10a8 8 0 1 0-1 6M20 4v6h-6M12 16V8m-3 3 3-3 3 3']
@@ -253,6 +254,7 @@
           <p id="cc-count"></p><div id="cc-list"></div>
           <p class="cc-note">开关在下次启动或重新加载界面时生效，核心插件保持启用。</p>
         </div>
+        <div id="cc-page-market" data-screen="market" hidden></div>
         <div id="cc-page-options" data-screen="options" hidden>
           <div id="panel-options">
             <div class="cc-pref-group">
@@ -814,6 +816,7 @@
       }
       renderShortcuts();
     };
+    let market;
     function navigate(id) {
       stopShortcutCapture();
       page = id;
@@ -827,6 +830,10 @@
       $('.cc-body').classList.toggle('cc-shortcuts-open', id === 'shortcuts');
       $('.cc-body').scrollTop = 0;
       if (id === 'plugins') renderPlugins();
+      if (id === 'market') {
+        if (!market) market = app._createMarketPage($('#cc-page-market'), () => navigate('plugins'));
+        market.open();
+      }
       if (id === 'shortcuts') {
         $('#cc-shortcut-status').textContent = shortcutHint;
         renderShortcuts();
@@ -933,6 +940,7 @@
         navigate(initialPage);
         releases = [
           ...['plugin:loading', 'plugin:loaded', 'plugin:error', 'plugins:refreshed', 'ready'].map(name => app.on(name, renderPlugins)),
+          app.on('plugins:refreshed', () => { if (page === 'market') market?.render(); }),
           app.on('plugins:diagnostics', renderDiagnostics),
           app.on('themes:changed', renderThemes)
         ];

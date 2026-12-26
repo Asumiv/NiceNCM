@@ -37,7 +37,7 @@
 
 `native/plugins.cpp` 负责数据文件操作和原生调用白名单。扩展原生接口时同步更新 `apis`、`call` 和 `test/native/plugins-native.cpp`。运行 `node tools/build.mjs --check-plugins` 构建 DLL 并执行 Windows 原生测试，再运行 `npm test`。目录布局、示例和权限约定见 [插件开发 README](../plugins/README.md)。
 
-### 插件诊断与版本校验（源码版）
+### 插件诊断与版本校验
 
 - `src/framework.js` 按本页面会话保存最多 50 条诊断记录，结构为 `{ at, source, phase, message, count }`。`at` 是最新发生时间（Unix 毫秒），`count` 为连续重复次数。读取 `NiceNCM.getPluginDiagnostics()` 返回倒序的记录副本；`NiceNCM.clearPluginDiagnostics()` 仅清空日志；`plugins:diagnostics` 事件在历史变化时触发。这些是宿主调试接口，不属于冻结版 `plugin.sdk` v1.0 音乐接口契约。
 - `src/local-plugins.js` 记录扫描、导入及相应生命周期异常；在注册插件前验证 `manifest_version` 和可选的 `min_nicencm_version`。`src/ui/frontend.js` 验证主题 `apiVersion` 与 `NiceNCM.sdkVersion` 一致，避免错误注册。

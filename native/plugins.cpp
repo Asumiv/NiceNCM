@@ -8,6 +8,7 @@
 #include <mutex>
 #include <vector>
 #include "plugins.h"
+#include "sha256.h"
 #pragma comment(lib, "gdi32.lib")
 
 namespace nicencm::plugins {
@@ -244,13 +245,35 @@ std::wstring run(const std::string& body) {
     const auto op = field("op");
     if (op == L"scan") return L"[" + scan() + L"]";
     if (op == L"stamp") return quote(scan(true));
+    if (op == L"packageDigest") {
+        const auto filename = field("filename");
+        validateSingleName(filename);
+        const auto rootDir = pluginsDirectory();
+        const auto target = rootDir / filename;
+        require(!rootDir.empty() && ordinary(rootDir.parent_path()) && ordinary(rootDir) &&
+                archive(target) && ordinary(target) && fs::is_regular_file(target));
+        size_t remaining = maxPackage;
+        const auto bytes = readBytes(target, remaining);
+        return quote(fields::widen(sha256Hex(bytes.data(), bytes.size())));
+    }
     if (op == L"importPackage") {
         const auto filename = field("filename");
         validateSingleName(filename);
         const fs::path target = ensurePluginsRoot() / filename;
         require(archive(target));
         const auto flags = GetFileAttributesW(target.c_str());
+        const auto lookupError = GetLastError();
         if (flags != INVALID_FILE_ATTRIBUTES) require(!(flags & FILE_ATTRIBUTE_REPARSE_POINT) && !(flags & FILE_ATTRIBUTE_DIRECTORY));
+        // Recheck after activation as plugin startup may have yielded to other file changes.
+        std::string expected;
+        if (fields::jsonStringField(body, "previousDigest", expected)) {
+            if (expected.empty()) require(flags == INVALID_FILE_ATTRIBUTES && lookupError == ERROR_FILE_NOT_FOUND);
+            else {
+                size_t remaining = maxPackage;
+                const auto bytes = readBytes(target, remaining);
+                require(expected.size() == 64 && sha256Hex(bytes.data(), bytes.size()) == expected);
+            }
+        }
         writeBinary(target, field("data"), maxPackage, true);
         return L"true";
     }

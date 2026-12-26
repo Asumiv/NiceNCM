@@ -1,4 +1,4 @@
-# NiceNCM 0.15.3 交付验证
+# NiceNCM 1.0.0 交付验证
 
 目标客户端：网易云音乐 `3.1.44.205670`（CEF 91，Windows x64）
 
@@ -11,11 +11,13 @@ npm run build:js
 npm test
 ```
 
-覆盖 8 个测试套件：
+覆盖 10 个测试套件：
 
 - `test/framework.test.mjs`：DOM 就绪顺序、插件失败隔离与重试、停用开关与生命周期事件；
 - `test/runtime.test.mjs`：插件清单校验、本地插件加载/隔离、目标页过滤与 `build/runtime.js` 一致性；
 - `test/plugin-api.test.mjs`：压缩包内存解压热重载、目录穿越拒绝、插件包导入/卸载、`min_nicencm_version` 版本校验、第三方主题注册/自动注销、自定义 CSS、权限校验、文件读写与目录监听、诊断历史上限/合并/清空，以及清单和主题 SDK 不兼容时的明确提示；
+- `test/plugin-market.test.mjs`：市场缓存与离线浏览、官方索引来源、安装与更新、摘要冲突和回滚；
+- `test/daily-plus.test.mjs`：每日推荐快照、换批去重和慢来源降级；
 - `test/sdk.test.mjs`：SDK v1.0 公开契约（含只读 `sdk.listening` 与 `sdk.recentTracks`）、加密接口、歌单新建/删除/收藏闭环、歌词与逐字解析、播放会话状态机、SMTC、动态内部桥接端口与可配置 NowPlaying 端口、自定义快捷键录制与防冲突、托盘菜单、迷你播放器、窗口圆角/8 向缩放、可交互听歌报告、评论、音乐网盘、Apple Music 听歌报告与外观细项设置及 Spotify 主题同步；
 - `test/lyrics-fallback.test.mjs`：原版在线/网盘缺失歌词与主题歌词的 LRCLIB 补全、404 负缓存与 429 退避；
 - `test/update-check.test.mjs`：GitHub Release API、SemVer 比较、Atom 回退、限流冷却与安全打开链接；
@@ -41,7 +43,7 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 
 - 以 `/W3` 零警告编译 MinHook 1.3.4、以 `/W4 /WX` 严格零警告编译 `native/*.cpp` 并链接 `build/msimg32.dll`；
 - 运行 `test/native/now-playing-native.cpp`、`test/native/plugins-native.cpp`、`test/native/update-check-native.cpp`、`test/native/window-frame-native.cpp`、`test/native/chinese-text-native.cpp`、`test/native/desktop-lyrics-native.cpp` 原生固件测试（可选加 `--check-smtc` 验证 `test/native/smtc.cpp`）；
-- 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v0.15.3-Installer.exe`）。
+- 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v1.0.0-Installer.exe`）。
 
 ### 安全模式恢复入口
 
@@ -64,6 +66,7 @@ powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
 | [Apple Music 主题切换](../test/browser/spotify.html#apple) | 从控制中心切换到内置主题，再重新打开并选择动态注册的 Minimal Studio，检查面板关闭和切换目标 |
 | [Spotify 歌词分享](../test/browser/spotify.html#lyric-card) / [Apple Music 歌词分享](../test/browser/spotify.html#apple-lyric-card) | 多选、三种比例、透明背景、切歌后保留选句、模拟导出请求和内容过长提示 |
 | [center.html](../test/browser/center.html) | 控制中心 |
+| [插件市场](../test/browser/center.html#market) / [浅色](../test/browser/center.html#market-light) | 模拟索引，检查搜索、分类、文本转义、安装确认和返回后筛选状态 |
 | [主题模式插件诊断](../test/browser/center.html#diagnostics) / [原版模式插件诊断](../test/browser/center.html#original-diagnostics) | 加载失败记录、当前版本、实时纯文本渲染、重试成功仍保留日志、清空不改变插件状态、未声明最低版本提示 |
 | [panel.html](../test/browser/panel.html) | 插件面板与更新检查 |
 | [mini-player.html](../test/browser/mini-player.html) | 迷你播放器 |

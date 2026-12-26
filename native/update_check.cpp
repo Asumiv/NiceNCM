@@ -19,6 +19,8 @@
 #include <vector>
 
 #include "update_check.h"
+#include "sha256.h"
+#include "json_fields.h"
 
 namespace nicencm::update_check {
 namespace {
@@ -447,34 +449,6 @@ std::string extractAssetSha256(std::string_view apiJson, std::string_view assetN
     return hex;
 }
 
-std::string sha256Hex(const void* data, size_t size) {
-    BCRYPT_ALG_HANDLE alg = nullptr;
-    if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0))) return {};
-    DWORD objectLen = 0, resultLen = 0;
-    std::string hex;
-    if (BCRYPT_SUCCESS(BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH,
-                                         reinterpret_cast<PUCHAR>(&objectLen), sizeof(objectLen), &resultLen, 0))) {
-        std::vector<UCHAR> hashObj(objectLen);
-        BCRYPT_HASH_HANDLE hash = nullptr;
-        if (BCRYPT_SUCCESS(BCryptCreateHash(alg, &hash, hashObj.data(), objectLen, nullptr, 0, 0))) {
-            UCHAR digest[32]{};
-            if (BCRYPT_SUCCESS(BCryptHashData(hash, static_cast<PUCHAR>(const_cast<void*>(data)),
-                                              static_cast<ULONG>(size), 0)) &&
-                BCRYPT_SUCCESS(BCryptFinishHash(hash, digest, sizeof(digest), 0))) {
-                constexpr char kHex[] = "0123456789abcdef";
-                hex.reserve(64);
-                for (UCHAR b : digest) {
-                    hex.push_back(kHex[b >> 4]);
-                    hex.push_back(kHex[b & 0x0F]);
-                }
-            }
-            BCryptDestroyHash(hash);
-        }
-    }
-    BCryptCloseAlgorithmProvider(alg, 0);
-    return hex;
-}
-
 bool verifyInstallerBytes(std::string_view bytes, std::string_view tag, std::string_view expectedSha256,
                           std::string* reason = nullptr) {
     if (bytes.size() < kMinInstallerBytes || bytes.size() > kMaxInstallerBytes) {
@@ -610,10 +584,15 @@ bool parseHttpsUrl(std::wstring_view url, std::wstring& host, INTERNET_PORT& por
     return true;
 }
 
-bool downloadUrlToBuffer(const std::wstring& initialUrl, std::string& output, std::string& errorText) {
+enum class Payload { installer, index, plugin };
+
+bool downloadUrlToBuffer(const std::wstring& initialUrl, std::string& output, std::string& errorText,
+                         Payload kind = Payload::installer) {
+    const bool installer = kind == Payload::installer;
+    const size_t limit = installer ? kMaxInstallerBytes : kind == Payload::index ? 1024 * 1024 : 8 * 1024 * 1024;
     output.clear();
     std::wstring currentUrl = initialUrl;
-    const auto deadline = Clock::now() + Seconds(60);
+    const auto deadline = Clock::now() + Seconds(installer ? 60 : 20);
     const HttpHandle session{WinHttpOpen(L"NiceNCM-Update", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.value) {
@@ -623,12 +602,14 @@ bool downloadUrlToBuffer(const std::wstring& initialUrl, std::string& output, st
     for (int hops = 0; hops < 6; ++hops) {
         std::wstring host, path;
         INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
-        if (!parseHttpsUrl(currentUrl, host, port, path) || !trustedDownloadHost(host)) {
+        if (!parseHttpsUrl(currentUrl, host, port, path) || !trustedDownloadHost(host) ||
+            (!installer && port != INTERNET_DEFAULT_HTTPS_PORT) ||
+            (kind == Payload::index && (hops != 0 || host != L"raw.githubusercontent.com"))) {
             errorText = "untrusted_host";
             return false;
         }
-        const int budget = 10000;
-        WinHttpSetTimeouts(session.value, budget, budget, budget, 15000);
+        const int budget = installer ? 10000 : 5000;
+        WinHttpSetTimeouts(session.value, budget, budget, budget, installer ? 15000 : 8000);
         const HttpHandle connection{WinHttpConnect(session.value, host.c_str(), port, 0)};
         if (!connection.value) { errorText = "connect_failed"; return false; }
         const HttpHandle request{WinHttpOpenRequest(connection.value, L"GET", path.c_str(), nullptr,
@@ -663,17 +644,17 @@ bool downloadUrlToBuffer(const std::wstring& initialUrl, std::string& output, st
         auto contentType = header(request.value, WINHTTP_QUERY_CONTENT_TYPE);
         std::transform(contentType.begin(), contentType.end(), contentType.begin(),
             [](wchar_t c) { return c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c; });
-        if (contentType.starts_with(L"text/html") || contentType.starts_with(L"text/plain")) {
+        if (contentType.starts_with(L"text/html") || (installer && contentType.starts_with(L"text/plain"))) {
             errorText = "html_response";
             return false;
         }
-        const auto declaredLength = digits(header(request.value, WINHTTP_QUERY_CONTENT_LENGTH), kMaxInstallerBytes + 1);
-        if (declaredLength > kMaxInstallerBytes) {
+        const auto declaredLength = digits(header(request.value, WINHTTP_QUERY_CONTENT_LENGTH), limit + 1);
+        if (declaredLength > limit) {
             errorText = "invalid_size";
             return false;
         }
         if (declaredLength > 0) output.reserve(static_cast<size_t>(declaredLength));
-        {
+        if (installer) {
             std::lock_guard lock(g_installMutex);
             g_install.received = 0;
             g_install.total = declaredLength;
@@ -690,11 +671,12 @@ bool downloadUrlToBuffer(const std::wstring& initialUrl, std::string& output, st
                 return false;
             }
             if (read == 0) return true;
-            if (output.size() + read > kMaxInstallerBytes) {
+            if (output.size() + read > limit) {
                 errorText = "invalid_size";
                 return false;
             }
             output.append(buffer, read);
+            if (!installer) continue;
             std::lock_guard lock(g_installMutex);
             g_install.received = output.size();
             if (g_install.total > 0 && output.size() > g_install.total) g_install.total = output.size();
@@ -865,11 +847,77 @@ void runInstallWorker(std::string tag) {
     g_install.busy = false;
 }
 
+// The bridge accepts identifiers only. URLs are assembled here, never supplied by the page.
+bool marketPart(std::string_view value, size_t limit = 96) {
+    auto alnum = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                                    (c >= '0' && c <= '9'); };
+    return !value.empty() && value.size() <= limit && alnum(value.front()) &&
+        std::all_of(value.begin(), value.end(), [&](char c) { return alnum(c) || c == '-' || c == '.' || c == '_'; });
+}
+
+template<typename Fetch>
+bool fetchMarket(const std::string& request, std::string& output, Fetch fetch) {
+    if (request == "index")
+        return fetch(L"https://raw.githubusercontent.com/Asumiv/NiceNCM-Plugins/main/index.json", output, Payload::index);
+    if (request.size() > 1024) return false;
+    std::string owner, repo, tag, asset, hash, size;
+    auto field = [&](const char* name, std::string& value) { return fields::jsonStringField(request, name, value); };
+    if (!field("owner", owner) || !field("repo", repo) || !field("tag", tag) || !field("asset", asset) ||
+        !field("sha256", hash) || !field("size", size) || !marketPart(owner) || !marketPart(repo) ||
+        !marketPart(tag) || !marketPart(asset, 119) || !(asset.ends_with(".zip") || asset.ends_with(".plugin")) ||
+        hash.size() != 64 || hash.find_first_not_of("0123456789abcdef") != std::string::npos) return false;
+    constexpr size_t maxPackage = 8 * 1024 * 1024;
+    const auto expected = digits(fields::widen(size), maxPackage + 1);
+    if (!expected || expected > maxPackage) return false;
+    const auto repository = owner + "/" + repo;
+    const auto url = fields::widen(repository == "Asumiv/NiceNCM-Plugins" ?
+        "https://raw.githubusercontent.com/" + repository + "/" + tag + "/examples/packages/" + asset :
+        "https://github.com/" + repository + "/releases/download/" + tag + "/" + asset);
+    for (const auto& target : {std::wstring(kMirrorPrefix) + url, url}) {
+        output.clear();
+        if (fetch(target, output, Payload::plugin) && output.size() == expected &&
+            sha256Hex(output.data(), output.size()) == hash) return true;
+    }
+    output.clear();
+    return false;
+}
+
 }  // namespace
 
-const char* openRelease(std::string_view tag, bool installer) {
-    const auto url = releasePageUrl(tag, installer);
-    if (url.empty()) return R"({"ok":false,"error":"invalid release tag"})";
+bool market(const std::string& request, std::string& output) {
+    static std::mutex mutex;
+    std::unique_lock lock(mutex, std::try_to_lock);
+    return lock.owns_lock() && fetchMarket(request, output, [](const std::wstring& url, std::string& bytes, Payload kind) {
+        std::string error;
+        return downloadUrlToBuffer(url, bytes, error, kind);
+    });
+}
+
+namespace {
+std::wstring marketPageUrl(std::string_view path) {
+    if (path == "Asumiv/NiceNCM-Plugins/blob/main/CONTRIBUTING.md")
+        return L"https://github.com/Asumiv/NiceNCM-Plugins/blob/main/CONTRIBUTING.md";
+    if (path.size() > 320) return {};
+    const auto original = path;
+    const auto take = [&path]() {
+        const auto pos = path.find('/');
+        const auto part = path.substr(0, pos);
+        path.remove_prefix(pos == path.npos ? path.size() : pos + 1);
+        return part;
+    };
+    const auto owner = take();
+    const auto repo = take();
+    if (!marketPart(owner) || !marketPart(repo) || original.ends_with('/')) return {};
+    if (!path.empty() && path != "issues") {
+        if (owner != "Asumiv" || repo != "NiceNCM-Plugins" || take() != "tree") return {};
+        const auto commit = take();
+        if (commit.size() != 40 || commit.find_first_not_of("0123456789abcdef") != commit.npos ||
+            take() != "examples" || !marketPart(path)) return {};
+    }
+    return L"https://github.com/" + fields::widen(std::string(original));
+}
+
+const char* openBrowser(const std::wstring& url) {
     const auto apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     const bool comInitialized = SUCCEEDED(apartment);
     if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return R"({"ok":false,"error":"browser unavailable"})";
@@ -882,6 +930,17 @@ const char* openRelease(std::string_view tag, bool installer) {
     const bool success = ShellExecuteExW(&open) != FALSE;
     if (comInitialized) CoUninitialize();
     return success ? R"({"ok":true})" : R"({"ok":false,"error":"browser unavailable"})";
+}
+}  // namespace
+
+const char* openRelease(std::string_view tag, bool installer) {
+    const auto url = releasePageUrl(tag, installer);
+    return url.empty() ? R"({"ok":false,"error":"invalid release tag"})" : openBrowser(url);
+}
+
+const char* openMarketPage(std::string_view path) {
+    const auto url = marketPageUrl(path);
+    return url.empty() ? R"({"ok":false,"error":"invalid market page"})" : openBrowser(url);
 }
 
 std::string latestReleaseJson(bool manual) {

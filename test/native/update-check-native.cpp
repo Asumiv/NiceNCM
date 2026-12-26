@@ -5,9 +5,54 @@
 
 #include "update_check.cpp"
 
-int main() {
+int main(int argc, char** argv) {
     using namespace nicencm::update_check;
+    using nicencm::sha256Hex;
     using namespace std::literals;
+    assert(marketPageUrl("Asumiv/NiceNCM-Plugins/blob/main/CONTRIBUTING.md") ==
+           L"https://github.com/Asumiv/NiceNCM-Plugins/blob/main/CONTRIBUTING.md");
+    assert(marketPageUrl("Artist/Tool") == L"https://github.com/Artist/Tool");
+    assert(marketPageUrl("Artist/Tool/issues") == L"https://github.com/Artist/Tool/issues");
+    assert(!marketPageUrl("Asumiv/NiceNCM-Plugins/tree/0123456789abcdef0123456789abcdef01234567/examples/ApiDemo").empty());
+    for (const auto* bad : {"", "file:///C:/temp", "https://example.org", "Artist/../issues", "Artist/Tool?query",
+                            "Artist/Tool/issues/1", "Artist/Tool/releases", "Artist/Tool/tree/main/examples/Test"})
+        assert(marketPageUrl(bad).empty());
+    if (argc == 2 && std::string_view(argv[1]) == "--market-live") {
+        std::string request, response;
+        while (std::getline(std::cin, request)) {
+            if (!market(request, response)) return 1;
+            std::cout << response.size() << " " << sha256Hex(response.data(), response.size()) << "\n";
+        }
+        return 0;
+    }
+    std::string payload;
+    const auto pluginRequest = R"({"owner":"Artist","repo":"Tool","tag":"v1","asset":"Tool.zip","size":"3","sha256":")"s +
+        sha256Hex("abc", 3) + R"("})";
+    std::vector<std::wstring> urls;
+    auto simulate = [&](const std::wstring& url, std::string& bytes, Payload kind) {
+        urls.push_back(url);
+        bytes = kind == Payload::index ? "{}" : url.starts_with(kMirrorPrefix) ? "bad" : "abc";
+        return true;
+    };
+    assert(fetchMarket("index", payload, simulate));
+    assert(urls.back() == L"https://raw.githubusercontent.com/Asumiv/NiceNCM-Plugins/main/index.json");
+    assert(fetchMarket(pluginRequest, payload, simulate) && payload == "abc");
+    assert(urls.size() == 3 && urls[1] == L"https://fastgit.cc/" + urls[2]);
+    assert(urls[2] == L"https://github.com/Artist/Tool/releases/download/v1/Tool.zip");
+    auto invalid = pluginRequest;
+    invalid.replace(invalid.find("Artist"), 6, "../bad");
+    assert(!fetchMarket(invalid, payload, simulate) && urls.size() == 3);
+    invalid = pluginRequest;
+    invalid.replace(invalid.find("Tool.zip"), 8, "Tool.exe");
+    assert(!fetchMarket(invalid, payload, simulate) && urls.size() == 3);
+    invalid = pluginRequest;
+    invalid.replace(invalid.find("sha256") + 9, 64, std::string(64, '0'));
+    assert(!fetchMarket(invalid, payload, simulate) && payload.empty());
+    const auto exampleRequest = R"({"owner":"Asumiv","repo":"NiceNCM-Plugins","tag":"0123456789abcdef0123456789abcdef01234567","asset":"TrackPanel.zip","size":"3","sha256":")"s +
+        sha256Hex("abc", 3) + R"("})";
+    assert(fetchMarket(exampleRequest, payload, simulate) && payload == "abc");
+    assert(urls.back() == L"https://raw.githubusercontent.com/Asumiv/NiceNCM-Plugins/"
+                          L"0123456789abcdef0123456789abcdef01234567/examples/packages/TrackPanel.zip");
     const auto start = Clock::time_point{} + Seconds(1000);
     Clock::time_point blocked;
     std::vector<Channel> calls;

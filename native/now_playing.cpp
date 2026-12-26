@@ -1387,6 +1387,15 @@ void handleClient(SOCKET socket, bool internalBridge, uint64_t generation) {
             else if (lyric_card::exportCard(request.body, request.target == "/nicencm/lyric-card/copy"))
                 respond(socket, 200, type, R"({"ok":true})");
             else respond(socket, 400, type, badRequest());
+        } else if (internalBridge && request.target == "/nicencm/open-market" && request.method == "POST") {
+            const auto type = "application/json; charset=utf-8";
+            if (!internalAuthorized || token().empty()) respond(socket, 403, type, forbidden());
+            else respond(socket, 200, type, update_check::openMarketPage(request.body));
+        } else if (internalBridge && request.target == "/nicencm/market" && request.method == "POST") {
+            std::string data;
+            if (!internalAuthorized || token().empty()) respond(socket, 403, "application/json", forbidden());
+            else if (!update_check::market(request.body, data)) respond(socket, 503, "application/json", "{}");
+            else respond(socket, 200, request.body == "index" ? "application/json" : "application/octet-stream", data);
         } else if (internalBridge && request.target == "/nicencm/plugins" && request.method == "POST") {
             const auto type = "application/json; charset=utf-8";
             if (!internalAuthorized || token().empty()) respond(socket, 403, type, forbidden());
