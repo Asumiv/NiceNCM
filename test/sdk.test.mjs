@@ -2615,7 +2615,7 @@ test('只读接口 /xeapi/ 请求失败时回退 /eapi/，写操作接口不触�
   assert.equal(seen.filter(item => item.url.includes('/eapi/search/hot/detail')).length, 1);
 });
 
-test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销滤镜并节流逐词重绘', () => {
+test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销滤镜并节流逐词重绘', async () => {
   const stylesSrc = readFileSync(new URL('../themes/AppleMusic/stage-styles.js', import.meta.url), 'utf8');
   const stageSrc = readFileSync(new URL('../themes/AppleMusic/stage.js', import.meta.url), 'utf8');
   const styleCtx = {};
@@ -2736,14 +2736,15 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
     }
     get src() { return this._src; }
   }
+  let fullscreenChanged;
   const doc = {
     hidden: false,
     createElement: makeElement,
-    addEventListener() {},
+    addEventListener(key, fn) { if (key === 'fullscreenchange') fullscreenChanged = fn; },
     removeEventListener() {},
-    exitFullscreen: () => Promise.resolve()
+    async exitFullscreen() { root.fullscreenElement = null; fullscreenChanged(); }
   };
-  const app = Object.assign(makeElement('div'), { ownerDocument: doc, requestFullscreen: () => Promise.resolve() });
+  const app = Object.assign(makeElement('div'), { ownerDocument: doc, async requestFullscreen() { root.fullscreenElement = app; fullscreenChanged(); } });
   const stageEl = makeElement('div'), scrollEl = makeElement('div'), artEl = makeElement('div');
   const ambientEl = makeElement('div'), fullEl = makeElement('button'), collapseEl = makeElement('button');
   const transEl = makeElement('button'), lyricsBtn = makeElement('button');
@@ -2855,6 +2856,20 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
   settingsListener();
   assert.equal(stageEl.classList.contains('no-haze'), true, '背景强度为 0 时应添加 no-haze 类');
   assert.equal(ambientEl.children.length, 0, '背景强度为 0 时不应渲染 .fog 节点');
+
+  stage.show(true, true);
+  assert.equal(stage.fullscreen(), false);
+  assert.equal(sectionEl.inert, true);
+  await fullEl.onclick();
+  assert.equal(stage.fullscreen(), true);
+  assert.equal(fullEl.title, '退出全屏');
+  await artEl.ondblclick();
+  assert.equal(stage.fullscreen(), false);
+  assert.equal(fullEl.title, '进入全屏');
+  assert.equal(app.classList.contains('immersive'), true);
+  collapseEl.onclick();
+  assert.equal(sectionEl.inert, false);
+  assert.equal(app.classList.contains('immersive'), false);
 
   stage.dispose();
 });

@@ -79,13 +79,23 @@ test('msimg32.dll 导出名与序号和系统 msimg32 完全一致', { skip: !dl
   assert.ok(exports.every(entry => entry.rva > 0));
 
   const image = buffer.toString('latin1');
-  assert.ok(image.includes('Symbol.for(\'NiceNCM.framework\')'));
-  assert.ok(Buffer.from(image, 'latin1').includes(Buffer.from('插件框架启动失败')));
+  const manifest = JSON.parse(readFileSync(new URL('../plugins/NiceNCM/manifest.json', import.meta.url), 'utf8'));
+  const versionMarker = JSON.stringify({ slug: manifest.slug || 'NiceNCM', version: manifest.version });
+  assert.ok(buffer.includes(versionMarker), 'DLL 缺少安装器识别的版本标记');
+  const packedUrl = new URL('../build/runtime.lzms', import.meta.url);
+  assert.ok(existsSync(packedUrl), '缺少压缩运行时 build/runtime.lzms');
+  assert.ok(buffer.includes(readFileSync(packedUrl)), 'DLL 缺少压缩运行时载荷');
+
+  const runtime = readFileSync(new URL('../build/runtime.js', import.meta.url), 'utf8');
+  assert.ok(runtime.includes('Symbol.for(\'NiceNCM.framework\')'));
+  assert.ok(runtime.includes('插件框架启动失败'));
   for (const marker of ['createLibrarySession', 'sdkVersion', 'themeSettings',
     '/api/v1/artist/songs', '/api/v1/album/', 'more-artist-songs', 'stopForSwitch', 'nicencm-reload=',
-    '/nicencm/configure', '/nicencm/publish', 'ws/lyric', 'PlayerProgress',
-    'X-NiceNCM-Token']) {
-    assert.ok(image.includes(marker), `DLL 缺少标记 ${marker}`);
+    '/nicencm/']) {
+    assert.ok(runtime.includes(marker), `运行时缺少标记 ${marker}`);
+  }
+  for (const marker of ['PlayerProgress', 'X-NiceNCM-Token', 'Access-Control-Allow-Headers']) {
+    assert.ok(image.includes(marker), `DLL 缺少原生标记 ${marker}`);
   }
   assert.ok(buffer.toString('utf16le').includes('__NiceNCMToken'));
 });

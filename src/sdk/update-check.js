@@ -284,5 +284,19 @@
     if (!result || result.ok !== true) throw new Error('default browser unavailable');
   }
 
-  root.NiceNCM._updateCheck = Object.freeze({ check, installerUrl, openRelease, releases, start });
+  async function installUpdate(url) {
+    const tag = tagFromLink(url);
+    if (!tag) throw new Error('invalid NiceNCM release URL');
+    const result = await request('install-update', 8000, tag);
+    if (!result || typeof result.state !== 'string') throw new Error('update installer unavailable');
+    return result;
+  }
+
+  async function installStatus() {
+    const result = await request('install-status', 5000);
+    if (!result || typeof result.state !== 'string') throw new Error('update status unavailable');
+    return result;
+  }
+
+  root.NiceNCM._updateCheck = Object.freeze({ check, installStatus, installUpdate, installerUrl, openRelease, releases, start });
 })(window);

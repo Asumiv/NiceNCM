@@ -4,7 +4,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   const $=selector=>root.querySelector(selector);
   const stage=$('.stage'), scroll=$('.verses'), art=$('.sleeve'), full=$('#full');
   const doc=app.ownerDocument, reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
-  let visible=false, disposed=false, pending=false, data, current=-1, nodes=[], lastSong;
+  let expanded=false, visible=false, disposed=false, pending=false, data, current=-1, nodes=[], lastSong;
   let frame=0, idle=0, resume=0, manual=false, playing=false, stamp=0, position=0, pulse=0;
   let source, lastPaint=0, fogVersion=0, cachedKey='', cachedCanvas=null, lastBackdrop='', lastBlurKey='';
   const FOG_SIZE=192, FOG_MARGIN=40, WORD_FRAME_MS=32;
@@ -12,7 +12,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   // Only condense a leading credit block. Keep the SDK transcript intact for the sidebar.
   const credit=/^\s*(?:作词|作曲|编曲|词曲|词|曲|制作人|录音|混音|和声|吉他|贝斯|钢琴|鼓|(?:nylon|electric|acoustic|lead|rhythm)\s+guitar|guitars?|bass|piano|drums?|strings|arranged by|produced by|lyrics by|music by)\s*[:：]/i;
   function performanceLyrics(value){
-    if(!fullscreen()||!value?.synced||!value.lines?.length)return value;
+    if(!expanded||!value?.synced||!value.lines?.length)return value;
     const first=value.lines.findIndex(line=>!credit.test(line.text));
     if(first<0)return value;
     const lines=value.lines.slice(first);
@@ -42,7 +42,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     if(!line)return;
     clearAnimations();
     const before=scroll.scrollTop;
-    const center=fullscreen()?art.offsetTop+art.offsetHeight/2-scroll.offsetTop:scroll.clientHeight*.36;
+    const center=expanded?art.offsetTop+art.offsetHeight/2-scroll.offsetTop:scroll.clientHeight*.36;
     const anchor=center>0?center:scroll.clientHeight*.36;
     scroll.scrollTop=line.offsetTop+Math.min(line.offsetHeight,scroll.clientHeight*.45)*.5-anchor;
     const delta=scroll.scrollTop-before;
@@ -337,20 +337,21 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     const active=fullscreen();
     if(active&&!visible){doc.exitFullscreen().catch(notice);return;}
     controls.setFullscreenFrame?.(active);
-    app.classList.toggle('immersive',active);
-    $('aside').inert=$('section').inert=active;
-    if(!active)app.classList.remove('quiet');
-    if(visible&&source)render(source);
+    app.classList.toggle('stage-fullscreen',active);
+    full.title=active?'退出全屏':'进入全屏';
+    full.setAttribute('aria-label',full.title);
     reveal();resized();
   }
-  function show(open){
-    if(open===visible)return;
+  function show(open,large=open&&expanded){
+    if(open===visible&&large===expanded)return;
     visible=open;
+    expanded=open&&large;
+    app.classList.toggle('immersive',expanded);
     app.classList.toggle('on-stage',open);
     stage.hidden=!open;
     $('#lyrics').classList.toggle('active',open);
     $('#lyrics').setAttribute('aria-pressed',String(open));
-    $('aside').inert=$('section').inert=open&&fullscreen();
+    $('aside').inert=$('section').inert=expanded;
     manual=false;scroll.classList.remove('browsing');
     clearTimeout(resume);
     if(open){
@@ -370,7 +371,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     pending=true;
     try{
       if(fullscreen())await doc.exitFullscreen();
-      else{show(true);await app.requestFullscreen();}
+      else{show(true,true);await app.requestFullscreen();}
     }catch(_){notice('无法切换全屏，请在主窗口重试');}
     finally{pending=false;}
   }

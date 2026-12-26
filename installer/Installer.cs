@@ -264,7 +264,7 @@ public static class Installer
         return match.Success ? match.Groups[1].Value : null;
     }
 
-    public static Window CreateWindow()
+    public static Window CreateWindow(string initialDir = null, bool autoUpdate = false)
     {
         Window window;
         var assembly = Assembly.GetExecutingAssembly();
@@ -295,7 +295,7 @@ public static class Installer
         var remove = (Button)window.FindName("Remove");
         var bar = (Border)window.FindName("Bar");
         Action<double> progress = value => bar.RenderTransform = new ScaleTransform(value, 1);
-        string dir = Detect();
+        string dir = (!string.IsNullOrEmpty(initialDir) && Valid(initialDir)) ? Path.GetFullPath(initialDir) : Detect();
         Action refresh = delegate {
             progress(0);
             install.IsEnabled = remove.IsEnabled = false;
@@ -345,6 +345,7 @@ public static class Installer
         };
         bool busy = false;
         window.Closing += (sender, e) => e.Cancel = busy;
+        bool autoCloseOnSuccess = false;
         RoutedEventHandler run = async delegate(object sender, RoutedEventArgs args) {
             bool uninstall = sender == remove;
             if (uninstall && MessageBox.Show(window, "确定删除 NiceNCM DLL 并卸载？设置将保留。",
@@ -353,6 +354,7 @@ public static class Installer
             browse.IsEnabled = install.IsEnabled = remove.IsEnabled = false;
             status.Text = uninstall ? "正在卸载…" : "正在安装…";
             progress(0.1);
+            bool succeeded = false;
             try
             {
                 string result = await System.Threading.Tasks.Task.Run(() =>
@@ -364,6 +366,7 @@ public static class Installer
                 refresh();
                 progress(1);
                 status.Text = result;
+                succeeded = true;
             }
             catch (Exception ex)
             {
@@ -372,17 +375,47 @@ public static class Installer
                 progress(0);
             }
             finally { busy = false; browse.IsEnabled = true; }
+            if (succeeded && !uninstall && autoCloseOnSuccess)
+            {
+                autoCloseOnSuccess = false;
+                await System.Threading.Tasks.Task.Delay(1500);
+                if (!busy && window.IsVisible) window.Close();
+            }
         };
         install.Click += run;
         remove.Click += run;
         refresh();
+        if (autoUpdate)
+        {
+            window.ContentRendered += delegate {
+                if (!busy && install.IsEnabled)
+                {
+                    autoCloseOnSuccess = true;
+                    run(install, new RoutedEventArgs());
+                }
+            };
+        }
         return window;
     }
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
-        new Application().Run(CreateWindow());
+        bool autoUpdate = false;
+        string initialDir = null;
+        if (args != null)
+        {
+            for (int i = 0; i < args.Length; ++i)
+            {
+                if (string.Equals(args[i], "--auto-update", StringComparison.OrdinalIgnoreCase))
+                {
+                    autoUpdate = true;
+                    if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                        initialDir = args[++i];
+                }
+            }
+        }
+        new Application().Run(CreateWindow(initialDir, autoUpdate));
     }
 }
 

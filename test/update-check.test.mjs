@@ -334,3 +334,25 @@ test('a new client launch refreshes unexpired metadata but respects rate limits'
   assert.equal((await limited.api.check('0.5.0')).status, 'limited');
   assert.deepEqual(limited.calls, []);
 });
+
+
+test('in-client installUpdate and installStatus validate tag and poll loopback endpoints', async () => {
+  const seen = [];
+  const { api } = setup(async (path, options) => {
+    seen.push({ path, method: options.method, body: options.body, token: options.headers['X-NiceNCM-Token'] });
+    if (path === 'install-update') return response({ state: 'downloading', tag: options.body, source: 'mirror', received: 0, total: 726016 });
+    if (path === 'install-status') return response({ state: 'launched', tag: 'v0.15.3', source: 'mirror', path: 'C:\\Users\\Test\\Downloads\\NiceNCM-v0.15.3-Installer.exe' });
+    throw new Error('unexpected path ' + path);
+  });
+  const started = await api.installUpdate(releaseUrl('v0.15.3'));
+  assert.equal(started.state, 'downloading');
+  assert.equal(started.source, 'mirror');
+  const polled = await api.installStatus();
+  assert.equal(polled.state, 'launched');
+  assert.deepEqual(seen, [
+    { path: 'install-update', method: 'POST', body: 'v0.15.3', token: 'nicencm-local-test' },
+    { path: 'install-status', method: 'GET', body: undefined, token: 'nicencm-local-test' }
+  ]);
+  await assert.rejects(() => api.installUpdate(releases), /invalid NiceNCM release URL/);
+  await assert.rejects(() => api.installUpdate('https://evil.test/v0.15.3'), /invalid NiceNCM release URL/);
+});

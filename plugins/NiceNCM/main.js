@@ -98,7 +98,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     #check-update:hover:not(:disabled) { background:var(--active) }
     #check-update:disabled { opacity:.65; cursor:wait }
     #check-update:focus-visible, #release-link:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-    #update-status, #update-checked { display:block; margin-top:5px; overflow-wrap:anywhere }
+    #update-status, #update-checked, #update-install-status { display:block; margin-top:5px; overflow-wrap:anywhere }
     #download-update { background:var(--accent); color:white; padding:5px 9px; margin:7px 8px 0 0; font-weight:600 }
     #release-link { display:inline-block; margin-top:4px; color:var(--accent); font-size:12px }
     #release-link:hover { text-decoration:underline }
@@ -216,6 +216,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   const updateStatus = shadow.getElementById('update-status');
   const updateChecked = shadow.getElementById('update-checked');
   const releaseLink = shadow.getElementById('release-link');
+  const installStatusText = shadow.getElementById('update-install-status');
   const releaseOpenError = shadow.getElementById('release-open-error');
   const releaseAddress = shadow.getElementById('release-address');
   const updateHint = shadow.getElementById('update-available');
@@ -291,22 +292,144 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     releaseOpenError.hidden = releaseAddress.hidden = true;
   }
 
-  releaseLink.onclick = download.onclick = async event => {
-    const button = event.currentTarget;
-    if (!releaseUrl || button.disabled || button.hidden) return;
-    const installer = button === download;
+  let installPollTimer = null;
+  function stopInstallPoll() {
+    if (installPollTimer !== null) {
+      window.clearTimeout(installPollTimer);
+      installPollTimer = null;
+    }
+  }
+  function formatBytes(n) {
+    const num = Number(n) || 0;
+    return num >= 1024 * 1024 ? (num / (1024 * 1024)).toFixed(2) + ' MB' : Math.max(1, Math.round(num / 1024)) + ' KB';
+  }
+  function paintInstallState(st, requestedUrl) {
+    if (!installStatusText) return;
+    if (!st || st.state === 'idle') {
+      installStatusText.hidden = true;
+      return;
+    }
+    installStatusText.hidden = false;
+    const via = st.source === 'mirror' ? '加速镜像' : 'GitHub';
+    if (st.state === 'downloading') {
+      const received = Number(st.received) || 0;
+      const total = Number(st.total) || 0;
+      const progress = total > 0
+        ? Math.min(100, Math.round((received * 100) / total)) + '%（' + formatBytes(received) + ' / ' + formatBytes(total) + '）'
+        : received > 0 ? formatBytes(received) : '连接中…';
+      installStatusText.textContent = '正在通过' + via + '下载 ' + displayVersion(st.tag || '') + '：' + progress;
+      download.textContent = '正在下载…';
+      download.disabled = true;
+    } else if (st.state === 'verifying') {
+      installStatusText.textContent = '下载完成，正在校验安装包完整性…';
+      download.textContent = '正在校验…';
+      download.disabled = true;
+    } else if (st.state === 'launching') {
+      installStatusText.textContent = '已保存至 Downloads 目录，正在启动安装更新…';
+      download.textContent = '正在启动…';
+      download.disabled = true;
+    } else if (st.state === 'launched') {
+      installStatusText.textContent = '已启动安装程序' + (st.path ? '（' + st.path + '）' : '') + '，将自动关闭并重启网易云音乐。';
+      download.textContent = '下载并安装更新';
+      download.disabled = false;
+    } else if (st.state === 'error') {
+      const errorMessages = {
+        invalid_tag: '目标版本号无效。',
+        no_downloads_dir: '无法定位系统 Downloads 目录。',
+        download_timeout: '下载超时（加速镜像与 GitHub 均未响应），可重试或复制下方链接到浏览器下载。',
+        connect_failed: '连接下载服务器失败，请检查网络或代理设置。',
+        html_response: '下载源返回了异常网页，已自动拦截。',
+        sha256_mismatch: '安装包 SHA-256 校验未通过，已自动丢弃以保障安全。',
+        version_mismatch: '下载的安装包版本与目标版本不一致，已自动拦截。',
+        not_pe: '下载的文件不是有效的 Windows 安装程序，已自动拦截。',
+        invalid_pe: '下载的安装程序结构异常，已自动拦截。',
+        not_x64: '下载的安装程序不是 64 位版本，已自动拦截。',
+        missing_identity: '下载的安装程序缺少 NiceNCM 身份标识，已自动拦截。',
+        write_failed: '无法写入 Downloads 目录，请检查磁盘空间或权限。',
+        cancelled: '已取消管理员授权；安装包已保存在 Downloads 目录' + (st.path ? '（' + st.path + '）' : '') + '，可随时双击运行。',
+        launch_failed: '安装包已保存在 Downloads 目录' + (st.path ? '（' + st.path + '）' : '') + '，但自动启动失败，请手动双击运行。'
+      };
+      installStatusText.textContent = errorMessages[st.error] ||
+        ('客户端内下载失败' + (st.error ? '（' + st.error + '）' : '') + '，请稍后重试或使用下方链接手动下载。');
+      download.textContent = '重试下载安装';
+      download.disabled = false;
+      if (requestedUrl && releaseUrl === requestedUrl && !releaseLink.hidden) {
+        releaseOpenError.hidden = releaseAddress.hidden = false;
+        releaseAddress.value = updateCheck.installerUrl?.(requestedUrl) || requestedUrl;
+      }
+    }
+  }
+  async function pollInstall(requestedUrl) {
+    stopInstallPoll();
+    try {
+      const st = await updateCheck.installStatus();
+      paintInstallState(st, requestedUrl);
+      if (st.state === 'downloading' || st.state === 'verifying' || st.state === 'launching') {
+        installPollTimer = window.setTimeout(() => pollInstall(requestedUrl), 250);
+      }
+    } catch (_) {
+      download.textContent = '下载并安装更新';
+      download.disabled = false;
+    }
+  }
+  window.addEventListener('pagehide', stopInstallPoll, { once: true });
+
+  releaseLink.onclick = async () => {
+    if (!releaseUrl || releaseLink.disabled || releaseLink.hidden) return;
     const requested = releaseUrl;
-    button.disabled = true;
+    releaseLink.disabled = true;
     releaseOpenError.hidden = releaseAddress.hidden = true;
-    try { await updateCheck.openRelease(requested, installer); }
+    try { await updateCheck.openRelease(requested, false); }
     catch (_) {
       if (releaseUrl === requested && !releaseLink.hidden) {
         releaseOpenError.hidden = releaseAddress.hidden = false;
-        releaseAddress.value = (installer && updateCheck.installerUrl?.(requested)) || requested;
+        releaseAddress.value = requested;
         releaseAddress.focus();
         releaseAddress.select();
       }
-    } finally { button.disabled = false; }
+    } finally { releaseLink.disabled = false; }
+  };
+
+  download.onclick = async () => {
+    if (!releaseUrl || download.disabled || download.hidden) return;
+    const requested = releaseUrl;
+    download.disabled = true;
+    releaseOpenError.hidden = releaseAddress.hidden = true;
+    if (typeof updateCheck.installUpdate === 'function') {
+      try {
+        const st = await updateCheck.installUpdate(requested);
+        paintInstallState(st, requested);
+        if (st.state === 'downloading' || st.state === 'verifying' || st.state === 'launching') {
+          installPollTimer = window.setTimeout(() => pollInstall(requested), 250);
+        } else if (st.state !== 'launched') {
+          download.disabled = false;
+        }
+        return;
+      } catch (_) {
+        if (installStatusText) {
+          installStatusText.hidden = false;
+          installStatusText.textContent = '无法启动应用内下载，请重试或复制下方链接到浏览器下载。';
+        }
+        download.textContent = '下载并安装更新';
+        download.disabled = false;
+        if (releaseUrl === requested && !releaseLink.hidden) {
+          releaseOpenError.hidden = releaseAddress.hidden = false;
+          releaseAddress.value = updateCheck.installerUrl?.(requested) || requested;
+          releaseAddress.focus();
+          releaseAddress.select();
+        }
+        return;
+      }
+    }
+    try { await updateCheck.openRelease(requested, true); }
+    catch (_) {
+      if (releaseUrl === requested && !releaseLink.hidden) {
+        releaseOpenError.hidden = releaseAddress.hidden = false;
+        releaseAddress.value = updateCheck.installerUrl?.(requested) || requested;
+        releaseAddress.focus();
+        releaseAddress.select();
+      }
+    } finally { download.disabled = false; }
   };
 
   function rememberUpdate(result) {

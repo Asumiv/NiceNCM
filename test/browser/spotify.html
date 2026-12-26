@@ -76,7 +76,7 @@
       observeState(listener) {
         frameListener = listener;
         listener({ maximized:false, fullscreen:false });
-        return { dispose: () => { frameListener = null; } };
+        return { toggleMaximize:()=>{maximizeCalls++;}, dispose: () => { frameListener = null; } };
       },
       watchWindowCorners: () => ({
         update: frame => frameStates.push(!frame.maximized && !frame.fullscreen),
@@ -203,6 +203,7 @@
   const schemeListeners = new Set();
   const legacyScheme = { matches:true, addListener:fn=>schemeListeners.add(fn), removeListener:fn=>schemeListeners.delete(fn) };
   if (location.hash === "#legacy-theme") window.matchMedia = () => legacyScheme;
+  let maximizeCalls=0;
   const apple = location.hash.startsWith("#apple");
   if (apple) {
     album.description=("这是一张多首歌曲重新编排录制的专辑。\n\n专辑曲目\n01 第一首\n02 第二首\n"+"长段落".repeat(40)+"\n").repeat(12);
@@ -358,11 +359,16 @@
       Object.defineProperty(root,"fullscreenElement",{get:()=>screen});
       shell.requestFullscreen=async()=>{screen=shell;document.dispatchEvent(new Event("fullscreenchange"));};
       document.exitFullscreen=async()=>{screen=null;document.dispatchEvent(new Event("fullscreenchange"));};
-      check(!$("#full").offsetWidth && $("#cover-full .cover").offsetWidth>0,"全屏入口位于播放栏封面");
+      check(!$("#full").offsetWidth && $("#cover-full .cover").offsetWidth>0,"播放器入口位于播放栏封面");
       $("#cover-full").focus();
       check($("#cover-full .expand-art svg"),"封面展开图标");
       await click("#cover-full");
-      check(shell.classList.contains("immersive") && $("section").inert,"全屏歌词");
+      check(shell.classList.contains("immersive") && $("section").inert && !screen && $("#stage-max").offsetWidth,"窗口内播放器");
+      await click("#stage-max");
+      check(maximizeCalls===1 && !screen,"最大化不触发全屏");
+      check(getComputedStyle($(".verse .phrase")).fontWeight==="800","歌词加粗");
+      await click("#full");
+      check(screen===shell && !$("#stage-max").offsetWidth && $("#full").title==="退出全屏","进入全屏");
       if(innerWidth>=1000)check($("#now").getBoundingClientRect().top>$(".sleeve").getBoundingClientRect().bottom,"封面下方曲目信息");
       shell.classList.add("quiet");
       const stack=["#now","#seek",".transport","#volume"].map(selector=>$(selector).getBoundingClientRect());
@@ -386,6 +392,9 @@
       onPlayer({...snapshot,playback:{...snapshot.playback,current:13}});
       check($(".singing").textContent==="第一句","前奏过渡到第一句");
       await click("#full");
+      check(!screen && shell.classList.contains("immersive") && $("#stage-max").offsetWidth,"退出全屏保留窗口播放器");
+      await click("#collapse");
+      await click("#lyrics");
       check($(".verses").children.length===4 && !$(".intro"),"侧栏保留完整署名");
       onLyrics({synced:true,lines});
       check(!$("section").inert && !$(".stage").hidden,"退出全屏保留侧栏");

@@ -179,6 +179,7 @@
       #control-center .update small { font-size:13px }
       #control-center #update-notes pre { max-height:none }
       #control-center #download-update { margin-top:15px; color:#fff; background:#d62649 }
+      #control-center #update-install-status { display:block; margin-top:8px }
       @media(max-width:660px) {
         #control-center[open] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) }
         #control-center nav { flex-direction:row; padding:9px; gap:3px; border:0 }
@@ -301,10 +302,11 @@
             <small id="update-status" role="status">启动时检查，之后每 30 分钟检查一次，不会自动安装。</small>
             <small id="update-checked" hidden></small>
             <details id="update-notes" hidden><summary>更新日志</summary><pre></pre></details>
-            <small id="update-guide" hidden>请到 GitHub 发布页查看更新内容并下载安装器。</small>
-            <button type="button" id="download-update" hidden>下载安装器</button>
+            <small id="update-guide" hidden>点击下方按钮将自动通过加速镜像下载到 Downloads 目录并启动更新。</small>
+            <button type="button" id="download-update" hidden>下载并安装更新</button>
             <button type="button" id="release-link" hidden>查看 GitHub 发布页 ↗</button>
-            <small id="release-open-error" role="status" hidden>未能打开浏览器，可复制下方链接。</small>
+            <small id="update-install-status" role="status" hidden></small>
+            <small id="release-open-error" role="status" hidden>未能完成操作，可复制下方链接到浏览器下载。</small>
             <input id="release-address" type="text" aria-label="GitHub 链接" readonly hidden>
           </div>
         </div>

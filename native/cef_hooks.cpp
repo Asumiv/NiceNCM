@@ -22,6 +22,7 @@
 #include "plugins.h"
 #include "now_playing.h"
 #include "window_frame.h"
+#include "runtime_compression.h"
 #include "runtime.inc"
 
 namespace nicencm::cef_hooks {
@@ -73,19 +74,17 @@ bool isTargetPage(const std::wstring& url) {
 }
 
 bool prepareRuntime() {
-    static_assert(sizeof(kNiceNcmRuntime) > 1,
-                  "The generated JavaScript runtime is empty.");
-    const int sourceLength =
-        static_cast<int>(sizeof(kNiceNcmRuntime) - 1);
+    std::string source(kRuntimeLength, '\0');
+    if (!nicencm::unpackRuntime(kRuntime.data, sizeof(kRuntime.data), source)) return false;
     const int needed = MultiByteToWideChar(
         CP_UTF8, MB_ERR_INVALID_CHARS,
-        reinterpret_cast<const char*>(kNiceNcmRuntime), sourceLength,
+        source.data(), kRuntimeLength,
         nullptr, 0);
     if (needed <= 0) return false;
     std::wstring runtime(static_cast<size_t>(needed), L'\0');
     if (MultiByteToWideChar(
             CP_UTF8, MB_ERR_INVALID_CHARS,
-            reinterpret_cast<const char*>(kNiceNcmRuntime), sourceLength,
+            source.data(), kRuntimeLength,
             runtime.data(), needed) != needed) {
         return false;
     }

@@ -1385,6 +1385,14 @@ void handleClient(SOCKET socket, bool internalBridge, uint64_t generation) {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
             else respond(socket, 200, type, update_check::openRelease(request.body, request.target == "/nicencm/download-installer"));
+        } else if (internalBridge && request.target == "/nicencm/install-update" && request.method == "POST") {
+            const char* type = "application/json; charset=utf-8";
+            if (!internalAuthorized) respond(socket, 403, type, forbidden());
+            else respond(socket, 200, type, update_check::startInstall(request.body));
+        } else if (internalBridge && request.target == "/nicencm/install-status" && request.method == "GET") {
+            const char* type = "application/json; charset=utf-8";
+            if (!internalAuthorized) respond(socket, 403, type, forbidden());
+            else respond(socket, 200, type, update_check::installStatusJson());
         } else if (internalBridge && (request.target == "/nicencm/check-update" ||
                     request.target == "/nicencm/check-update/manual" ||
                     request.target == "/nicencm/update-notes") && request.method == "GET") {

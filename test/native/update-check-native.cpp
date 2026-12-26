@@ -122,5 +122,48 @@ int main() {
     assert(check(true).find("v0.5.1") != std::string::npos && outbound == 4);
     warmed.result = backedOff;
     assert(check(true).find("limited") != std::string::npos && outbound == 4);
-    std::cout << "Native update channel, manual refresh, and browser URL fixtures passed\n";
+
+    // Mirror URL, host allowlist, GitHub asset SHA-256 extraction, and installer integrity verification.
+    assert(installerDownloadUrl("v0.15.2", true) ==
+           L"https://fastgit.cc/https://github.com/Asumiv/NiceNCM/releases/download/v0.15.2/NiceNCM-v0.15.2-Installer.exe");
+    assert(installerDownloadUrl("v0.15.2", false) ==
+           L"https://github.com/Asumiv/NiceNCM/releases/download/v0.15.2/NiceNCM-v0.15.2-Installer.exe");
+    assert(installerDownloadUrl("../evil", true).empty());
+    assert(trustedDownloadHost(L"fastgit.cc"));
+    assert(trustedDownloadHost(L"FASTGIT.CC"));
+    assert(trustedDownloadHost(L"github.com"));
+    assert(trustedDownloadHost(L"objects.githubusercontent.com"));
+    assert(trustedDownloadHost(L"release-assets.githubusercontent.com"));
+    assert(!trustedDownloadHost(L"fastgit.cc.evil.test"));
+    assert(!trustedDownloadHost(L"githubusercontent.com"));
+    assert(!trustedDownloadHost(L"evil.test"));
+
+    const std::string sampleApi = R"({"tag_name":"v0.15.2","assets":[{"id":1,"digest":"sha256:940CAECF349762F1677DEDC917707065A6986842CFC7374A159B86A62CD69424","name":"NiceNCM-v0.15.2-Installer.exe"}]})";
+    const std::string expectedDigest = "940caecf349762f1677dedc917707065a6986842cfc7374a159b86a62cd69424";
+    assert(extractAssetSha256(sampleApi, "NiceNCM-v0.15.2-Installer.exe") == expectedDigest);
+    assert(extractAssetSha256(sampleApi, "Other.exe").empty());
+
+    // Build a synthetic x64 PE payload with NiceNCM installer and version markers.
+    std::string fakeExe(70 * 1024, '\0');
+    fakeExe[0] = 'M'; fakeExe[1] = 'Z';
+    const uint32_t peOff = 0x80;
+    std::memcpy(fakeExe.data() + 0x3C, &peOff, sizeof(peOff));
+    fakeExe[peOff] = 'P'; fakeExe[peOff + 1] = 'E';
+    const uint16_t x64Machine = 0x8664;
+    std::memcpy(fakeExe.data() + peOff + 4, &x64Machine, sizeof(x64Machine));
+    const std::string idStr = "NiceNCM.Installer";
+    const std::string verMarker = R"({"manifest_version":1,"name":"NiceNCM","slug":"NiceNCM","version":"0.15.2"})";
+    std::memcpy(fakeExe.data() + 0x200, idStr.data(), idStr.size());
+    std::memcpy(fakeExe.data() + 0x300, verMarker.data(), verMarker.size());
+    const std::string fakeDigest = sha256Hex(fakeExe.data(), fakeExe.size());
+    assert(fakeDigest.size() == 64);
+    assert(verifyInstallerBytes(fakeExe, "v0.15.2", fakeDigest));
+    assert(verifyInstallerBytes(fakeExe, "v0.15.2+win.1", fakeDigest));
+    assert(!verifyInstallerBytes(fakeExe, "v0.15.3", fakeDigest));
+    assert(!verifyInstallerBytes(fakeExe, "v0.15.2", expectedDigest));
+    std::string htmlPage(70 * 1024, ' ');
+    htmlPage.replace(0, 6, "<html>");
+    assert(!verifyInstallerBytes(htmlPage, "v0.15.2", ""));
+
+    std::cout << "Native update channel, manual refresh, mirror download verification, and browser URL fixtures passed\n";
 }

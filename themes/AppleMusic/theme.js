@@ -19,6 +19,7 @@ const appleMusicTheme = (() => {
   };
   const paths = {
     expandArt:'M4 10V4h6M4 4l16 16m0-6v6h-6',
+    expand:'M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5',
     shrink:'M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5',
     down:'M5 9l7 7 7-7',
     repeat:'M3.5 10.5V8.5a3 3 0 0 1 3-3h13m-2.5-2.5 2.5 2.5-2.5 2.5M20.5 13.5v2a3 3 0 0 1-3 3h-13m2.5-2.5-2.5 2.5 2.5 2.5M11.2 10.7l1.6-.9v4.6',
@@ -92,12 +93,12 @@ const appleMusicTheme = (() => {
       <footer>
       <div class="transport"><button data-mode="shuffle" aria-label="随机播放" title="随机播放">${icon('shuffle')}</button>${control('prev','上一首')}${control('play','播放')}${control('next','下一首')}<button data-mode="repeat" aria-label="单曲循环" title="单曲循环">${icon('repeat')}</button></div>
       <div class="track">
-      <button id="cover-full" title="全屏歌词" aria-label="全屏歌词"><span class="expand-art">${icon('expandArt')}</span></button>
+      <button id="cover-full" title="打开播放器" aria-label="打开播放器"><span class="expand-art">${icon('expandArt')}</span></button>
       <button id="now" title="打开当前专辑"></button>
       <div class="track-actions">${control('favorite','喜欢歌曲','star')}${control('track-menu','更多操作','more')}</div>
       <div class="timeline"><span id="elapsed"></span><input id="seek" aria-label="播放进度" type="range" step="0.1"><span id="duration"></span><span id="remaining"></span></div></div>
       <div class="tools"><div class="extras">
-      <button id="lyrics" title="歌词" aria-label="歌词"><svg viewBox="0 0 24 24"><path d="M5 2h14q3 0 3 3v12q0 3-3 3H9l-5 3v-3q-2 0-2-3V5q0-3 3-3Z" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="5.6" y="15.5" font-size="13" fill="currentColor">词</text></svg></button>${control('queue','播放队列')}${control('full','退出全屏','shrink')}</div><div class="sound">${control('mute','静音','volume')}<input id="volume" type="range" min="0" max="1" step=".01" aria-label="音量"></div></div></footer>
+      <button id="lyrics" title="歌词" aria-label="歌词"><svg viewBox="0 0 24 24"><path d="M5 2h14q3 0 3 3v12q0 3-3 3H9l-5 3v-3q-2 0-2-3V5q0-3 3-3Z" fill="none" stroke="currentColor" stroke-width="1.5"/><text x="5.6" y="15.5" font-size="13" fill="currentColor">词</text></svg></button>${control('queue','播放队列')}<button id="full" title="进入全屏" aria-label="进入全屏">${icon('expand')}${icon('shrink')}</button></div><div class="sound">${control('mute','静音','volume')}<input id="volume" type="range" min="0" max="1" step=".01" aria-label="音量"></div></div></footer>
       <dialog></dialog><div id="grips"></div></div>`;
     const app=$('.am'), main=$('main'), sheet=$('.sheet'), dialog=$('dialog'), entry=$('#plugin-entry');
     let state=player.getState(), model=library.getState(), prefs=theme.settings.get();
@@ -887,7 +888,7 @@ const appleMusicTheme = (() => {
         }
         case 'cover-full':
           queueOpen(false);
-          return stage.toggleFullscreen();
+          return stage.show(true,true);
         case 'now': return albumOf(state.song);
         case 'prev': return run(()=>player.previous());
         case 'play': return toggle();
@@ -943,11 +944,11 @@ const appleMusicTheme = (() => {
     window.addEventListener('mouseup',clearDrag);
     window.addEventListener('blur',clearDrag);
     for(const bar of root.querySelectorAll('[data-window-drag]')){
-      bar.onmousedown=e=>{drag=e.button===0&&!e.target.closest('button')?e:null;};
+      bar.onmousedown=e=>{drag=!stage.fullscreen()&&e.button===0&&!e.target.closest('button')?e:null;};
       bar.onmousemove=e=>{
         if(drag&&e.buttons===1&&Math.hypot(e.clientX-drag.clientX,e.clientY-drag.clientY)>5){drag=null;run(controls.drag);}
       };
-      bar.ondblclick=e=>{if(!e.target.closest('button'))run(()=>frame.toggleMaximize());};
+      bar.ondblclick=e=>{if(!stage.fullscreen()&&!e.target.closest('button'))run(()=>frame.toggleMaximize());};
     }
     for(const y of ['top','','bottom'])for(const x of ['left','','right']){
       if(!x&&!y)continue;

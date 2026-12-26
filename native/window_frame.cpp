@@ -63,6 +63,7 @@ struct Shape {
     SIZE originalSize{};
     Region applied;
     bool dwmActive{};
+    bool dwmBorderHidden{};
     bool clearedRegion{};
     DWORD originalDwm{};
     DWORD appliedDwm{};
@@ -76,9 +77,14 @@ bool dwmCompositionEnabled() {
 }
 
 bool restore() {
-    if (!g_shape.applied && !g_shape.dwmActive && !g_shape.clearedRegion) return true;
+    if (!g_shape.applied && !g_shape.dwmActive && !g_shape.dwmBorderHidden && !g_shape.clearedRegion) return true;
     if (valid(g_shape.target)) {
         const auto window = g_shape.target.window;
+        if (g_shape.dwmBorderHidden) {
+            const COLORREF defaultBorder = DWMWA_COLOR_DEFAULT;
+            DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR,
+                                  &defaultBorder, sizeof(defaultBorder));
+        }
         if (g_shape.dwmActive) {
             DWORD currentPref{};
             if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -205,12 +211,17 @@ bool applyDwmCorners(const Target& target, int width, int height) {
     if (!g_shape.dwmActive) g_shape.originalDwm = currentPref;
     g_shape.appliedDwm = desired;
     g_shape.dwmActive = true;
+    const COLORREF noBorder = DWMWA_COLOR_NONE;
+    if (SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR,
+                                        &noBorder, sizeof(noBorder)))) {
+        g_shape.dwmBorderHidden = true;
+    }
     g_shape.target = target;
     return true;
 }
 
 bool render(const Target& target, bool round) {
-    if ((g_shape.applied || g_shape.dwmActive || g_shape.clearedRegion) &&
+    if ((g_shape.applied || g_shape.dwmActive || g_shape.dwmBorderHidden || g_shape.clearedRegion) &&
         !same(target, g_shape.target) && !restore()) return false;
     if (!valid(target)) return false;
     const auto window = target.window;

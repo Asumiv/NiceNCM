@@ -3,15 +3,20 @@
 #endif
 #include <windows.h>
 #include <winhttp.h>
+#include <bcrypt.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <objbase.h>
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <cstring>
 #include <mutex>
-#include <regex>
 #include <string_view>
+#include <thread>
 #include <utility>
+#include <vector>
 
 #include "update_check.h"
 
@@ -30,7 +35,10 @@ constexpr wchar_t kAtom[] = L"/Asumiv/NiceNCM/releases.atom";
 constexpr std::wstring_view kReleases = L"/Asumiv/NiceNCM/releases";
 constexpr std::wstring_view kTagPath = L"/Asumiv/NiceNCM/releases/tag/";
 constexpr std::wstring_view kOrigin = L"https://github.com";
+constexpr std::wstring_view kMirrorPrefix = L"https://fastgit.cc/";
 constexpr size_t kMaxBody = 256 * 1024;
+constexpr size_t kMinInstallerBytes = 64 * 1024;
+constexpr size_t kMaxInstallerBytes = 32 * 1024 * 1024;
 constexpr int kMaxRetry = 7 * 24 * 60 * 60;
 constexpr int kReleaseTtl = 30 * 60;
 
@@ -70,15 +78,58 @@ std::string g_atomJson;
 Clock::time_point g_atomExpiry{};
 
 std::wstring header(HINTERNET request, DWORD query, const wchar_t* name = WINHTTP_HEADER_NAME_BY_INDEX) {
-    wchar_t value[512]{};
-    DWORD bytes = sizeof(value);
-    if (!WinHttpQueryHeaders(request, query, name, value, &bytes, WINHTTP_NO_HEADER_INDEX)) return {};
+    DWORD bytes = 0;
+    if (!WinHttpQueryHeaders(request, query, name, WINHTTP_NO_OUTPUT_BUFFER, &bytes, WINHTTP_NO_HEADER_INDEX) &&
+        GetLastError() != ERROR_INSUFFICIENT_BUFFER) return {};
+    if (bytes == 0 || bytes > 16384) return {};
+    std::wstring value(bytes / sizeof(wchar_t), L'\0');
+    if (!WinHttpQueryHeaders(request, query, name, value.data(), &bytes, WINHTTP_NO_HEADER_INDEX)) return {};
+    while (!value.empty() && value.back() == L'\0') value.pop_back();
     return value;
 }
 
 std::wstring_view trustedReleasePath(std::wstring_view location) {
     if (location.starts_with(kOrigin)) location.remove_prefix(kOrigin.size());
     return location.starts_with(kReleases) ? location : std::wstring_view{};
+}
+
+bool isStableSemVerTag(std::wstring_view tag) {
+    size_t i = 0;
+    if (i < tag.size() && (tag[i] == L'v' || tag[i] == L'V')) ++i;
+    auto readNumber = [&]() -> bool {
+        if (i >= tag.size() || tag[i] < L'0' || tag[i] > L'9') return false;
+        if (tag[i] == L'0') {
+            ++i;
+            return true;
+        }
+        while (i < tag.size() && tag[i] >= L'0' && tag[i] <= L'9') ++i;
+        return true;
+    };
+    if (!readNumber()) return false;
+    for (int part = 0; part < 2; ++part) {
+        if (i >= tag.size() || tag[i] != L'.') return false;
+        ++i;
+        if (!readNumber()) return false;
+    }
+    if (i == tag.size()) return true;
+    if (tag[i] != L'+') return false;
+    ++i;
+    auto isBuildChar = [](wchar_t c) {
+        return (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') ||
+               (c >= L'a' && c <= L'z') || c == L'-';
+    };
+    auto readBuildIdent = [&]() -> bool {
+        const size_t start = i;
+        while (i < tag.size() && isBuildChar(tag[i])) ++i;
+        return i > start;
+    };
+    if (!readBuildIdent()) return false;
+    while (i < tag.size()) {
+        if (tag[i] != L'.') return false;
+        ++i;
+        if (!readBuildIdent()) return false;
+    }
+    return true;
 }
 
 std::string releaseTag(std::wstring_view location) {
@@ -92,9 +143,7 @@ std::string releaseTag(std::wstring_view location) {
     else if (const auto encodedPlusLower = tag.find(L"%2b"); encodedPlusLower != std::wstring::npos)
         tag.replace(encodedPlusLower, 3, L"+");
     // Only stable SemVer tags. This also excludes controls and URL suffixes.
-    static const std::wregex stable(
-        LR"([vV]?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)");
-    if (!std::regex_match(tag, stable)) return {};
+    if (!isStableSemVerTag(tag)) return {};
     std::string ascii;
     ascii.reserve(tag.size());
     for (const wchar_t c : tag) ascii.push_back(static_cast<char>(c));
@@ -308,6 +357,514 @@ std::string checkWithCache(LatestCache& cache, bool manual, Transport transport,
     return json(cache.result, cache.result.ttl);
 }
 
+
+std::wstring installerDownloadUrl(std::string_view tag, bool mirror) {
+    const auto official = releasePageUrl(tag, true);
+    if (official.empty()) return {};
+    return mirror ? std::wstring(kMirrorPrefix) + official : official;
+}
+
+std::string coreVersionFromTag(std::string_view tag) {
+    if (!tag.empty() && (tag.front() == 'v' || tag.front() == 'V')) tag.remove_prefix(1);
+    const auto plus = tag.find('+');
+    if (plus != std::string_view::npos) tag = tag.substr(0, plus);
+    return std::string(tag);
+}
+
+bool trustedDownloadHost(std::wstring_view host) {
+    if (host.empty() || host.size() > 253) return false;
+    std::wstring lower;
+    lower.reserve(host.size());
+    for (const wchar_t c : host) {
+        if (c >= L'A' && c <= L'Z') lower.push_back(static_cast<wchar_t>(c - L'A' + L'a'));
+        else if ((c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'.' || c == L'-') lower.push_back(c);
+        else return false;
+    }
+    if (lower == L"fastgit.cc" || lower == L"github.com") return true;
+    constexpr std::wstring_view suffix = L".githubusercontent.com";
+    return lower.size() > suffix.size() && lower.ends_with(suffix);
+}
+
+std::string extractAssetSha256(std::string_view apiJson, std::string_view assetName) {
+    if (apiJson.empty() || assetName.empty()) return {};
+    const std::string needle = "\"name\":\"" + std::string(assetName) + "\"";
+    size_t pos = apiJson.find(needle);
+    if (pos == std::string_view::npos) {
+        const std::string spaced = "\"name\": \"" + std::string(assetName) + "\"";
+        pos = apiJson.find(spaced);
+        if (pos == std::string_view::npos) return {};
+    }
+    // Locate the enclosing JSON object around this asset's name field.
+    size_t objStart = pos;
+    int depth = 0;
+    bool inStr = false;
+    while (objStart > 0) {
+        --objStart;
+        const char c = apiJson[objStart];
+        if (c == '"' && (objStart == 0 || apiJson[objStart - 1] != '\\')) inStr = !inStr;
+        if (inStr) continue;
+        if (c == '}') ++depth;
+        else if (c == '{') {
+            if (depth == 0) break;
+            --depth;
+        }
+    }
+    if (apiJson[objStart] != '{') return {};
+    size_t objEnd = objStart + 1;
+    depth = 1;
+    inStr = false;
+    bool escaped = false;
+    while (objEnd < apiJson.size() && depth > 0) {
+        const char c = apiJson[objEnd++];
+        if (inStr) {
+            if (escaped) escaped = false;
+            else if (c == '\\') escaped = true;
+            else if (c == '"') inStr = false;
+            continue;
+        }
+        if (c == '"') inStr = true;
+        else if (c == '{') ++depth;
+        else if (c == '}') --depth;
+    }
+    if (depth != 0) return {};
+    const std::string_view object = apiJson.substr(objStart, objEnd - objStart);
+    size_t digestPos = object.find("\"digest\"");
+    if (digestPos == std::string_view::npos) return {};
+    digestPos = object.find("sha256:", digestPos);
+    if (digestPos == std::string_view::npos) return {};
+    digestPos += 7;
+    if (digestPos + 64 > object.size()) return {};
+    std::string hex;
+    hex.reserve(64);
+    for (size_t i = 0; i < 64; ++i) {
+        const char c = object[digestPos + i];
+        if (c >= '0' && c <= '9') hex.push_back(c);
+        else if (c >= 'a' && c <= 'f') hex.push_back(c);
+        else if (c >= 'A' && c <= 'F') hex.push_back(static_cast<char>(c - 'A' + 'a'));
+        else return {};
+    }
+    if (digestPos + 64 < object.size() && object[digestPos + 64] != '"') return {};
+    return hex;
+}
+
+std::string sha256Hex(const void* data, size_t size) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0))) return {};
+    DWORD objectLen = 0, resultLen = 0;
+    std::string hex;
+    if (BCRYPT_SUCCESS(BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH,
+                                         reinterpret_cast<PUCHAR>(&objectLen), sizeof(objectLen), &resultLen, 0))) {
+        std::vector<UCHAR> hashObj(objectLen);
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        if (BCRYPT_SUCCESS(BCryptCreateHash(alg, &hash, hashObj.data(), objectLen, nullptr, 0, 0))) {
+            UCHAR digest[32]{};
+            if (BCRYPT_SUCCESS(BCryptHashData(hash, static_cast<PUCHAR>(const_cast<void*>(data)),
+                                              static_cast<ULONG>(size), 0)) &&
+                BCRYPT_SUCCESS(BCryptFinishHash(hash, digest, sizeof(digest), 0))) {
+                constexpr char kHex[] = "0123456789abcdef";
+                hex.reserve(64);
+                for (UCHAR b : digest) {
+                    hex.push_back(kHex[b >> 4]);
+                    hex.push_back(kHex[b & 0x0F]);
+                }
+            }
+            BCryptDestroyHash(hash);
+        }
+    }
+    BCryptCloseAlgorithmProvider(alg, 0);
+    return hex;
+}
+
+bool verifyInstallerBytes(std::string_view bytes, std::string_view tag, std::string_view expectedSha256,
+                          std::string* reason = nullptr) {
+    if (bytes.size() < kMinInstallerBytes || bytes.size() > kMaxInstallerBytes) {
+        if (reason) *reason = "invalid_size";
+        return false;
+    }
+    if (bytes[0] != 'M' || bytes[1] != 'Z') {
+        if (reason) *reason = "not_pe";
+        return false;
+    }
+    uint32_t peOffset = 0;
+    std::memcpy(&peOffset, bytes.data() + 0x3C, sizeof(peOffset));
+    if (peOffset > bytes.size() - 6 ||
+        bytes[peOffset] != 'P' || bytes[peOffset + 1] != 'E' ||
+        bytes[peOffset + 2] != '\0' || bytes[peOffset + 3] != '\0') {
+        if (reason) *reason = "invalid_pe";
+        return false;
+    }
+    uint16_t machine = 0;
+    std::memcpy(&machine, bytes.data() + peOffset + 4, sizeof(machine));
+    if (machine != 0x8664) {
+        if (reason) *reason = "not_x64";
+        return false;
+    }
+    if (bytes.find("NiceNCM.Installer") == std::string_view::npos) {
+        if (reason) *reason = "missing_identity";
+        return false;
+    }
+    const std::string ver = coreVersionFromTag(tag);
+    const std::string marker = "\"slug\":\"NiceNCM\",\"version\":\"" + ver + "\"";
+    if (ver.empty() || bytes.find(marker) == std::string_view::npos) {
+        if (reason) *reason = "version_mismatch";
+        return false;
+    }
+    if (!expectedSha256.empty()) {
+        const std::string actual = sha256Hex(bytes.data(), bytes.size());
+        if (actual.empty() || actual != expectedSha256) {
+            if (reason) *reason = "sha256_mismatch";
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string wideToUtf8(std::wstring_view wide) {
+    if (wide.empty()) return {};
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                                           nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return {};
+    std::string utf8(static_cast<size_t>(needed), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()),
+                            utf8.data(), needed, nullptr, nullptr) != needed) return {};
+    return utf8;
+}
+
+std::wstring downloadsDirectory() {
+    PWSTR known = nullptr;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &known)) && known) {
+        std::wstring result(known);
+        CoTaskMemFree(known);
+        if (!result.empty()) return result;
+    }
+    wchar_t temp[MAX_PATH]{};
+    const DWORD len = GetTempPathW(static_cast<DWORD>(ARRAYSIZE(temp)), temp);
+    if (len > 0 && len < ARRAYSIZE(temp)) {
+        std::wstring result(temp, len);
+        while (!result.empty() && (result.back() == L'\\' || result.back() == L'/')) result.pop_back();
+        return result;
+    }
+    return {};
+}
+
+std::wstring currentCloudMusicDir() {
+    wchar_t exe[MAX_PATH]{};
+    const DWORD len = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(ARRAYSIZE(exe)));
+    if (len == 0 || len >= ARRAYSIZE(exe)) return {};
+    std::wstring path(exe, len);
+    const auto slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) return {};
+    const std::wstring_view name(path.data() + slash + 1, path.size() - slash - 1);
+    if (CompareStringOrdinal(name.data(), static_cast<int>(name.size()),
+                             L"cloudmusic.exe", -1, TRUE) != CSTR_EQUAL) return {};
+    return path.substr(0, slash);
+}
+
+struct InstallState {
+    std::string state = "idle";
+    std::string tag;
+    std::string source;
+    std::string path;
+    std::string error;
+    uint64_t received = 0;
+    uint64_t total = 0;
+    bool busy = false;
+};
+std::mutex g_installMutex;
+InstallState g_install;
+
+std::string serializeInstallState(const InstallState& s) {
+    std::string out = "{\"state\":";
+    appendJson(out, s.state);
+    out += ",\"tag\":";
+    appendJson(out, s.tag);
+    out += ",\"source\":";
+    appendJson(out, s.source);
+    out += ",\"received\":" + std::to_string(s.received);
+    out += ",\"total\":" + std::to_string(s.total);
+    out += ",\"path\":";
+    appendJson(out, s.path);
+    out += ",\"error\":";
+    appendJson(out, s.error);
+    out += '}';
+    return out;
+}
+
+bool parseHttpsUrl(std::wstring_view url, std::wstring& host, INTERNET_PORT& port, std::wstring& path) {
+    URL_COMPONENTS components{};
+    components.dwStructSize = sizeof(components);
+    components.dwHostNameLength = static_cast<DWORD>(-1);
+    components.dwUrlPathLength = static_cast<DWORD>(-1);
+    components.dwExtraInfoLength = static_cast<DWORD>(-1);
+    if (!WinHttpCrackUrl(url.data(), static_cast<DWORD>(url.size()), 0, &components)) return false;
+    if (components.nScheme != INTERNET_SCHEME_HTTPS || !components.lpszHostName || components.dwHostNameLength == 0)
+        return false;
+    host.assign(components.lpszHostName, components.dwHostNameLength);
+    port = components.nPort ? components.nPort : INTERNET_DEFAULT_HTTPS_PORT;
+    path.clear();
+    if (components.lpszUrlPath && components.dwUrlPathLength > 0)
+        path.append(components.lpszUrlPath, components.dwUrlPathLength);
+    else path = L"/";
+    if (components.lpszExtraInfo && components.dwExtraInfoLength > 0)
+        path.append(components.lpszExtraInfo, components.dwExtraInfoLength);
+    return true;
+}
+
+bool downloadUrlToBuffer(const std::wstring& initialUrl, std::string& output, std::string& errorText) {
+    output.clear();
+    std::wstring currentUrl = initialUrl;
+    const auto deadline = Clock::now() + Seconds(60);
+    const HttpHandle session{WinHttpOpen(L"NiceNCM-Update", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
+    if (!session.value) {
+        errorText = "network_init_failed";
+        return false;
+    }
+    for (int hops = 0; hops < 6; ++hops) {
+        std::wstring host, path;
+        INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+        if (!parseHttpsUrl(currentUrl, host, port, path) || !trustedDownloadHost(host)) {
+            errorText = "untrusted_host";
+            return false;
+        }
+        const int budget = 10000;
+        WinHttpSetTimeouts(session.value, budget, budget, budget, 15000);
+        const HttpHandle connection{WinHttpConnect(session.value, host.c_str(), port, 0)};
+        if (!connection.value) { errorText = "connect_failed"; return false; }
+        const HttpHandle request{WinHttpOpenRequest(connection.value, L"GET", path.c_str(), nullptr,
+            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
+        if (!request.value) { errorText = "request_failed"; return false; }
+        DWORD disable = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
+        if (!WinHttpSetOption(request.value, WINHTTP_OPTION_DISABLE_FEATURE, &disable, sizeof(disable)) ||
+            !WinHttpSendRequest(request.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+            !WinHttpReceiveResponse(request.value, nullptr)) {
+            errorText = "download_timeout";
+            return false;
+        }
+        DWORD status = 0, statusBytes = sizeof(status);
+        if (!WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                 WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusBytes, WINHTTP_NO_HEADER_INDEX)) {
+            errorText = "bad_response";
+            return false;
+        }
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+            const auto location = header(request.value, WINHTTP_QUERY_LOCATION);
+            if (location.empty()) { errorText = "bad_redirect"; return false; }
+            if (location.starts_with(L"https://")) currentUrl = location;
+            else if (location.starts_with(L"/")) currentUrl = L"https://" + host + location;
+            else { errorText = "untrusted_redirect"; return false; }
+            continue;
+        }
+        if (status != 200) {
+            errorText = "http_" + std::to_string(status);
+            return false;
+        }
+        auto contentType = header(request.value, WINHTTP_QUERY_CONTENT_TYPE);
+        std::transform(contentType.begin(), contentType.end(), contentType.begin(),
+            [](wchar_t c) { return c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c; });
+        if (contentType.starts_with(L"text/html") || contentType.starts_with(L"text/plain")) {
+            errorText = "html_response";
+            return false;
+        }
+        const auto declaredLength = digits(header(request.value, WINHTTP_QUERY_CONTENT_LENGTH), kMaxInstallerBytes + 1);
+        if (declaredLength > kMaxInstallerBytes) {
+            errorText = "invalid_size";
+            return false;
+        }
+        if (declaredLength > 0) output.reserve(static_cast<size_t>(declaredLength));
+        {
+            std::lock_guard lock(g_installMutex);
+            g_install.received = 0;
+            g_install.total = declaredLength;
+        }
+        char buffer[16384];
+        for (;;) {
+            const auto remaining = std::chrono::ceil<Milliseconds>(deadline - Clock::now()).count();
+            if (remaining <= 0) { errorText = "download_timeout"; return false; }
+            const int receiveTimeout = static_cast<int>(std::min<long long>(15000, remaining));
+            WinHttpSetTimeouts(request.value, budget, budget, budget, receiveTimeout);
+            DWORD read = 0;
+            if (!WinHttpReadData(request.value, buffer, sizeof(buffer), &read)) {
+                errorText = "read_failed";
+                return false;
+            }
+            if (read == 0) return true;
+            if (output.size() + read > kMaxInstallerBytes) {
+                errorText = "invalid_size";
+                return false;
+            }
+            output.append(buffer, read);
+            std::lock_guard lock(g_installMutex);
+            g_install.received = output.size();
+            if (g_install.total > 0 && output.size() > g_install.total) g_install.total = output.size();
+        }
+    }
+    errorText = "too_many_redirects";
+    return false;
+}
+
+bool writeFileAtomic(const std::wstring& finalPath, std::string_view bytes, std::string& errorText) {
+    const std::wstring partPath = finalPath + L".part";
+    DeleteFileW(partPath.c_str());
+    const HANDLE file = CreateFileW(partPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                                    CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        errorText = "write_failed";
+        return false;
+    }
+    size_t offset = 0;
+    bool ok = true;
+    while (offset < bytes.size()) {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes.size() - offset, 1024 * 1024));
+        DWORD written = 0;
+        if (!WriteFile(file, bytes.data() + offset, chunk, &written, nullptr) || written != chunk) {
+            ok = false;
+            break;
+        }
+        offset += written;
+    }
+    FlushFileBuffers(file);
+    CloseHandle(file);
+    if (!ok) {
+        DeleteFileW(partPath.c_str());
+        errorText = "write_failed";
+        return false;
+    }
+    if (!MoveFileExW(partPath.c_str(), finalPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(partPath.c_str());
+        errorText = "write_failed";
+        return false;
+    }
+    return true;
+}
+
+std::string resolveExpectedSha256(std::string_view tag) {
+    const std::string assetName = "NiceNCM-" + std::string(tag) + "-Installer.exe";
+    {
+        std::lock_guard lock(g_mutex);
+        if (std::string_view(g_latest.result.status) == "metadata" &&
+            std::string_view(g_latest.result.source) == "api") {
+            const auto found = extractAssetSha256(g_latest.result.data, assetName);
+            if (!found.empty()) return found;
+        }
+    }
+    // Best-effort lookup from the official GitHub API so mirror payloads get cryptographic verification.
+    const auto reply = fetch(Channel::api, false);
+    if (reply.status == 200 && !reply.body.empty()) {
+        return extractAssetSha256(reply.body, assetName);
+    }
+    return {};
+}
+
+void runInstallWorker(std::string tag) {
+    const auto setFailed = [&](std::string message) {
+        std::lock_guard lock(g_installMutex);
+        g_install.state = "error";
+        g_install.error = std::move(message);
+        g_install.busy = false;
+    };
+
+    const std::wstring dir = downloadsDirectory();
+    if (dir.empty()) {
+        setFailed("no_downloads_dir");
+        return;
+    }
+    const std::wstring wideTag(tag.begin(), tag.end());
+    const std::wstring fileName = L"NiceNCM-" + wideTag + L"-Installer.exe";
+    const std::wstring targetPath = dir + L"\\" + fileName;
+    const std::string targetUtf8 = wideToUtf8(targetPath);
+
+    const std::string expectedSha256 = resolveExpectedSha256(tag);
+
+    std::string payload;
+    std::string lastError;
+    bool downloaded = false;
+    const std::pair<const char*, bool> candidates[] = {
+        {"mirror", true},
+        {"github", false}
+    };
+    for (const auto& [sourceName, useMirror] : candidates) {
+        const auto url = installerDownloadUrl(tag, useMirror);
+        if (url.empty()) { lastError = "invalid_tag"; continue; }
+        {
+            std::lock_guard lock(g_installMutex);
+            g_install.state = "downloading";
+            g_install.source = sourceName;
+            g_install.received = 0;
+            g_install.total = 0;
+            g_install.error.clear();
+        }
+        std::string err;
+        if (!downloadUrlToBuffer(url, payload, err)) {
+            lastError = err;
+            continue;
+        }
+        {
+            std::lock_guard lock(g_installMutex);
+            g_install.state = "verifying";
+        }
+        std::string verifyErr;
+        if (!verifyInstallerBytes(payload, tag, expectedSha256, &verifyErr)) {
+            lastError = verifyErr;
+            payload.clear();
+            continue;
+        }
+        downloaded = true;
+        break;
+    }
+
+    if (!downloaded) {
+        setFailed(lastError.empty() ? "download_failed" : lastError);
+        return;
+    }
+
+    std::string writeErr;
+    if (!writeFileAtomic(targetPath, payload, writeErr)) {
+        setFailed(writeErr);
+        return;
+    }
+
+    {
+        std::lock_guard lock(g_installMutex);
+        g_install.state = "launching";
+        g_install.path = targetUtf8;
+    }
+
+    const std::wstring clientDir = currentCloudMusicDir();
+    std::wstring params;
+    if (!clientDir.empty()) params = L"--auto-update \"" + clientDir + L"\"";
+
+    const auto apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    const bool comInitialized = SUCCEEDED(apartment);
+    SHELLEXECUTEINFOW exec{};
+    exec.cbSize = sizeof(exec);
+    exec.fMask = SEE_MASK_NOASYNC;
+    exec.lpVerb = L"open";
+    exec.lpFile = targetPath.c_str();
+    exec.lpParameters = params.empty() ? nullptr : params.c_str();
+    exec.lpDirectory = dir.c_str();
+    exec.nShow = SW_SHOWNORMAL;
+    const BOOL ok = ShellExecuteExW(&exec);
+    const DWORD shellErr = ok ? 0 : GetLastError();
+    if (comInitialized) CoUninitialize();
+
+    if (!ok) {
+        if (shellErr == ERROR_CANCELLED) {
+            setFailed("cancelled");
+        } else {
+            setFailed("launch_failed");
+        }
+        return;
+    }
+
+    std::lock_guard lock(g_installMutex);
+    g_install.state = "launched";
+    g_install.path = targetUtf8;
+    g_install.error.clear();
+    g_install.busy = false;
+}
+
 }  // namespace
 
 const char* openRelease(std::string_view tag, bool installer) {
@@ -359,6 +916,30 @@ std::string releaseNotesJson() {
         g_atomExpiry = expires;
     }
     return response;
+}
+
+std::string startInstall(std::string_view tag) {
+    if (installerDownloadUrl(tag, false).empty()) {
+        return R"({"state":"error","error":"invalid_tag"})";
+    }
+    std::string snapshot;
+    {
+        std::lock_guard lock(g_installMutex);
+        if (g_install.busy) return serializeInstallState(g_install);
+        g_install = {};
+        g_install.state = "downloading";
+        g_install.tag = std::string(tag);
+        g_install.source = "mirror";
+        g_install.busy = true;
+        snapshot = serializeInstallState(g_install);
+    }
+    std::thread(runInstallWorker, std::string(tag)).detach();
+    return snapshot;
+}
+
+std::string installStatusJson() {
+    std::lock_guard lock(g_installMutex);
+    return serializeInstallState(g_install);
 }
 
 }  // namespace nicencm::update_check
