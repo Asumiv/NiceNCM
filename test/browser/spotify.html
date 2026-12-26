@@ -538,6 +538,10 @@
       check(!$("#notice").hidden && $("#notice-text").textContent.includes("UNKNOWN"), "重复报错重新计时");
       await wait(1400);
       check($("#notice").hidden, "最后一次报错三秒后隐藏提示");
+      onPlaybackError({ code: "LOAD_FAILED", nativeCode: -7 });
+      check(!$("#notice").hidden && $("#notice-text").textContent.includes("原生音频加载失败（-7）"), "显示原生加载错误码");
+      await wait(3100);
+      check($("#notice").hidden, "加载失败提示三秒后隐藏");
       onPlaybackError(new Error());
       onPlaybackError({ code: "PLAY_UNAVAILABLE" });
       await wait(3100);

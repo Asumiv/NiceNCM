@@ -35,12 +35,12 @@
       var messages = {
         PLAY_UNAVAILABLE: "这首歌曲暂时无法播放，可能需要登录或会员权限。",
         BRIDGE_UNAVAILABLE: "原生播放服务不可用，请刷新界面或返回原版。",
-        LOAD_FAILED: "原生音频加载失败，请重试或选择其他歌曲。",
+        LOAD_FAILED: "原生音频加载失败" + (Number.isInteger(error?.nativeCode) ? "（" + error.nativeCode + "）" : "") + "，请重试或选择其他歌曲。",
         NO_RECOMMENDATIONS: "暂时没有新的推荐，请稍后点击下一首重试。",
         TIMEOUT: "原生播放服务响应超时，请重试。"
       };
       report(messages[code] || "播放操作失败，请重试。" + (code ? "（" + code + "）" : ""), true);
-      if (!messages[code]) {
+      if (code === "LOAD_FAILED" || !messages[code]) {
         root.clearTimeout(playbackNoticeTimer);
         playbackNoticeTimer = root.setTimeout(() => report(""), 3000);
       }

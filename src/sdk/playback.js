@@ -163,6 +163,34 @@
       throw error("Native audio event channel is unavailable", "BRIDGE_UNAVAILABLE");
     }
   }
+  async function loadNative(playId, info) {
+    var loaded = new Promise(function (resolve, reject) {
+      var release = bridge.subscribe("audioplayer.onLoad", function (id, result) {
+        if (id !== playId) return;
+        release();
+        pendingLoad = null;
+        if (result?.code === 0 || result?.code === "0") return resolve(result);
+        const cause = error("Native audio load failed", "LOAD_FAILED");
+        if (Number.isInteger(result?.code)) cause.nativeCode = result.code;
+        reject(cause);
+      });
+      pendingLoad = { playId: playId, reject: reject, release: release };
+    });
+    // Do not wait for the command callback: completion is reported via onLoad.
+    command("audioplayer.load", [playId, Object.assign(info, { playId: playId })])
+      .catch(function (cause) {
+        if (pendingLoad && pendingLoad.playId === playId) {
+          var request = pendingLoad; pendingLoad = null;
+          request.release(); request.reject(cause);
+        }
+      });
+    try { return await wait(loaded, "audioplayer.onLoad", 30000); }
+    finally {
+      if (pendingLoad && pendingLoad.playId === playId) {
+        pendingLoad.release(); pendingLoad = null;
+      }
+    }
+  }
   async function play(value, options) {
     var local = namespace._localMusic && namespace._localMusic.isLocal(value) ? value : null;
     var songId = local ? local.id : id(value);
@@ -207,43 +235,39 @@
       duration: 0, buffering: false, pendingStatus: null, audioCache: null, localSong: null, error: null });
     try {
       if (namespace._entry && namespace._entry.active) await namespace._startup.initializeStorage();
-      var resolved;
-      if (local) {
-        await namespace._localMusic.exists(local.localPath);
-        resolved = { audio: null, cache: { urlSource: "local" } };
-      } else resolved = await namespace._audioSource.resolve(songId, level, function () { return currentGeneration === generation; });
-      var audio = resolved.audio;
-      if (currentGeneration !== generation) throw error("playback was superseded", "CANCELLED");
-      var info = local ? { type: 0, path: local.localPath, songId: songId,
-        bitrate: local.bitrate || 128, playbrt: local.bitrate || 0, volumeDelta: 0 } : namespace._audioSource.createPlayInfo(songId, audio);
-      update({ audioCache: resolved.cache, localSong: local });
-      var playId = songId + "_" + Date.now().toString(36) + "_" + (++sequence);
-      watch(playId);
-      update({ playId: playId });
-      var loaded = new Promise(function (resolve, reject) {
-        var release = bridge.subscribe("audioplayer.onLoad", function (id, result) {
-          if (id !== playId) return;
-          release(); if (pendingLoad && pendingLoad.playId === playId) pendingLoad = null;
-          result && result.code === 0 ? resolve(result) : reject(error("Native audio load failed", "LOAD_FAILED"));
-        });
-        pendingLoad = { playId: playId, reject: reject, release: release };
-      });
-      // Do not wait for the command callback: completion is reported via onLoad.
-      command("audioplayer.load", [playId, Object.assign(info, { playId: playId })])
-        .catch(function (cause) {
-          if (pendingLoad && pendingLoad.playId === playId) {
-            var request = pendingLoad; pendingLoad = null;
-            request.release(); request.reject(cause);
-          }
-        });
-      var result;
-      try { result = await wait(loaded, "audioplayer.onLoad", 30000); }
-      finally {
-        if (pendingLoad && pendingLoad.playId === playId) {
-          pendingLoad.release(); pendingLoad = null;
+      const current = () => currentGeneration === generation;
+      const attempts = local ? 1 : 2;
+      let resolved, playId, result;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        if (local) {
+          await namespace._localMusic.exists(local.localPath);
+          resolved = { audio: null, cache: { urlSource: "local" } };
+        } else resolved = await namespace._audioSource.resolve(songId, level, current);
+        if (!current()) throw error("playback was superseded", "CANCELLED");
+        const info = local ? { type: 0, path: local.localPath, songId: songId,
+          bitrate: local.bitrate || 128, playbrt: local.bitrate || 0, volumeDelta: 0 } : namespace._audioSource.createPlayInfo(songId, resolved.audio);
+        playId = songId + "_" + Date.now().toString(36) + "_" + (++sequence);
+        update({ playId: playId, audioCache: resolved.cache, localSong: local });
+        if (!current()) throw error("playback was superseded", "CANCELLED");
+        try {
+          result = await loadNative(playId, info);
+          break;
+        } catch (cause) {
+          if (!current()) throw error("playback was superseded", "CANCELLED");
+          if (cause.code !== "LOAD_FAILED") throw cause;
+          namespace.log?.("Native audio load failed: " + (cause.nativeCode ?? "unknown") + " (" + resolved.cache.urlSource + ")");
+          // A rejected load never reached play and may have no stop callback.
+          bridge.callArgs("audioplayer.stop", [playId]).catch(function () {});
+          update({ playId: null, audioCache: null });
+          if (!current()) throw error("playback was superseded", "CANCELLED");
+          if (attempt === attempts) throw cause;
+          namespace._audioSource.invalidate(songId, level);
         }
       }
       if (currentGeneration !== generation) throw error("playback was superseded", "CANCELLED");
+      // A failed handle may emit onEnd alongside onLoad. Only follow the loaded handle.
+      watch(playId);
+      var audio = resolved.audio;
       var duration = Number(result.duration) || 0;
       update({ duration: duration, audioCache: Object.freeze(Object.assign({}, resolved.cache, {
         openWholeCached: typeof result.openWholeCached === "boolean" ? result.openWholeCached : null,

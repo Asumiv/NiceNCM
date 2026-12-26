@@ -222,6 +222,116 @@ async function boot(options = {}) {
   return env;
 }
 
+function failNativeLoads(env, count) {
+  const channel = env.window.channel, call = channel.call;
+  const failed = [];
+  channel.call = (name, callback, args) => {
+    if (name !== 'audioplayer.load' || failed.length >= count) return call(name, callback, args);
+    const [id, info] = args;
+    failed.push(info);
+    callback({ code: 0 });
+    env.emit('audioplayer.onLoad', id, { code: -7 });
+    env.emit('audioplayer.onEnd', id, { code: -7 });
+  };
+  return failed;
+}
+
+test('原生加载失败后刷新在线地址，保留音质和续播位置，不发布中途错误或结束事件', async () => {
+  const api = createApi(), levels = [];
+  const env = await boot({ async api(path, params) {
+    const response = await api(path, params);
+    if (path === '/api/song/enhance/player/url/v1') {
+      levels.push(params.level);
+      response.data[0].level = params.level;
+      response.data[0].url += '?request=' + levels.length;
+    }
+    return response;
+  } });
+  const { playback } = env.window.NiceNCM.sdk;
+  await playback.play(101, { level: 'hires' });
+  await playback.stop();
+  const failed = failNativeLoads(env, 1), statuses = [];
+  playback.subscribe(state => statuses.push(state.status));
+  const result = await playback.play(101, { level: 'hires', startPosition: 37 });
+  assert.deepEqual(levels, ['hires', 'hires']);
+  assert.match(failed[0].musicurl, /request=1$/);
+  assert.match(env.audio.loaded.get(result.playId).musicurl, /request=2$/);
+  assert.notEqual(result.playId, failed[0].playId);
+  assert.equal(env.audio.stops.at(-1), failed[0].playId);
+  assert.deepEqual(env.audio.seeks.map(([id, , time]) => [id, time]), [[result.playId, 37]]);
+  assert.equal(env.audio.plays.length, 2);
+  env.emit('audioplayer.onEnd', failed[0].playId, { code: 0 });
+  assert.ok(statuses.every(status => status === 'loading' || status === 'playing'));
+  assert.equal(playback.getState().status, 'playing');
+  await playback.stop();
+});
+
+test('在线歌曲只重试一次，连续失败后清除地址，本地文件不重试', async () => {
+  const env = await boot(), { playback, audioCache, localMusic } = env.window.NiceNCM.sdk;
+  const failed = failNativeLoads(env, 2);
+  await assert.rejects(playback.play(101), { code: 'LOAD_FAILED', nativeCode: -7 });
+  assert.equal(failed.length, 2);
+  assert.deepEqual(env.audio.stops, failed.map(info => info.playId));
+  assert.equal(playback.getState().status, 'error');
+  assert.equal(playback.getState().playId, null);
+  assert.equal(env.audio.plays.length, 0);
+  await playback.play(101);
+  assert.equal(audioCache.getState().urlRequests, 3);
+  const channel = env.window.channel, call = channel.call;
+  channel.call = (name, callback, args) => name === 'os.isFileExist' ? callback(true) : call(name, callback, args);
+  const localFailures = failNativeLoads(env, 2);
+  await assert.rejects(playback.play(localMusic.create('C:/test.flac')), { code: 'LOAD_FAILED' });
+  assert.equal(localFailures.length, 1);
+  assert.equal(audioCache.getState().urlRequests, 3);
+});
+
+test('刷新音源期间切歌，过期请求不能加载或停止新歌', async () => {
+  const api = createApi();
+  let release, requests = 0;
+  const env = await boot({ async api(path, params) {
+    if (path === '/api/song/enhance/player/url/v1' && ++requests === 2)
+      await new Promise(resolve => { release = resolve; });
+    return api(path, params);
+  } });
+  const { playback } = env.window.NiceNCM.sdk;
+  const failed = failNativeLoads(env, 1);
+  const cancelled = assert.rejects(playback.play(101), { code: 'CANCELLED' });
+  await waitFor(() => release);
+  const next = await playback.play(102);
+  release();
+  await cancelled;
+  assert.deepEqual(env.audio.stops, [failed[0].playId]);
+  assert.deepEqual([...env.audio.loaded.keys()], [next.playId]);
+  assert.equal(playback.getState().playId, next.playId);
+  await playback.stop();
+});
+
+test('重试加载时取消播放，迟到的成功事件不能恢复播放', async () => {
+  const env = await boot(), { playback } = env.window.NiceNCM.sdk;
+  const channel = env.window.channel, call = channel.call;
+  let pending;
+  channel.call = (name, callback, args) => {
+    if (name !== 'audioplayer.load') return call(name, callback, args);
+    pending = args[0];
+    callback({ code: 0 });
+  };
+  const failed = failNativeLoads(env, 1);
+  const cancelled = assert.rejects(playback.play(101), { code: 'CANCELLED' });
+  await waitFor(() => pending);
+  await playback.stop();
+  env.emit('audioplayer.onLoad', pending, { code: 0, duration: 180 });
+  await cancelled;
+  assert.deepEqual(env.audio.stops, [failed[0].playId, pending]);
+  assert.equal(env.audio.plays.length, 0);
+  assert.equal(playback.getState().status, 'idle');
+  pending = null;
+  const replay = playback.play(101);
+  await waitFor(() => pending);
+  env.emit('audioplayer.onLoad', pending, { code: '0', duration: 180 });
+  assert.equal((await replay).status, 'playing');
+  await playback.stop();
+});
+
 test('切歌停止失败时保留原生句柄、队列与事件订阅，允许再次停止', async () => {
   const env = await boot();
   const player = env.window.NiceNCM.sdk.player.createSession();
