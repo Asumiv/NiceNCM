@@ -42,8 +42,13 @@ button { background:none; color:inherit; border:0 }
   const plugin={onLoad:fn=>run=fn};
 </script>
 <script src="../../src/sdk/theme-settings.js"></script>
+<script src="../../src/sdk/shortcuts.js"></script>
 <script>
   app.sdk={themeSettings:app._themeSettings,settings:{getNowPlaying:()=>({})},nowPlaying:{getState:()=>({})}};
+  if (location.hash.includes('shortcuts')) {
+    store.set('setting',JSON.stringify({activateGlobal:false,mediaHotkey:true}));
+    app.sdk.shortcuts=app._globalHotkeys.controls;
+  }
 </script>
 <script src="../../src/sdk/mini-player.js"></script>
 <script src="../../src/sdk/desktop-lyrics.js"></script>
@@ -105,6 +110,47 @@ button { background:none; color:inherit; border:0 }
     }
     click('#center-open');
     check($('#control-center').open && !$('[data-screen=themes]').hidden,'打开主题页');
+    if (location.hash.includes('shortcuts')) {
+      $('#control-center').classList.toggle('dark',!location.hash.includes('light'));
+      panel.activeElement?.blur();
+      click('[data-page=shortcuts]');
+      await settle();
+      const body = $('.cc-body'), key = '[data-shortcut-id=controlCenter]';
+      const press = (code,options={}) => window.dispatchEvent(new KeyboardEvent('keydown',{key:code,code,cancelable:true,...options}));
+      check($('#cc-global-enabled').getAttribute('aria-checked')==='false' &&
+        $('#cc-media-keys').getAttribute('aria-checked')==='true','独立显示系统开关');
+      check($('#cc-shortcuts-list').children.length===6 && $(key).querySelectorAll('kbd').length===3,'六组快捷键和独立键帽');
+      check(body.scrollWidth <= body.clientWidth,'快捷键页无横向溢出');
+      if (innerWidth>=864 && innerHeight>=524) check(body.scrollHeight<=body.clientHeight,'默认尺寸一屏显示所有快捷键');
+      if (location.hash.startsWith('#preview')) {
+        if (location.hash.includes('record')) click(key);
+        return;
+      }
+      click('#cc-global-enabled'); await settle();
+      check($('#cc-global-enabled').getAttribute('aria-checked')==='true','修改全局开关');
+      click(key);
+      check($('#cc-record-help') && panel.activeElement===$(key),'录制时显示帮助并保持焦点');
+      if (innerWidth>=864 && innerHeight>=524) check(body.scrollHeight<=body.clientHeight,'录制时一屏显示所有快捷键');
+      press('Escape');
+      check(!$('#cc-record-help') && $('#control-center').open,'取消录制不关闭面板');
+      click(key);press('KeyM',{ctrlKey:true,shiftKey:true});
+      check($('#cc-error').textContent.includes('迷你播放器'),'快捷键冲突');
+      if (innerWidth>=864 && innerHeight>=524) check(body.scrollHeight<=body.clientHeight,'冲突提示在可视区域内');
+      click(key);press('F8');
+      check($(key).textContent==='F8','更新键帽');
+      click('.cc-key-reset');
+      check($(key).textContent==='Ctrl + Shift + P','单独重置');
+      click(key);press('Backspace');
+      check($(key).textContent==='未设置','清空快捷键');
+      click(key);press('PageDown',{ctrlKey:true,shiftKey:true,altKey:true,metaKey:true});
+      check($(key).querySelectorAll('kbd').length===5 && body.scrollWidth<=body.clientWidth,'长组合键换行');
+      click('#cc-shortcuts-reset-all');
+      check($(key).textContent==='Ctrl + Shift + P','全部恢复默认');
+      click(key);click('[data-page=themes]');
+      check(!app._appShortcuts.isCapturing(),'切页结束录制');
+      result.textContent='PASS';
+      return;
+    }
     if (['#diagnostics', '#original-diagnostics'].includes(location.hash)) {
       click('[data-page=plugins]');
       $('#cc-diagnostics').open=true;

@@ -162,19 +162,40 @@
       #mini-reset, #dl-reset { flex:none; border-radius:8px; padding:6px 13px; font-size:12.5px }
       .cc-stepper { display:flex; align-items:center; gap:6px; flex:none }
       .cc-stepper button { border-radius:8px; padding:5px 11px; font-size:12.5px }
-      .cc-shortcut-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--line) }
-      .cc-shortcut-row:first-of-type { border-top:0 }
-      .cc-shortcut-copy { min-width:0; flex:1; display:flex; flex-direction:column; gap:2px }
-      .cc-shortcut-copy strong { font-size:13.5px; font-weight:600 }
-      .cc-shortcut-copy small { font-size:12px; color:var(--dim) }
-      .cc-shortcut-ops { display:flex; align-items:center; gap:6px; flex:none }
-      #control-center .cc-keycap { min-width:126px; padding:6px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:inherit; font:600 12.5px/1.3 Consolas,"Cascadia Mono",monospace; text-align:center; justify-content:center }
-      #control-center .cc-keycap:hover { border-color:var(--accent) }
-      #control-center .cc-keycap.is-recording { border-color:var(--accent); background:var(--tint); color:var(--accent) }
-      #control-center .cc-keycap.is-empty { color:var(--dim); font-weight:500 }
-      #control-center .cc-key-reset { padding:5px 9px; border-radius:7px; font-size:12px; color:var(--dim); background:#8881 }
-      #control-center .cc-key-reset:hover:not(:disabled) { color:inherit; background:#8882 }
-      .cc-shortcut-foot { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:6px }
+      #cc-global-hotkeys-box { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:12px; margin-bottom:16px }
+      #cc-global-hotkeys-box button { gap:10px; padding:12px 14px; background:var(--track); border:1px solid var(--line); border-radius:12px }
+      #cc-global-hotkeys-box button::after { flex:none }
+      #cc-global-hotkeys-box button:hover { border-color:var(--accent); color:inherit }
+      #cc-global-hotkeys-box svg { box-sizing:content-box; flex:none; padding:8px; border-radius:10px; background:#8882; color:var(--dim) }
+      #cc-global-hotkeys-box [aria-checked=true] svg { background:var(--tint); color:var(--accent) }
+      #cc-global-hotkeys-box span { flex:1; font-weight:600 }
+      #cc-global-hotkeys-box small { display:block; font-weight:400; margin-top:2px }
+      .cc-shortcut-head { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; min-height:30px; margin:0 2px 8px }
+      .cc-shortcut-head b { font-size:15px }
+      #cc-shortcut-status { flex:1; min-width:110px; overflow-wrap:anywhere }
+      #control-center #cc-shortcuts-reset-all,#control-center .cc-key-reset { gap:5px; padding:5px 7px; color:var(--dim); font-size:12px }
+      #cc-shortcuts-reset-all svg,.cc-key-reset svg { width:15px; height:15px }
+      #control-center #cc-shortcuts-reset-all:hover,#control-center .cc-key-reset:hover { color:var(--accent); background:var(--tint) }
+      #cc-shortcuts-list { background:var(--track); border-radius:12px; border:1px solid var(--line); overflow:hidden }
+      .cc-shortcut-row { display:flex; align-items:center; flex-wrap:wrap; gap:2px 12px; padding:3px 12px 3px 16px; min-height:44px }
+      .cc-shortcut-row + .cc-shortcut-row { border-top:1px solid var(--line) }
+      .cc-shortcut-row:hover { background:#8881 }
+      .cc-shortcut-copy { display:flex; align-items:center; gap:12px; font-size:13.5px; font-weight:500 }
+      .cc-shortcut-copy svg { color:var(--dim); width:17px; height:17px }
+      .cc-shortcut-ops { display:flex; align-items:center; justify-content:flex-end; margin-left:auto; gap:8px; min-width:0; max-width:100% }
+      #control-center .cc-keycap { flex-wrap:wrap; justify-content:flex-end; gap:6px; padding:5px 4px; min-width:0; font-size:12px; color:var(--dim) }
+      .cc-keycap kbd { font:600 12px/21px "Segoe UI",sans-serif; min-width:25px; text-align:center; padding:0 7px; border-radius:6px; overflow-wrap:anywhere;
+        background:var(--card); color:#343844; border:1px solid #d6dae2; box-shadow:0 1px 0 #c7ccd6 }
+      .dark .cc-keycap kbd { color:#ececf1; background:linear-gradient(#34353c,#2b2c32); border-color:#484951; box-shadow:0 1px 0 #050506 }
+      #control-center .cc-keycap:hover kbd,#control-center .cc-keycap:focus-visible kbd { color:var(--accent); border-color:var(--accent) }
+      #control-center .cc-keycap.is-recording,#control-center .cc-keycap.is-empty { padding:4px 12px; border:1px dashed currentColor }
+      #control-center .cc-keycap.is-recording,.cc-shortcut-row.is-recording .cc-shortcut-copy svg { color:var(--accent) }
+      .cc-shortcut-row.is-recording { background:var(--tint) }
+      .cc-record-help { flex-basis:100%; padding:0 0 7px 29px }
+      #cc-page-shortcuts button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+      .cc-body.cc-shortcuts-open { padding-bottom:4px }
+      .cc-shortcuts-open #cc-error { margin:3px 2px 0 }
+      .cc-shortcuts-open #cc-error:empty { display:none }
       #cc-error { color:var(--accent) }
       #control-center .update { border:0; padding:0; margin:0 }
       #control-center .update .row { padding:20px; gap:12px; flex-wrap:wrap; background:var(--track); border-radius:12px; margin-bottom:16px }
@@ -292,17 +313,22 @@
           </div>
         </div>
         <div id="cc-page-shortcuts" data-screen="shortcuts" hidden>
-          <div class="cc-box" id="cc-global-hotkeys-box" hidden>
-            <div class="cc-line"><b>系统全局热键</b><small id="cc-global-status"></small></div>
-            <button role="switch" id="cc-global-enabled">启用全局播放快捷键</button>
-            <button role="switch" id="cc-media-keys">响应键盘多媒体按键</button>
+          <div id="cc-global-hotkeys-box" hidden>
+            <button role="switch" id="cc-global-enabled">
+              ${icon('M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 18v3M8 21h8M10 8l5 3-5 3z')}
+              <span>全局播放快捷键<small>在其他应用中也能控制播放</small></span>
+            </button>
+            <button role="switch" id="cc-media-keys">
+              ${icon('M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M9 15h6')}
+              <span>多媒体按键<small>使用键盘上的播放和切歌键</small></span>
+            </button>
           </div>
-          <div class="cc-box">
-            <div class="cc-line"><b>界面与播放快捷键</b><button type="button" id="cc-shortcuts-reset-all" class="cc-action">恢复默认</button></div>
-            <p class="cc-note" style="margin:6px 0 10px">点击快捷键胶囊后直接按下新组合键（需带 Ctrl / Alt / Win 或功能键 F1–F12）；按 Esc 取消，按 Backspace 清空。</p>
-            <div id="cc-shortcuts-list"></div>
+          <div class="cc-shortcut-head">
+            <b>界面与播放</b>
+            <small id="cc-shortcut-status" role="status"></small>
+            <button type="button" id="cc-shortcuts-reset-all">${icon('M3 4v6h6M3 10a9 9 0 1 1 2 8')}恢复默认</button>
           </div>
-          <small id="cc-shortcut-status" role="status"></small>
+          <div id="cc-shortcuts-list"></div>
         </div>
         <div id="cc-page-updates" data-screen="updates" hidden>
           <div class="update">
@@ -625,10 +651,20 @@
         list.appendChild(card);
       }
     }
+    const shortcutIcons = {
+      controlCenter: 'M3 4h18v16H3zM9 4v16M9 10h12',
+      miniPlayer: 'M3 4h18v16H3zM11 11h7v6h-7z',
+      desktopLyrics: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM6 11h4m3 0h5M6 15h7m3 0h2',
+      returnOriginal: 'M9 5l-6 6 6 6M3 11h11a6 6 0 0 1 6 6v2',
+      prevTrack: 'M5 5v14M19 5 8 12l11 7z',
+      nextTrack: 'M19 5v14M5 5l11 7-11 7z'
+    };
+    const shortcutHint = '点击右侧按键即可修改';
     let recordingShortcut = null, globalPlayerControls = null;
     function stopShortcutCapture() {
       if (!recordingShortcut) return;
       recordingShortcut = null;
+      $('#cc-shortcut-status').textContent = shortcutHint;
       app._appShortcuts?.setCapturing?.(false);
       app.sdk?.shortcuts?.captureShortcut?.(false);
       window.removeEventListener('keydown', onRecordKey, true);
@@ -648,11 +684,11 @@
         try {
           app._appShortcuts.set(targetId, null);
           error.textContent = '';
-          $('#cc-shortcut-status').textContent = '已清空该快捷键';
         } catch (cause) {
           error.textContent = cause?.message || '无法清空快捷键';
         }
         stopShortcutCapture();
+        if (!error.textContent) $('#cc-shortcut-status').textContent = '已清空快捷键';
         renderShortcuts();
         return;
       }
@@ -661,32 +697,36 @@
       try {
         app._appShortcuts.set(targetId, binding);
         error.textContent = '';
-        $('#cc-shortcut-status').textContent = '已保存：' + app._appShortcuts.formatBinding(binding);
       } catch (cause) {
         error.textContent = cause?.message || '快捷键保存失败';
       }
       stopShortcutCapture();
+      if (!error.textContent) $('#cc-shortcut-status').textContent = '已保存 ' + app._appShortcuts.formatBinding(binding);
       renderShortcuts();
     }
     function renderShortcuts() {
       const container = $('#cc-shortcuts-list');
       if (!container || !app._appShortcuts) return;
       const items = app._appShortcuts.list();
+      const focused = shadow.activeElement?.dataset.shortcutId;
       container.innerHTML = '';
       for (const item of items) {
+        const isRec = recordingShortcut === item.id;
         const row = document.createElement('div');
-        row.className = 'cc-shortcut-row';
+        row.className = 'cc-shortcut-row' + (isRec ? ' is-recording' : '');
         const copy = document.createElement('div');
         copy.className = 'cc-shortcut-copy';
-        copy.innerHTML = '<strong>' + esc(item.label) + '</strong><small>' + esc(item.description) + '</small>';
+        copy.title = item.description;
+        copy.innerHTML = icon(shortcutIcons[item.id] || 'M4 12h16') + esc(item.label);
         const ops = document.createElement('div');
         ops.className = 'cc-shortcut-ops';
         const keyBtn = document.createElement('button');
         keyBtn.type = 'button';
-        const isRec = recordingShortcut === item.id;
         keyBtn.className = 'cc-keycap' + (isRec ? ' is-recording' : '') + (!item.binding && !isRec ? ' is-empty' : '');
         keyBtn.dataset.shortcutId = item.id;
-        keyBtn.textContent = isRec ? '请按下快捷键…' : item.formatted;
+        keyBtn.setAttribute('aria-label', item.label + '，' + (isRec ? '正在录制，点击取消' : item.formatted + '，点击修改'));
+        if (isRec || !item.binding) keyBtn.textContent = isRec ? '请按下快捷键…' : '未设置';
+        else keyBtn.innerHTML = item.formatted.split(' + ').map(key => '<kbd>' + esc(key) + '</kbd>').join(' + ');
         keyBtn.onclick = () => {
           error.textContent = '';
           if (recordingShortcut === item.id) {
@@ -699,14 +739,16 @@
           app._appShortcuts.setCapturing(true);
           app.sdk?.shortcuts?.captureShortcut?.(true);
           window.addEventListener('keydown', onRecordKey, true);
-          $('#cc-shortcut-status').textContent = '正在为「' + item.label + '」录制快捷键…';
+          $('#cc-shortcut-status').textContent = '正在录制「' + item.label + '」';
           renderShortcuts();
         };
         const resetBtn = document.createElement('button');
         resetBtn.type = 'button';
         resetBtn.className = 'cc-key-reset';
-        resetBtn.textContent = '重置';
-        resetBtn.disabled = !item.customized;
+        resetBtn.title = '恢复「' + item.label + '」默认快捷键';
+        resetBtn.setAttribute('aria-label', resetBtn.title);
+        resetBtn.innerHTML = icon('M3 4v6h6M3 10a9 9 0 1 1 2 8');
+        resetBtn.hidden = !item.customized || isRec;
         resetBtn.onclick = () => {
           stopShortcutCapture();
           try {
@@ -718,10 +760,20 @@
           }
           renderShortcuts();
         };
-        ops.append(keyBtn, resetBtn);
+        ops.append(resetBtn, keyBtn);
         row.append(copy, ops);
+        if (isRec) {
+          const help = document.createElement('small');
+          help.id = 'cc-record-help';
+          help.className = 'cc-record-help';
+          help.textContent = '使用 Ctrl、Alt 或 Win 组合键，或直接按 F1–F12。Esc 取消，Backspace 清空。';
+          keyBtn.setAttribute('aria-describedby', help.id);
+          row.appendChild(help);
+        }
         container.appendChild(row);
+        if (item.id === (recordingShortcut || focused)) keyBtn.focus({ preventScroll:true });
       }
+      container.querySelector('.is-recording')?.scrollIntoView({ block:'nearest' });
     }
     async function refreshGlobalHotkeys() {
       const box = $('#cc-global-hotkeys-box');
@@ -731,7 +783,6 @@
         box.hidden = false;
         $('#cc-global-enabled').setAttribute('aria-checked', String(!!globalPlayerControls.globalEnabled));
         $('#cc-media-keys').setAttribute('aria-checked', String(!!globalPlayerControls.mediaKeysEnabled));
-        $('#cc-global-status').textContent = globalPlayerControls.globalEnabled ? '已启用' : '已关闭';
       } catch (_) {
         box.hidden = true;
       }
@@ -746,7 +797,6 @@
         error.textContent = '';
         $('#cc-global-enabled').setAttribute('aria-checked', String(!!globalPlayerControls.globalEnabled));
         $('#cc-media-keys').setAttribute('aria-checked', String(!!globalPlayerControls.mediaKeysEnabled));
-        $('#cc-global-status').textContent = globalPlayerControls.globalEnabled ? '已启用' : '已关闭';
       } catch (cause) {
         error.textContent = cause?.message || '无法保存全局热键设置';
       }
@@ -774,9 +824,14 @@
         else button.removeAttribute('aria-current');
       }
       for (const view of dialog.querySelectorAll('[data-screen]')) view.hidden = view.dataset.screen !== id;
+      $('.cc-body').classList.toggle('cc-shortcuts-open', id === 'shortcuts');
       $('.cc-body').scrollTop = 0;
       if (id === 'plugins') renderPlugins();
-      if (id === 'shortcuts') { renderShortcuts(); refreshGlobalHotkeys(); }
+      if (id === 'shortcuts') {
+        $('#cc-shortcut-status').textContent = shortcutHint;
+        renderShortcuts();
+        refreshGlobalHotkeys();
+      }
       if (id === 'updates') readUpdates();
     }
     for (const button of dialog.querySelectorAll('[data-page]')) button.onclick = () => navigate(button.dataset.page);
