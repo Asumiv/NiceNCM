@@ -91,11 +91,23 @@ int main() {
     const int clickX = static_cast<int>(std::lround(((dipW - 330.0f) * 0.5f + 32.0f + 14.0f) * scale));
     const int clickY = static_cast<int>(std::lround(19.0f * scale));
     const LPARAM pt = MAKELPARAM(clickX, clickY);
-    SendMessageW(overlay, WM_MOUSEMOVE, 0, pt);
-    // Advance hover alpha via timer ticks so toolbar becomes interactive.
-    for (int i = 0; i < 10; ++i) SendMessageW(overlay, WM_TIMER, 1, 0);
-    SendMessageW(overlay, WM_LBUTTONDOWN, MK_LBUTTON, pt);
-    SendMessageW(overlay, WM_LBUTTONUP, 0, pt);
+    // Run the synthetic gesture in one dispatch on the overlay's UI thread.
+    // Otherwise a real WM_MOUSELEAVE can cancel the press between test calls.
+    static const auto original = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(overlay, GWLP_WNDPROC));
+    require(original != nullptr, "read overlay window procedure");
+    WNDPROC gesture = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
+        if (message != WM_APP + 700) return CallWindowProcW(original, window, message, w, l);
+        SendMessageW(window, WM_MOUSEMOVE, 0, l);
+        SendMessageW(window, WM_TIMER, 1, 0);
+        SendMessageW(window, WM_LBUTTONDOWN, MK_LBUTTON, l);
+        SendMessageW(window, WM_LBUTTONUP, 0, l);
+        return 1;
+    };
+    require(SetWindowLongPtrW(overlay, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(gesture)) != 0,
+            "install test gesture on this process's overlay");
+    require(SendMessageW(overlay, WM_APP + 700, 0, pt) == 1, "dispatch toolbar gesture");
+    require(SetWindowLongPtrW(overlay, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(original)) != 0,
+            "restore overlay window procedure");
     require(poll(1001) == R"({"action":"toggle"})", "toolbar button click dispatches command through ReleaseCapture");
 
     // Lock + Spotify light scheme + font size update.

@@ -16,6 +16,7 @@
   var latestSeekId = null;
   var volumeVersion = 0;
   var activeReport = null;
+  var retiring = null;
   var pendingReports = new Set();
 
   function error(message, code) {
@@ -59,7 +60,13 @@
   function command(name, args, timeout) {
     if (!root.channel || typeof root.channel.call !== "function")
       return Promise.reject(error("Native audio player is unavailable", "BRIDGE_UNAVAILABLE"));
-    return wait(bridge.callArgs(name, args), name, timeout || 5000);
+    const task = wait(bridge.callArgs(name, args), name, timeout || 5000);
+    return name === "audioplayer.stop" ? task.then(confirmStop) : task;
+  }
+  function confirmStop(result) {
+    if (result === false || (result?.code != null && Number(result.code) !== 0))
+      throw error("Native audio stop failed", "STOP_FAILED");
+    return result;
   }
   function finishReport(report, reason) {
     if (!report || report.finished) return;
@@ -172,17 +179,25 @@
       var previousPlayId = state.playId;
       var previousStatus = state.status;
       var previousReport = activeReport;
-      activeReport = null;
       disposeEvents();
-      update({ playId: null });
       if (previousStatus === "ended") {
         // Retired handles may never invoke the stop callback; notify without blocking next play.
         bridge.callArgs("audioplayer.stop", [previousPlayId]).catch(function () {});
       } else {
-        await command("audioplayer.stop", [previousPlayId]).catch(function (cause) {
-          if (currentGeneration === generation) throw cause;
-        });
+        // Rapid skips share the same stop. Keep the handle and report until
+        // acknowledgement so a rejected stop can be retried.
+        if (!retiring || retiring.id !== previousPlayId) {
+          retiring = { id: previousPlayId, task: command("audioplayer.stop", [previousPlayId]) };
+        }
+        const pending = retiring;
+        try { await pending.task; }
+        catch (cause) {
+          if (currentGeneration === generation) watch(previousPlayId);
+          throw cause;
+        } finally { if (retiring === pending) retiring = null; }
       }
+      if (currentGeneration !== generation) throw error("playback was superseded", "CANCELLED");
+      activeReport = null;
       finishReport(previousReport, "ui");
     }
     if (currentGeneration !== generation) throw error("playback was superseded", "CANCELLED");
@@ -275,7 +290,7 @@
       const ended = new Promise(resolve => {
         release = bridge.subscribe("audioplayer.onEnd", id => { if (id === playId) resolve(); });
       });
-      await wait(Promise.race([bridge.callArgs("audioplayer.stop", [playId]), ended]), "audioplayer.stop", 1500);
+      await wait(Promise.race([bridge.callArgs("audioplayer.stop", [playId]).then(confirmStop), ended]), "audioplayer.stop", 1500);
     } finally { release?.(); }
   }
   async function stop(options) {
@@ -302,6 +317,7 @@
         // Retain the handle so a failed stop can be retried before navigation.
         if (currentGeneration === generation) {
           activeReport = report;
+          watch(playId);
           update(Object.assign({}, previous, { status: "error", buffering: false, pendingStatus: null, error: cause.code || "STOP_FAILED" }));
         }
         throw cause;

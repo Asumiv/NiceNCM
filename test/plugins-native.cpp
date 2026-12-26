@@ -53,6 +53,19 @@ int main() {
     assert(query(R"("op":"remove","path":"sub/ok")") == success);
     assert(query(R"("op":"remove","path":"sub")") == success);
     auto path = dataRoot(L"Demo");
+    const auto package = path / L"fixture.plugin";
+    writeBinary(package, L"UEsDBA==", maxPackage, true);
+    HANDLE locked = CreateFileW(package.c_str(), GENERIC_READ, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    assert(locked != INVALID_HANDLE_VALUE);
+    bool blocked = false;
+    try { writeBinary(package, L"UEsDBAE=", maxPackage, true); }
+    catch (const std::exception&) { blocked = true; }
+    CloseHandle(locked);
+    assert(blocked && fs::file_size(package) == 4);
+    writeBinary(package, L"UEsDBAE=", maxPackage, true);
+    assert(fs::file_size(package) == 5);
+    fs::remove(package);
     for (int i = 0; i < 4; ++i) {
         fs::remove(path);
         path = path.parent_path();

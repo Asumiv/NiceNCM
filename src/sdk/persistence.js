@@ -44,7 +44,7 @@
     options = options || {};
     var store = options.store || namespace._libraryCache.sessions;
     var settings = options.settings || namespace._settings;
-    var owner = null, confirmed = false, restoring = false, restoreJob = null, epoch = 0;
+    var owner = null, requestedOwner = null, confirmed = false, restoring = false, restoreJob = null, epoch = 0;
     var flushJob = null, failedSaves = 0, changeVersion = 0, restoreFailed = false, errorActive = false;
     var timer = null, dirty = false, exiting = false, disposed = false, lastSaved = null;
     var queueCache = !options.store && namespace._player && namespace._player.getActiveSession() === player ? {} : null;
@@ -58,7 +58,7 @@
     function flush() {
       cancelTimer();
       if (flushJob) return flushJob;
-      if (!owner || restoring || !dirty) return Promise.resolve();
+      if (!owner || owner !== requestedOwner || restoring || restoreFailed || !dirty) return Promise.resolve();
       var record = normalize(player.exportState(), queueCache);
       if (!record) return Promise.reject(new Error("Playback queue cannot be saved"));
       if (!record.queue.length && !record.songId) return Promise.resolve();
@@ -77,7 +77,7 @@
     }
 
     function schedule(immediate) {
-      if (disposed || exiting || !owner || restoring) return;
+      if (disposed || exiting || !owner || restoring || restoreFailed || owner !== requestedOwner) return;
       if (timer !== null && !immediate) return;
       cancelTimer();
       timer = root.setTimeout(function () { timer = null; flush().catch(report); }, failedSaves ? Math.min(30000, 5000 * Math.pow(2, Math.min(failedSaves, 3))) : immediate ? 250 : 5000);
@@ -118,25 +118,33 @@
       if (disposed || exiting || !/^(guest|[1-9]\d*)$/.test(String(nextOwner))) return Promise.resolve();
       nextOwner = String(nextOwner);
       if (confirmed && !isConfirmed) return Promise.resolve();
-      if (nextOwner === owner && !restoreFailed) { confirmed = confirmed || !!isConfirmed; return restoreJob || Promise.resolve(); }
-      var previousOwner = nextOwner === owner ? null : owner;
+      if (nextOwner === requestedOwner && !restoreFailed) { confirmed = confirmed || !!isConfirmed; return restoreJob || Promise.resolve(); }
+      // An initial read can also fail after the user starts playback. In
+      // that case the first requested account still owns the live queue.
+      var queueOwner = owner || requestedOwner;
+      var previousOwner = nextOwner === queueOwner ? null : queueOwner;
       if (previousOwner && queueCache) queueCache = {};
       restoreFailed = false;
-      owner = nextOwner; confirmed = !!isConfirmed; restoring = true; lastSaved = null; cancelTimer();
+      // Keep writes suspended until the old queue has been retired and the
+      // new account has finished restoring, including during shutdown.
+      requestedOwner = nextOwner; confirmed = !!isConfirmed; restoring = true; lastSaved = null; cancelTimer();
       var expected = ++epoch, revision = player.getRevision(), canRestore = !!previousOwner || !player.getState().song;
       restoreJob = (async function () {
         if (previousOwner) {
           await player.stop();
-          if (expected !== epoch || disposed || exiting) return;
+          if (expected !== epoch || disposed) return;
+          if (exiting) { restoreFailed = true; return; }
           player.restoreState(null); revision = player.getRevision();
         }
         var saved = initial.restoreQueue ? normalize(await store.read(nextOwner)) : null;
-        if (expected !== epoch || disposed || exiting) return;
+        if (expected !== epoch || disposed) return;
+        if (exiting) { restoreFailed = true; return; }
         if (saved && canRestore && player.getRevision() === revision && !player.getState().playback.playId) {
           if (!initial.restorePosition) saved.position = 0;
           player.restoreState(saved);
           lastSaved = JSON.stringify(saved);
         }
+        owner = nextOwner;
         recovered();
       })().catch(function (error) { if (expected === epoch) restoreFailed = true; throw error; }).finally(function () {
         if (expected === epoch) { restoring = false; restoreJob = null; if (dirty) schedule(false); }
@@ -153,7 +161,7 @@
     }
     function dispose() { cancelTimer(); disposed = true; ++epoch; queueCache = null; release(); }
     return Object.freeze({ restore: restore, restoreVolume: restoreVolume, setVolume: setVolume,
-      flush: flush, retry: function () { return restoreFailed ? restore(owner, confirmed) : flush(); }, prepareExit: prepareExit, cancelExit: function () { exiting = false; schedule(false); }, dispose: dispose });
+      flush: flush, retry: function () { return restoreFailed ? restore(requestedOwner, confirmed) : flush(); }, prepareExit: prepareExit, cancelExit: function () { exiting = false; schedule(false); }, dispose: dispose });
   }
   // Keep only display and playback metadata. In particular, never store resolved media URLs.
   namespace._recentTracks = function (storage, owner) {

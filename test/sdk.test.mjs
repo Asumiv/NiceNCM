@@ -222,6 +222,172 @@ async function boot(options = {}) {
   return env;
 }
 
+test('切歌停止失败时保留原生句柄、队列与事件订阅，允许再次停止', async () => {
+  const env = await boot();
+  const player = env.window.NiceNCM.sdk.player.createSession();
+  await player.play(songCopy(101), { queue: [songCopy(101), songCopy(102)], source: 'old' });
+  const previous = player.getState();
+  const channel = env.window.channel, call = channel.call;
+  channel.call = (name, callback, args) => name === 'audioplayer.stop'
+    ? callback({ code: 500 }) : call(name, callback, args);
+  await assert.rejects(player.play(songCopy(103), { queue: [songCopy(103)], source: 'new' }),
+    error => error.code === 'STOP_FAILED');
+  channel.call = call;
+  const current = player.getState();
+  assert.equal(current.song, previous.song);
+  assert.equal(current.source, 'old');
+  assert.equal(current.queue, previous.queue);
+  assert.equal(current.playback.playId, previous.playback.playId);
+  env.emit('audioplayer.onPlayProgress', current.playback.playId, 19);
+  assert.equal(player.getState().playback.current, 19);
+  await player.stop();
+  assert.deepEqual(env.audio.stops, [previous.playback.playId]);
+  await player.dispose();
+});
+
+test('连续两次切歌共用一次原生停止，失败后仍恢复最初的播放队列', async () => {
+  const env = await boot();
+  const player = env.window.NiceNCM.sdk.player.createSession();
+  await player.play(songCopy(101), { queue: [songCopy(101)], source: 'old' });
+  const previous = player.getState();
+  const channel = env.window.channel, call = channel.call;
+  const callbacks = [];
+  channel.call = (name, cb, args) => name === 'audioplayer.stop'
+    ? callbacks.push(cb) : call(name, cb, args);
+  const first = player.play(songCopy(102), { queue: [songCopy(102)] });
+  const second = player.play(songCopy(103), { queue: [songCopy(103)] });
+  assert.equal(callbacks.length, 1);
+  callbacks[0]({ code: 500 });
+  const results = await Promise.allSettled([first, second]);
+  assert.ok(results.every(result => result.status === 'rejected'));
+  assert.equal(player.getState().queue, previous.queue);
+  assert.equal(player.getState().playback.playId, previous.playback.playId);
+  channel.call = call;
+  await player.dispose();
+});
+
+test('首次读取失败后切换账号，也不会接管上个账号在内存中的队列', async () => {
+  const env = await boot();
+  const sdk = env.window.NiceNCM.sdk, player = sdk.player.createSession();
+  const writes = [];
+  const persistence = sdk.persistence.attach(player, { store: {
+    async read(owner) { if (owner === '111') throw Error('read failed'); return null; },
+    async save(owner, data) { writes.push([owner, data.songId]); }
+  } });
+  await assert.rejects(persistence.restore('111', true), /read failed/);
+  await player.play(songCopy(101));
+  await persistence.restore('222', true);
+  await persistence.prepareExit();
+  assert.equal(player.getState().song, null);
+  assert.deepEqual(writes, []);
+  persistence.dispose();
+  await player.dispose();
+});
+
+for (const scenario of ['停止失败', '切换时退出', '重试恢复']) {
+  test('账号隔离：' + scenario + '不会用旧账号覆盖新队列', async () => {
+    const env = await boot();
+    const sdk = env.window.NiceNCM.sdk, player = sdk.player.createSession();
+    const saves = [];
+    const store = {
+      async read(owner) {
+        return owner === '222' ? { version: 1, queue: [songCopy(103)], songId: '103' } : null;
+      },
+      async save(owner, data) { saves.push([owner, data.songId]); }
+    };
+    const persistence = sdk.persistence.attach(player, { store });
+    await persistence.restore('111', true);
+    await player.play(songCopy(101));
+    await persistence.flush();
+    if (scenario === '切换时退出') {
+      await Promise.all([persistence.restore('222', true), persistence.prepareExit()]);
+    } else {
+      const channel = env.window.channel, call = channel.call;
+      channel.call = (name, ...args) => {
+        if (name === 'audioplayer.stop') throw Error('stop failed');
+        return call(name, ...args);
+      };
+      await assert.rejects(persistence.restore('222', true), /stop failed/);
+      channel.call = call;
+      if (scenario === '重试恢复') {
+        await persistence.retry();
+        assert.equal(player.getState().song.id, '103');
+        await player.seek(12);
+      }
+      await persistence.prepareExit();
+    }
+    const expected = [['111', '101']];
+    if (scenario === '重试恢复') expected.push(['222', '103']);
+    assert.deepEqual(saves, expected);
+    persistence.dispose();
+    await player.dispose();
+  });
+}
+
+for (const failure of ['SQL 错误', '保存超时']) {
+  test(failure + '仍会停止播放并退出客户端', async () => {
+    const env = await boot();
+    const app = env.window.NiceNCM;
+    app._entry = { active: true, storage: { downloadDir: 'D:/Music', cacheDir: 'D:/Cache', capacity: 1024 } };
+    const channel = env.window.channel, call = channel.call, diagnostics = [];
+    app._postDiagnostic = stage => diagnostics.push(stage);
+    let complete;
+    channel.call = (name, cb, args) => {
+      if (name !== 'storage.execsql') return call(name, cb, args);
+      const [id, sql] = args;
+      const done = code => env.emit('storage.onexecsqldone', id, code, []);
+      if (sql.startsWith('INSERT OR REPLACE INTO nicencm_player_session_v1')) {
+        if (failure === '保存超时') complete = () => done(0);
+        else queueMicrotask(() => done(1));
+      } else queueMicrotask(() => done(0));
+    };
+    const session = app.sdk.music.createSession();
+    await session.view.initialized;
+    await session.view.play(songCopy(101));
+    const timeout = env.window.setTimeout;
+    env.window.setTimeout = (fn, ms) => timeout(fn, ms === 1200 ? 25 : ms);
+    await session.view.close(true);
+    assert.ok(diagnostics.includes('frontend.leave.save'));
+    assert.equal(env.audio.stops.length, 1);
+    assert.equal(env.calls.filter(c => c.name === 'app.exit').length, 1);
+    complete?.();
+    await session.dispose({ unloading: true });
+  });
+}
+
+test('从动态推荐切换到普通歌单时，首次随机播放立即生效', async () => {
+  const env = await boot();
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  const { play, initialized, player } = session.view;
+  await initialized;
+  const queue = [101, 102, 103].map(songCopy);
+  await play(queue[0], { queue, source: 'roaming', shuffle: true });
+  assert.equal(player.getState().shuffle, false);
+  await play(queue[1], { queue, source: 'playlist:9001', shuffle: true });
+  assert.equal(player.getState().shuffle, true);
+  assert.equal(player.getState().song.id, 102);
+  await session.dispose();
+});
+
+test('NowPlaying 不输出本地文件路径，短音频元数据按毫秒换算', async () => {
+  const env = await boot();
+  const app = env.window.NiceNCM, sdk = app.sdk;
+  let output;
+  app.publishNowPlaying = (...args) => { output = args; };
+  sdk.nowPlaying.configure({ fileOutput: true });
+  const publish = name => {
+    const song = sdk.localMusic.create('C:/Users/PrivateDir/' + name + '.mp3', { title: 'sample', duration: 8000 });
+    sdk.nowPlaying.publish({ song, playback: { status: 'loading', duration: 0 } });
+    assert.doesNotMatch(output.join(''), /PrivateDir|orpheus:|\.mp3/i);
+    return JSON.parse(output[2]);
+  };
+  const first = publish('one');
+  assert.equal(first.duration, 8);
+  assert.equal(first.durationHuman, '0:08');
+  assert.equal(first.id, publish('one').id);
+  assert.notEqual(first.id, publish('two').id);
+});
+
 test('Spotify 关闭到托盘保留播放，系统关闭读取最新设置', async () => {
   const env = await boot();
   let behavior = 'tray';
@@ -2120,6 +2286,10 @@ test('歌单管理闭环：支持新建公开/隐私歌单、删除自建歌单�
   assert.equal(await sdk.playlists.subscribe(8888, false), false);
   assert.ok(calls.some(c => c.path === '/api/playlist/subscribe' && c.params.id === '8888'));
   assert.ok(calls.some(c => c.path === '/api/playlist/unsubscribe' && c.params.id === '8888'));
+  const writes = env.apiRequests.filter(r => /^\/api\/playlist\//.test(r.path));
+  assert.equal(writes.length, 4);
+  assert.ok(writes.every(r => r.options.retryCount === 0));
+  assert.ok(env.apiRequests.some(r => r.path === '/api/w/nuser/account/get' && r.options.retryCount === 3));
 });
 
 test('听歌报告可交互化：在线统计记录歌手 ID，点击报告曲目直达播放、点击歌手跳转歌手页', async () => {

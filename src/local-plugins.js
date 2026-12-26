@@ -139,7 +139,7 @@ function compareSemver(a, b) {
   return 0;
 }
 
-function parse([folder, raw, files], budget) {
+function parse([folder, raw, files], budget, preflight = false) {
   if (raw === null && typeof files === 'string') {
     [raw, files] = unpack(files, budget);
     folder = folder.replace(/\.(zip|plugin)$/i, '');
@@ -172,10 +172,12 @@ function parse([folder, raw, files], budget) {
     if (!sources.has(item?.file)) throw new Error('找不到入口脚本 ' + item?.file);
     return sources.get(item.file);
   });
-  return { manifest, factory(plugin) {
-    const run = scripts.map((source, index) =>
+  const compile = () => scripts.map((source, index) =>
       new Function('plugin', 'dom', 'loadedPlugins', 'betterncm',
         '"use strict";\n{\n' + source + '\n}\n//# sourceURL=nicencm://plugins/' + slug + '/' + index + '.js'));
+  const checked = preflight ? compile() : null;
+  return { manifest, factory(plugin) {
+    const run = checked || compile();
     const compat = { utils: plugin.utils, app: plugin.app, ncm: plugin.ncm, fs: plugin.fs, native_plugin: plugin.native_plugin };
     for (const script of run) script(plugin, plugin.utils.dom, plugin.loadedPlugins, compat);
   } };
@@ -207,9 +209,8 @@ app._installLocal = rows => {
 };
 
 let job;
-async function refresh() {
+async function applyPlugins(next) {
   if (!app.ready) throw new Error('插件尚未完成启动');
-  const next = inspect(await request('scan'));
   if ([...locals.keys()].some(slug => app.getStatus(slug)?.status === 'loading'))
     throw new Error('插件正在加载，请稍后重试');
   const pending = [];
@@ -234,7 +235,12 @@ async function refresh() {
   for (const entry of pending) if (entry.status === 'loaded') await app._notifyLoaded(entry);
   app._emit('plugins:refreshed', app.getStatuses());
 }
-app.reloadPlugins = () => job || (job = refresh().finally(() => { job = null; }));
+async function refresh() { await applyPlugins(inspect(await request('scan'))); }
+function exclusive(task) {
+  if (job) return Promise.reject(new Error('插件正在更新，请稍后重试'));
+  return job = Promise.resolve().then(task).finally(() => { job = null; });
+}
+app.reloadPlugins = () => job || exclusive(refresh);
 app.isLocalPlugin = slug => locals.has(slug);
 app.importPluginArchive = async (filename, data) => {
   const safeName = String(filename || '').trim();
@@ -248,19 +254,59 @@ app.importPluginArchive = async (filename, data) => {
   if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new RangeError('插件压缩包大小须在 8 MiB 以内');
   const encoded = encode(bytes, 8 * 1024 * 1024);
   // Validate manifest and entry scripts in memory before writing anything to disk.
-  const definition = parse([safeName, null, encoded], { bytes: 16 * 1024 * 1024 });
+  const row = [safeName, null, encoded];
+  const budget = { bytes: 16 * 1024 * 1024 };
+  const definition = parse(row, budget, true);
   if (definition.manifest.slug === 'NiceNCM') throw new Error('不能覆盖核心插件 NiceNCM');
-  await request('importPackage', { filename: safeName, data: encoded });
-  await app.reloadPlugins();
-  return definition.manifest;
+  return exclusive(async () => {
+    const slug = definition.manifest.slug;
+    const previous = locals;
+    const existing = previous.get(slug);
+    if (app.getStatus(slug) && existing?.folder !== safeName)
+      throw new Error('插件 slug 重复: ' + slug);
+    const rows = await request('scan');
+    for (const other of rows) {
+      if (other[0].toLowerCase() === safeName.toLowerCase()) {
+        if (other[0] !== safeName || other[1] !== null || existing?.snapshot !== JSON.stringify(other))
+          throw new Error('同名插件文件已存在或已变更，请重新扫描');
+        continue;
+      }
+      let parsed;
+      try { parsed = parse(other, budget); }
+      catch (error) {
+        if (budget.bytes < 0) throw error;
+        continue;
+      }
+      if (parsed.manifest.slug === slug) throw new Error('插件 slug 重复: ' + slug);
+    }
+    const next = new Map(previous);
+    next.set(slug, { folder: safeName, definition, snapshot: JSON.stringify(row) });
+    // Load from memory first. The on-disk package remains untouched until
+    // activation succeeds; a rejected write also restores the old runtime.
+    try {
+      await applyPlugins(next);
+      const status = app.getStatus(slug);
+      if (!['loaded', 'disabled'].includes(status?.status))
+        throw new Error('插件加载失败：' + (status?.error?.message || slug));
+      await request('importPackage', { filename: safeName, data: encoded });
+      return definition.manifest;
+    } catch (error) {
+      if (locals === next) {
+        await applyPlugins(previous);
+        if (existing && app.getStatus(slug)?.status === 'failed')
+          throw new Error('导入失败，旧插件未能重新加载，请重启客户端：' + error.message);
+      }
+      throw error;
+    }
+  });
 };
-app.uninstallLocalPlugin = async slug => {
+app.uninstallLocalPlugin = slug => exclusive(async () => {
   const entry = locals.get(slug);
   if (!entry) throw new Error('只能卸载已安装的本地插件');
   await request('removePlugin', { name: entry.folder });
-  await app.reloadPlugins();
+  await refresh();
   return true;
-};
+});
 
 let timer, lastStamp, pollGen = 0;
 app.autoReload = () => {

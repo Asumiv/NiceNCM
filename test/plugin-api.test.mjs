@@ -36,6 +36,7 @@ async function fixture() {
       const item = JSON.parse(options.body);
       calls.push(item);
       if (item.op === 'write') state.data = item.data;
+      if (item.op === 'importPackage' && state.failWrite) throw new Error('write failed');
       if (item.op === 'importPackage') state.rows = [...state.rows.filter(r => r[0] !== item.filename), [item.filename, null, item.data]];
       if (item.op === 'removePlugin') state.rows = state.rows.filter(r => r[0] !== item.name);
       const values = { scan: state.rows, apis:['system.uptime','clipboard.writeText'], call:123, list:state.list || [], read:state.data, write:true, importPackage:true, removePlugin:true };
@@ -49,6 +50,30 @@ async function fixture() {
   assert.deepEqual(app.importErrors.length, 0, app.importErrors.join(','));
   return { app, state, calls, events:page.window.events };
 }
+
+test('插件导入拒绝重复标识与语法错误，加载或写入失败时恢复旧插件', async () => {
+  const { app, state, events, calls } = await fixture();
+  const original = state.rows[0][2];
+  const update = (script, name = 'Demo.plugin') => {
+    const row = pack('2', script ? { 'Demo/main.js': new TextEncoder().encode(script) } : {});
+    return app.importPluginArchive(name, Buffer.from(row[2], 'base64'));
+  };
+  await assert.rejects(update(null, 'DemoV2.plugin'), /重复/);
+  await assert.rejects(update('invalid function('), { name: 'SyntaxError' });
+  assert.deepEqual(events, ['1']);
+  await assert.rejects(update('plugin.onLoad(() => { throw Error("failed"); });'), /加载失败/);
+  assert.deepEqual(events, ['1', 'bye', '1']);
+  assert.ok(!calls.some(item => item.op === 'importPackage'));
+  state.failWrite = true;
+  await assert.rejects(update(), /write failed/);
+  assert.equal(app.getStatus('Demo').status, 'loaded');
+  assert.equal(app.getStatus('Demo').manifest.version, '1');
+  assert.equal(state.rows[0][2], original);
+  state.failWrite = false;
+  await update();
+  assert.equal(app.getStatus('Demo').manifest.version, '2');
+  assert.equal(state.rows.length, 1);
+});
 
 test('压缩包热重载仅重建变更项，拒绝目录穿越，移除时清理', async () => {
   const { app, state, events } = await fixture();

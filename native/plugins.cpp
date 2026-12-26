@@ -98,15 +98,28 @@ void writeBinary(const fs::path& path, const std::wstring& content, DWORD limit,
     if (requireZipMagic) {
         require(size >= 4 && bytes[0] == 'P' && bytes[1] == 'K' && bytes[2] == 3 && bytes[3] == 4);
     }
-    const auto handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+    // Keep a working package intact until the replacement is fully written.
+    // The scanner ignores temporary files, even if the process exits mid-write.
+    const auto output = requireZipMagic
+        ? fs::path(path.wstring() + L"." + std::to_wstring(GetCurrentProcessId()) +
+                   L"." + std::to_wstring(GetTickCount64()) + L".tmp")
+        : path;
+    const auto handle = CreateFileW(output.c_str(), GENERIC_WRITE, 0, nullptr,
+        requireZipMagic ? CREATE_NEW : OPEN_ALWAYS,
         FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
     require(handle != INVALID_HANDLE_VALUE);
     BY_HANDLE_FILE_INFORMATION info{};
     DWORD written{};
     const bool ok = GetFileInformationByHandle(handle, &info) && info.nNumberOfLinks == 1 &&
         !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
-        WriteFile(handle, bytes.data(), size, &written, nullptr) && written == size && SetEndOfFile(handle);
+        WriteFile(handle, bytes.data(), size, &written, nullptr) && written == size && SetEndOfFile(handle) &&
+        (!requireZipMagic || FlushFileBuffers(handle));
     CloseHandle(handle);
+    if (requireZipMagic && (!ok || !MoveFileExW(output.c_str(), path.c_str(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))) {
+        DeleteFileW(output.c_str());
+        throw std::runtime_error("package replacement failed");
+    }
     require(ok);
 }
 

@@ -38,8 +38,7 @@
     }));
     function play(song, { queue, source, shuffle, level } = {}) {
       if (closing || leaveJob) return Promise.reject(new Error("音乐会话正在关闭"));
-      if (shuffle !== undefined) player.setShuffle(shuffle);
-      const settings = { level };
+      const settings = { level, shuffle };
       if (queue) {
         settings.queue = queue; settings.source = source || null;
         if (source === "roaming" || source === "heartmode") settings.loadMore = sdk.player.recommendationLoader(source);
@@ -86,11 +85,14 @@
       return volumeJob;
     }
     const volume = () => desiredVolume ?? player.getState().playback.volume;
-    async function prepareExit() {
-      if (volumeJob) await volumeJob;
-      await persistence?.prepareExit();
+    function prepareExit() {
+      const saves = Promise.allSettled([volumeJob, persistence?.prepareExit()]).then(results => {
+        const failed = results.find(result => result.status === "rejected");
+        if (failed) throw failed.reason;
+      });
+      return finishBeforeExit("save", saves, 1200);
     }
-    async function finishBeforeSwitch(stage, task, timeout) {
+    async function finishBeforeExit(stage, task, timeout) {
       let timer;
       try {
         await Promise.race([task, new Promise((_, reject) => {
@@ -102,17 +104,15 @@
     }
     function leave(action, { switching = false } = {}) {
       if (!leaveJob) leaveJob = (async () => {
+        await prepareExit();
         if (switching) {
-          // Snapshot before stop. An outstanding cache write or a missing volume callback
-          // must not prevent dispatching the stop command. Only this job may navigate.
-          await finishBeforeSwitch("save", Promise.all([volumeJob, persistence?.prepareExit()]), 1200);
           await player.stop({ switching: true });
-          await finishBeforeSwitch("media", player.clearSystemMedia(), 350);
+          await finishBeforeExit("media", player.clearSystemMedia(), 350);
           ns._mini?.close?.();
-          await finishBeforeSwitch("hotkeys", ns._globalHotkeys?.stop?.(null, { wait: true }), 400);
-          await finishBeforeSwitch("corners", sdk.window?.setWindowCorners?.(false), 300);
+          await finishBeforeExit("hotkeys", ns._globalHotkeys?.stop?.(null, { wait: true }), 400);
+          await finishBeforeExit("corners", sdk.window?.setWindowCorners?.(false), 300);
         } else {
-          await prepareExit(); await player.stop(); await player.clearSystemMedia().catch(report);
+          await player.stop(); await player.clearSystemMedia().catch(report);
         }
         if (!disposed) await action();
       })().catch(error => { persistence?.cancelExit(); throw error; }).finally(() => { leaveJob = null; });

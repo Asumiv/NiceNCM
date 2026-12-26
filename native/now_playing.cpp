@@ -19,7 +19,10 @@
 #include <cstdlib>
 #include <iterator>
 #include <mutex>
-#include <set>
+#include <array>
+#include <condition_variable>
+#include <map>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -71,7 +74,8 @@ bool g_webApiListening = false;
 std::string g_webApiError;
 std::atomic<uint64_t> g_apiGeneration{0};
 std::mutex g_wsMutex;
-std::set<SOCKET> g_wsClients;
+struct Subscriber;
+std::map<SOCKET, Subscriber*> g_wsClients;
 std::mutex g_tokenMutex;
 std::wstring g_token;
 HMODULE g_module = nullptr;
@@ -80,7 +84,10 @@ std::wstring g_installRoot;
 std::wstring g_outputDirectory;
 std::wstring g_settingsDirectory;
 bool g_directoriesReady = false;
-std::atomic<uint64_t> g_coverGeneration{0};
+// Protected by g_fileMutex, including the single pending cover URL.
+std::string g_requestedCover, g_writtenCover;
+bool g_coverBusy = false;
+ULONGLONG g_nextFileCheck = 0;
 
 std::string lower(std::string value) {
     std::transform(value.begin(), value.end(), value.begin(),
@@ -415,11 +422,53 @@ bool downloadCover(const std::string& url, std::string& bytes) {
     return ok;
 }
 
+void queueCover(const std::wstring& path, const std::string& url, bool retry,
+                decltype(&downloadCover) fetch = downloadCover) {
+    const bool changed = url != g_requestedCover;
+    g_requestedCover = url;
+    if (url.empty()) {
+        if (changed || retry) DeleteFileW(path.c_str());
+        g_writtenCover.clear();
+        return;
+    }
+    if (g_coverBusy || (!changed && !retry && g_writtenCover.empty())) return;
+    if (url == g_writtenCover && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return;
+    g_coverBusy = true;
+    try {
+        std::thread([path, fetch] {
+            std::unique_lock lock(g_fileMutex);
+            while (g_fileOutput.load() && !g_requestedCover.empty()) {
+                if (g_requestedCover == g_writtenCover &&
+                    GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) break;
+                const auto target = g_requestedCover;
+                lock.unlock();
+                std::string image;
+                bool ok = false;
+                try { ok = fetch(target, image); } catch (...) {}
+                lock.lock();
+                if (!g_fileOutput.load() || target != g_requestedCover) continue;
+                if (ok && writeAtomic(path, image)) g_writtenCover = target;
+                else {
+                    DeleteFileW(path.c_str());
+                    g_writtenCover.clear();
+                }
+                break;
+            }
+            g_coverBusy = false;
+        }).detach();
+    } catch (...) {
+        g_coverBusy = false;
+    }
+}
+
 void removeGeneratedFiles() {
-    g_coverGeneration.fetch_add(1);
     std::wstring outputDir, settingsDir;
     if (!getDirectories(outputDir, settingsDir)) return;
     std::lock_guard<std::mutex> fileLock(g_fileMutex);
+    if (g_fileOutput.load()) return;
+    g_requestedCover.clear();
+    g_writtenCover.clear();
+    g_nextFileCheck = 0;
     const wchar_t* names[] = {L"title.txt", L"author.txt", L"custom.txt",
                               L"cover.jpg"};
     for (const wchar_t* name : names) {
@@ -435,6 +484,11 @@ void writeOutputs(bool metadataChanged) {
     if (!initializeDirectories()) return;
     std::wstring outputDir, settingsDir;
     if (!getDirectories(outputDir, settingsDir)) return;
+    std::lock_guard fileLock(g_fileMutex);
+    if (!g_fileOutput.load()) return;
+    const auto now = GetTickCount64();
+    if (!metadataChanged && now < g_nextFileCheck) return;
+    g_nextFileCheck = now + 1000;
     std::string track;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
@@ -453,36 +507,37 @@ void writeOutputs(bool metadataChanged) {
         jsonStringField(track, "duration", duration);
         if (duration.empty()) duration = "0";
     }
-    std::string customTemplate;
-    readOutputSettings(customTemplate);
+    struct Stamp {
+        DWORD high{}, low{}, size{};
+        bool operator==(const Stamp&) const = default;
+    };
+    auto stamp = [](const std::wstring& path) -> Stamp {
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return {};
+        return {data.ftLastWriteTime.dwHighDateTime, data.ftLastWriteTime.dwLowDateTime,
+                data.nFileSizeLow};
+    };
+    static std::string customTemplate;
+    static Stamp settingsStamp;
+    const auto current = stamp(joinPath(settingsDir, L"settings-output.json"));
+    if (customTemplate.empty() || current == Stamp{} || current != settingsStamp) {
+        readOutputSettings(customTemplate);
+        settingsStamp = current;
+    }
     const std::string customText = formatTemplate(customTemplate, author, title, album,
                                                   duration, durationHuman);
-    {
-        std::lock_guard<std::mutex> fileLock(g_fileMutex);
-        if (!g_fileOutput.load()) return;
-        writeAtomic(joinPath(outputDir, L"title.txt"), title);
-        writeAtomic(joinPath(outputDir, L"author.txt"), author);
-        writeAtomic(joinPath(outputDir, L"custom.txt"), customText);
-    }
-    if (!metadataChanged) return;
-    const uint64_t coverGen = g_coverGeneration.fetch_add(1) + 1;
-    const std::wstring coverPath = joinPath(outputDir, L"cover.jpg");
-    if (cover.empty()) {
-        std::lock_guard<std::mutex> fileLock(g_fileMutex);
-        if (g_coverGeneration.load() == coverGen) DeleteFileW(coverPath.c_str());
-        return;
-    }
-    try {
-        std::thread([cover, coverPath, coverGen] {
-            std::string image;
-            const bool ok = downloadCover(cover, image);
-            std::lock_guard<std::mutex> fileLock(g_fileMutex);
-            if (!g_fileOutput.load() || g_coverGeneration.load() != coverGen) return;
-            if (ok) writeAtomic(coverPath, image);
-            else DeleteFileW(coverPath.c_str());
-        }).detach();
-    } catch (...) {
-    }
+    struct CachedText { Stamp modified; std::string content; };
+    static std::array<CachedText, 3> cache;
+    auto update = [&](size_t index, const wchar_t* name, const std::string& text) {
+        auto& entry = cache[index];
+        const auto path = joinPath(outputDir, name);
+        if (entry.content == text && entry.modified != Stamp{} && entry.modified == stamp(path)) return;
+        if (writeAtomic(path, text)) entry = {stamp(path), text};
+    };
+    update(0, L"title.txt", title);
+    update(1, L"author.txt", author);
+    update(2, L"custom.txt", customText);
+    queueCover(joinPath(outputDir, L"cover.jpg"), cover, metadataChanged);
 }
 
 bool sendAll(SOCKET socket, const char* data, size_t length) {
@@ -657,26 +712,51 @@ std::string progressEvent(const std::string& progress) {
            std::to_string(value) + "}}";
 }
 
-void broadcastWebsocket(const std::string& message) {
-    std::lock_guard<std::mutex> lock(g_wsMutex);
-    for (auto iterator = g_wsClients.begin(); iterator != g_wsClients.end();) {
-        if (sendWebsocketFrame(*iterator, 0x1, message)) {
-            ++iterator;
-        } else {
-            shutdown(*iterator, SD_BOTH);
-            iterator = g_wsClients.erase(iterator);
-        }
-    }
-}
+// One replaceable slot per event. Only the subscriber's writer touches
+// blocking sends, and its lifetime ends before the socket is closed.
+using Events = std::array<std::string, 4>;
+struct Subscriber {
+    SOCKET socket;
+    std::mutex mutex, sendMutex;
+    std::condition_variable_any ready;
+    Events pending;
+    bool dirty = false;
 
-void unsubscribeWebsocket(SOCKET socket) {
-    std::lock_guard<std::mutex> lock(g_wsMutex);
-    g_wsClients.erase(socket);
-}
+    explicit Subscriber(SOCKET client) : socket(client) {}
+    void enqueue(const Events& events) {
+        std::lock_guard lock(mutex);
+        for (size_t i = 0; i < events.size(); ++i)
+            if (!events[i].empty()) pending[i] = events[i];
+        dirty = true;
+        ready.notify_one();
+    }
+    void run(std::stop_token stop) {
+        try {
+            while (!stop.stop_requested()) {
+                Events batch;
+                {
+                    std::unique_lock lock(mutex);
+                    if (!ready.wait(lock, stop, [&] { return dirty; })) return;
+                    batch.swap(pending);
+                    dirty = false;
+                }
+                for (const auto& message : batch) {
+                    if (message.empty()) continue;
+                    std::lock_guard lock(sendMutex);
+                    if (stop.stop_requested()) return;
+                    if (!sendWebsocketFrame(socket, 0x1, message)) {
+                        shutdown(socket, SD_BOTH);
+                        return;
+                    }
+                }
+            }
+        } catch (...) { shutdown(socket, SD_BOTH); }
+    }
+};
 
 void closeAllWebsockets() {
     std::lock_guard<std::mutex> lock(g_wsMutex);
-    for (const SOCKET socket : g_wsClients) shutdown(socket, SD_BOTH);
+    for (const auto& client : g_wsClients) shutdown(client.first, SD_BOTH);
     g_wsClients.clear();
 }
 
@@ -685,12 +765,18 @@ void publishWebsocketUpdates(const std::string& player, const std::string& track
                              bool trackChanged, bool pauseChanged,
                              bool progressChanged, bool lyricChanged) {
     if (!g_webApi.load()) return;
-    if (trackChanged) broadcastWebsocket(trackEvent(track));
-    if (trackChanged || lyricChanged) broadcastWebsocket(lyricEvent(lyric));
-    if (trackChanged || lyricChanged || pauseChanged)
-        broadcastWebsocket(pauseEvent(player));
-    if (trackChanged || lyricChanged || progressChanged)
-        broadcastWebsocket(progressEvent(progress));
+    if (!trackChanged && !lyricChanged && !pauseChanged && !progressChanged) return;
+    {
+        std::lock_guard lock(g_wsMutex);
+        if (g_wsClients.empty()) return;
+    }
+    Events events;
+    if (trackChanged) events[0] = trackEvent(track);
+    if (trackChanged || lyricChanged) events[1] = lyricEvent(lyric);
+    if (trackChanged || lyricChanged || pauseChanged) events[2] = pauseEvent(player);
+    if (trackChanged || lyricChanged || progressChanged) events[3] = progressEvent(progress);
+    std::lock_guard lock(g_wsMutex);
+    for (auto& client : g_wsClients) client.second->enqueue(events);
 }
 
 const char* reasonPhrase(int status) {
@@ -702,6 +788,7 @@ const char* reasonPhrase(int status) {
         case 404: return "Not Found";
         case 405: return "Method Not Allowed";
         case 413: return "Payload Too Large";
+        case 503: return "Service Unavailable";
         default: return "Error";
     }
 }
@@ -859,7 +946,33 @@ std::wstring generateToken() {
     return value;
 }
 
-void handleClient(SOCKET socket, bool internalBridge);
+// Bound accepted requests separately so external clients cannot exhaust
+// the bridge. Reserve room for short requests within each budget.
+std::atomic<unsigned> g_bridgeClients{}, g_apiClients{}, g_polls{}, g_streams{};
+struct Slot {
+    std::atomic<unsigned>& count;
+    const bool acquired;
+    Slot(std::atomic<unsigned>& counter, unsigned limit)
+        : count(counter), acquired(count.fetch_add(1) < limit) {
+        if (!acquired) --count;
+    }
+    ~Slot() { if (acquired) --count; }
+    Slot(const Slot&) = delete;
+};
+
+void handleClient(SOCKET socket, bool internalBridge, uint64_t generation);
+void acceptClient(SOCKET client, bool bridge, uint64_t generation) {
+    try {
+        auto slot = std::make_shared<Slot>(bridge ? g_bridgeClients : g_apiClients, 32);
+        if (slot->acquired) {
+            std::thread([client, bridge, generation, slot] {
+                handleClient(client, bridge, generation);
+            }).detach();
+            return;
+        }
+    } catch (...) {}
+    closesocket(client);
+}
 
 void configureWebApiListener(bool enabled, unsigned short port) {
     std::lock_guard<std::mutex> lock(g_apiMutex);
@@ -933,11 +1046,7 @@ void configureWebApiListener(bool enabled, unsigned short port) {
                 Sleep(20);
                 continue;
             }
-            try {
-                std::thread(handleClient, client, false).detach();
-            } catch (...) {
-                closesocket(client);
-            }
+            acceptClient(client, false, generation);
         }
     }).detach();
 }
@@ -997,10 +1106,9 @@ void handlePublish(SOCKET socket, const HttpRequest& request) {
         g_lyric = lyric;
         g_hasSong = g_track.find("\"id\":\"\"") == std::string::npos &&
                     g_track.size() > 2;
+        publishWebsocketUpdates(player, track, progress, lyric,
+                                trackChanged, pauseChanged, progressChanged, lyricChanged);
     }
-    publishWebsocketUpdates(player, track, progress, lyric,
-                            trackChanged, pauseChanged, progressChanged,
-                            lyricChanged);
     if (g_fileOutput.load()) writeOutputs(trackChanged);
     respond(socket, 200, "application/json; charset=utf-8", R"({"ok":true})");
 }
@@ -1014,31 +1122,27 @@ bool websocketUpgrade(SOCKET socket, const HttpRequest& request) {
         "Upgrade: websocket\r\n"
         "Connection: Upgrade\r\n"
         "Sec-WebSocket-Accept: " + accept + "\r\n\r\n";
-    if (!sendAll(socket, response.data(), response.size())) return true;
-    std::string player, track, progress, lyric;
-    {
-        std::lock_guard<std::mutex> lock(g_stateMutex);
-        player = g_player;
-        track = g_track;
-        progress = g_progress;
-        lyric = g_lyric;
-    }
-    const std::string initial[] = {
-        trackEvent(track), lyricEvent(lyric), pauseEvent(player), progressEvent(progress)
-    };
-    std::lock_guard<std::mutex> lock(g_wsMutex);
-    g_wsClients.insert(socket);
-    for (const std::string& message : initial) {
-        if (!sendWebsocketFrame(socket, 0x1, message)) {
-            g_wsClients.erase(socket);
-            shutdown(socket, SD_BOTH);
-            break;
-        }
-    }
-    return true;
+    return sendAll(socket, response.data(), response.size());
 }
 
-void websocketSession(SOCKET socket) {
+void websocketSession(SOCKET socket, uint64_t generation) {
+    Subscriber subscriber(socket);
+    {
+        std::lock_guard stateLock(g_stateMutex);
+        subscriber.enqueue({trackEvent(g_track), lyricEvent(g_lyric),
+                            pauseEvent(g_player), progressEvent(g_progress)});
+        std::lock_guard clientsLock(g_wsMutex);
+        if (!g_running.load() || !g_webApi.load() || generation != g_apiGeneration.load()) return;
+        g_wsClients.emplace(socket, &subscriber);
+    }
+    struct Registration {
+        SOCKET client;
+        ~Registration() {
+            std::lock_guard lock(g_wsMutex);
+            g_wsClients.erase(client);
+        }
+    } registration{socket};
+    std::jthread writer([&](std::stop_token stop) { subscriber.run(stop); });
     std::string incoming;
     char buffer[4096];
     while (g_running.load() && g_webApi.load()) {
@@ -1080,13 +1184,14 @@ void websocketSession(SOCKET socket) {
                 }
                 incoming.erase(0, frameSize);
                 if (opcode == 0x8) {
-                    std::lock_guard<std::mutex> lock(g_wsMutex);
+                    std::lock_guard lock(subscriber.sendMutex);
+                    writer.request_stop();
                     sendWebsocketFrame(socket, 0x8, "");
                     closed = true;
                     break;
                 }
                 if (opcode == 0x9) {
-                    std::lock_guard<std::mutex> lock(g_wsMutex);
+                    std::lock_guard lock(subscriber.sendMutex);
                     sendWebsocketFrame(socket, 0xA, payload.substr(0, 125));
                 }
             }
@@ -1099,9 +1204,8 @@ void websocketSession(SOCKET socket) {
             break;
         }
     }
-    unsubscribeWebsocket(socket);
+    writer.request_stop();
     shutdown(socket, SD_BOTH);
-    closesocket(socket);
 }
 
 void handleSmtc(SOCKET socket, const HttpRequest& request) {
@@ -1113,6 +1217,8 @@ void handleSmtc(SOCKET socket, const HttpRequest& request) {
         return;
     }
     if (request.path == "/nicencm/smtc/poll") {
+        Slot poll(g_polls, 8);
+        if (!poll.acquired) { respond(socket, 503, type, "{}"); return; }
         respond(socket, 200, type, smtc::poll(state.owner));
         return;
     }
@@ -1146,6 +1252,8 @@ void handleDesktopLyrics(SOCKET socket, const HttpRequest& request) {
         return;
     }
     if (request.path == "/nicencm/desktop-lyrics/poll") {
+        Slot poll(g_polls, 8);
+        if (!poll.acquired) { respond(socket, 503, type, "{}"); return; }
         respond(socket, 200, type, desktop_lyrics::poll(state.owner));
         return;
     }
@@ -1253,7 +1361,7 @@ bool fullscreenFrame(bool enter) {
     return true;
 }
 
-void handleClient(SOCKET socket, bool internalBridge) {
+void handleClient(SOCKET socket, bool internalBridge, uint64_t generation) {
     try {
     DWORD timeout = 5000;
     setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO,
@@ -1335,14 +1443,16 @@ void handleClient(SOCKET socket, bool internalBridge) {
               respond(socket, 200, "application/json; charset=utf-8", R"({"ok":true})");
             }
         } else if (!internalBridge && request.path == "/api/ws/lyric" && request.method == "GET") {
-            if (!g_webApi.load()) {
+            Slot stream(g_streams, 16);
+            if (!stream.acquired) {
+                respond(socket, 503, "application/json; charset=utf-8", "{}");
+            } else if (!g_webApi.load() || generation != g_apiGeneration.load()) {
                 respond(socket, 403, "application/json; charset=utf-8", disabled());
             } else if (lower(headerValue(request.headers, "upgrade")) != "websocket" ||
                        !websocketUpgrade(socket, request)) {
                 respond(socket, 400, "application/json; charset=utf-8", badRequest());
             } else {
-                websocketSession(socket);
-                return;
+                websocketSession(socket, generation);
             }
         } else if (!internalBridge && request.path.rfind("/api/", 0) == 0 && request.method == "GET") {
             if (!g_webApi.load()) {
@@ -1467,11 +1577,7 @@ void start(HMODULE module) {
                 Sleep(20);
                 continue;
             }
-            try {
-                std::thread(handleClient, client, true).detach();
-            } catch (...) {
-                closesocket(client);
-            }
+            acceptClient(client, true, 0);
         }
     }).detach();
 }

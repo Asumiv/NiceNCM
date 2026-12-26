@@ -261,8 +261,8 @@
         url: url,
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        // A timed-out comment may already have reached the server.
-        retryCount: path.startsWith("/api/resource/comments/") ? 0 : 3,
+        // The server may already have committed a write when its reply is lost.
+        retryCount: isMutatingPath(path) ? 0 : 3,
         isDecrypt: true,
         isXeapi: xeapi,
         body: body

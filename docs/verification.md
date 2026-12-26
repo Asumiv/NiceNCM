@@ -11,7 +11,7 @@ npm run build:js
 npm test
 ```
 
-覆盖 7 个测试套件：
+覆盖 8 个测试套件：
 
 - `test/framework.test.mjs`：DOM 就绪顺序、插件失败隔离与重试、停用开关与生命周期事件；
 - `test/runtime.test.mjs`：插件清单校验、本地插件加载/隔离、目标页过滤与 `build/runtime.js` 一致性；
@@ -19,12 +19,13 @@ npm test
 - `test/sdk.test.mjs`：SDK v1.0 公开契约（含只读 `sdk.listening` 与 `sdk.recentTracks`）、加密接口、歌单新建/删除/收藏闭环、歌词与逐字解析、播放会话状态机、SMTC、动态内部桥接端口与可配置 NowPlaying 端口、自定义快捷键录制与防冲突、托盘菜单、迷你播放器、窗口圆角/8 向缩放、可交互听歌报告、评论、音乐网盘、Apple Music 听歌报告与外观细项设置及 Spotify 主题同步；
 - `test/lyrics-fallback.test.mjs`：原版在线/网盘缺失歌词与主题歌词的 LRCLIB 补全、404 负缓存与 429 退避；
 - `test/update-check.test.mjs`：GitHub Release API、SemVer 比较、Atom 回退、限流冷却与安全打开链接；
+- `test/now-playing.test.mjs` 覆盖断线重试、最新状态补发、歌词降级和关闭服务后的迟到响应。
 - `test/native.test.mjs`：`msimg32.dll` 导出名与序号与系统 DLL 完全一致。
 
 ### Windows 原生 C++ 测试与安装器构建
 
 ```powershell
-.\build.ps1 --check-plugins --check-updates --check-window-frame --check-chinese-text --check-desktop-lyrics
+.\build.ps1 --check-now-playing --check-plugins --check-updates --check-window-frame --check-chinese-text --check-desktop-lyrics
 ```
 
 - 以 `/W3` 零警告编译 MinHook 1.3.4、以 `/W4 /WX` 严格零警告编译 `native/*.cpp` 并链接 `build/msimg32.dll`；

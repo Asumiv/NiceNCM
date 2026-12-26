@@ -107,6 +107,7 @@
       ++revision; publish(); return snapshot();
     }
     var nextSongId = null;
+    var previousSelection = null;
     function moveQueue(from, to) {
       check();
       if (![from, to].every(i => Number.isInteger(i) && i >= 0 && i < queue.length))
@@ -144,12 +145,19 @@
       var selected = cloneSong(value);
       if (settings.loadMore !== undefined && settings.loadMore !== null && typeof settings.loadMore !== "function")
         throw new TypeError("loadMore must be a function");
+      if (settings.shuffle !== undefined && typeof settings.shuffle !== "boolean")
+        throw new TypeError("shuffle must be boolean");
+      const oldHandle = playback.getState().playId;
+      if (!previousSelection || previousSelection.handle !== oldHandle) {
+        previousSelection = oldHandle ? { handle: oldHandle, song, queue, canonicalQueue, source,
+          loadMore, shuffle, nextSongId, resumeAt } : null;
+      }
       if (settings.queue) {
         nextSongId = null;
         source = settings.source || null; loadMore = settings.loadMore || null;
-        if (loadMore) shuffle = false;
+        shuffle = loadMore ? false : (settings.shuffle ?? shuffle);
         replaceQueue(settings.queue);
-      }
+      } else if (settings.shuffle !== undefined) setShuffle(settings.shuffle);
       if (!queue.some(function (item) { return String(item.id) === String(selected.id); })) {
         canonicalQueue = Object.freeze(canonicalQueue.concat([selected]));
         queue = Object.freeze(queue.concat([selected]));
@@ -163,13 +171,17 @@
         if (disposed || current !== version) throw new Error("Playback was cancelled");
         await playback.play(song.localPath ? song : song.id, { level: settings.level || options.defaultLevel || "standard", startPosition: resumeAt });
       } catch (cause) {
+        if (!disposed && current === version && previousSelection &&
+            playback.getState().playId === previousSelection.handle) {
+          ({ song, queue, canonicalQueue, source, loadMore, shuffle, nextSongId, resumeAt } = previousSelection);
+        }
         if (!disposed && current === version && previousRestored !== null && settings.startPosition === previousRestored) {
           restoredPosition = previousRestored;
           resumeAt = previousRestored;
         }
         throw cause;
       }
-      finally { if (!disposed && current === version) { loading = false; nativeState = playback.getState(); publish(); } }
+      finally { if (!disposed && current === version) { previousSelection = null; loading = false; nativeState = playback.getState(); publish(); } }
       return snapshot();
     }
     async function stop(options) { check(); ++revision; ++version; loading = false; await playback.stop(options); return snapshot(); }

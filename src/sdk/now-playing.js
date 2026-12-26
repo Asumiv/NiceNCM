@@ -26,6 +26,7 @@
   var lyricSongId = null;
   var lyricRequested = false;
   var lyricVersion = 0;
+  var localKey = null, localSequence = 0;
   var lastTrackSong = null, lastTrackDuration = null, lastTrack = null;
   var serializedTrack = null, trackJson = "", serializedLyric = null, lyricJson = "";
   var lastPublication = null;
@@ -49,8 +50,8 @@
   function durationSeconds(song, playback) {
     var duration = Number(playback && playback.duration);
     if (!Number.isFinite(duration) || duration <= 0) {
-      duration = Number(song && (song.dt !== undefined ? song.dt : song.duration));
-      if (duration > 10000) duration /= 1000;
+      // Song metadata uses milliseconds, native playback uses seconds.
+      duration = Number(song && (song.dt ?? song.duration)) / 1000;
     }
     return Math.max(0, Math.round(Number.isFinite(duration) ? duration : 0));
   }
@@ -65,10 +66,6 @@
     return song && (song.al || song.album) || {};
   }
   function cover(song) {
-    try {
-      if (namespace._localMusic && namespace._localMusic.isLocal(song))
-        return namespace._localMusic.getArtwork(song) || "";
-    } catch (_) {}
     var value = album(song);
     return value && (value.picUrl || value.pic || value.cover) || song && song.cover || "";
   }
@@ -82,15 +79,19 @@
     var song = snapshot.song, playback = snapshot.playback || {};
     var duration = durationSeconds(song, playback);
     if (song === lastTrackSong && duration === lastTrackDuration) return lastTrack;
+    // Both the internal local ID and the artwork URI contain the file path.
+    // Keep them private; consumers only need a per-track change indicator.
+    var local = !!song.localPath || String(song.id).startsWith("local:");
+    if (local && localKey !== song.id) { localKey = song.id; ++localSequence; }
     var track = {
       author: artists(song),
       title: String(song.name || song.title || ""),
       album: String(album(song).name || ""),
-      cover: cover(song),
+      cover: local ? "" : cover(song),
       duration: duration,
       durationHuman: formatTime(duration),
-      url: typeof song.url === "string" ? song.url : "",
-      id: String(song.id),
+      url: !local && typeof song.url === "string" ? song.url : "",
+      id: local ? "local:" + localSequence : String(song.id),
       isVideo: !!(song.mv || song.mvid),
       isAdvertisement: !!song.advertisement,
       inLibrary: !!song.inLibrary
@@ -236,6 +237,7 @@
     latestLyric = emptyLyric;
     latestTrack = emptyTrack; latestPlayer = emptyPlayer; latestProgress = emptyProgress;
     lyricSongId = null;
+    localKey = null;
     lyricRequested = false;
     ++lyricVersion;
     lastTrackSong = lastTrack = serializedTrack = serializedLyric = lastPublication = null;

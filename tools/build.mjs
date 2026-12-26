@@ -216,6 +216,21 @@ function main() {
 
   if (!existsSync(outputDll)) throw new Error('build/msimg32.dll was not produced.');
   console.log(`[NiceNCM] Built ${outputDll} (${statSync(outputDll).size} bytes)`);
+  if (process.argv.includes('--check-now-playing')) {
+    const check = join(buildDirectory, 'now-playing-test.exe');
+    const object = join(objDirectory, 'now-playing-test.obj');
+    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
+      join(root, 'test', 'now-playing-native.cpp')], 'now-playing-test'), 'compile NowPlaying fixtures');
+    const dependencies = ['log', 'plugins', 'desktop_lyrics', 'smtc', 'update_check', 'window_frame'];
+    ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, object,
+      ...dependencies.map(name => join(objDirectory, name + '.obj')),
+      'user32.lib', 'gdi32.lib', 'd2d1.lib', 'dwrite.lib', 'dwmapi.lib', 'ws2_32.lib',
+      'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib', 'shell32.lib', 'ole32.lib'],
+      'now-playing-test-link'), 'link NowPlaying fixtures');
+    const result = runTool(check, [], 'now-playing-test-run');
+    ensureSuccess(result, 'NowPlaying fixtures');
+    console.log(result.stdout.trim());
+  }
   if (process.argv.includes('--check-plugins')) {
     const check = join(buildDirectory, 'plugins-test.exe');
     const obj = join(objDirectory, 'plugins-test.obj');

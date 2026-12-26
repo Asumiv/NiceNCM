@@ -143,6 +143,8 @@ sdk.settings.setPlayback({ reportPlayback: false });
 已有 WebSocket，关闭文件输出会删除生成的输出文件。
 
 - **网页 API**
+  - 本地歌曲的 `track.id` 使用临时标识，切换文件或重启后可能变化。`cover` 和 `url` 留空，避免传出本地路径。
+  - 单次发布上限为 512 KiB。超过上限时依次省略逐字歌词、翻译、普通歌词，优先保留歌曲信息和进度。
   - `GET /api/query`：`{ player, track }`
   - `GET /api/query/player`、`/api/query/track`、`/api/query/progress`、`/api/lyric`
   - `GET /api/query/hasSong`、`/api/query/isConnected`

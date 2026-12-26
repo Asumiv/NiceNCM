@@ -60,7 +60,8 @@
         ...(root.__NiceNCMToken ? { "X-NiceNCM-Token": root.__NiceNCMToken } : {}) },
       body: JSON.stringify(payload), signal: controller ? controller.signal : undefined
     }).then(function (response) {
-      if (!response.ok) throw new Error("NowPlaying service returned " + response.status);
+      if (!response.ok) throw Object.assign(new Error("NowPlaying service returned " + response.status),
+        { status: response.status });
       return response.json().catch(function () { return null; });
     });
     return Promise.race([job, timeoutJob]).finally(function () { root.clearTimeout(timer); });
@@ -71,19 +72,59 @@
     notify();
     scheduleRetry();
   }
+  // Match the native reader's 512 KiB budget, including JSON escaping and UTF-8.
+  // Cache the reduced lyric so progress updates don't repeatedly encode a huge song.
+  var lastLargeLyric, reducedLyric;
+  function fitPayload(payload) {
+    if (payload.lyric === lastLargeLyric) payload.lyric = reducedLyric;
+    var size = payload.lyric.length + payload.combined.length + payload.track.length +
+      payload.player.length + payload.progress.length;
+    // JSON string escaping expands a UTF-16 code unit to at most six bytes.
+    if (size * 6 + 128 <= 512 * 1024 || typeof TextEncoder === "undefined") return;
+    function fits() { return new TextEncoder().encode(JSON.stringify(payload)).length <= 512 * 1024; }
+    if (fits()) return;
+    var original = payload.lyric;
+    try {
+      var lyric = JSON.parse(original);
+      lyric.karaokeLyric = ""; lyric.hasKaraokeLyric = false;
+      payload.lyric = JSON.stringify(lyric);
+      if (!fits()) {
+        lyric.translatedLyric = ""; lyric.hasTranslatedLyric = false;
+        payload.lyric = JSON.stringify(lyric);
+      }
+      if (!fits()) payload.lyric = "{}";
+    } catch (_) { payload.lyric = "{}"; }
+    lastLargeLyric = original;
+    reducedLyric = payload.lyric;
+  }
   function flush() {
-    if (sending || !pending || !enabled || !state.available) return;
+    if (sending || configuring || !pending || !enabled || !state.available) return;
+    var version = configVersion;
     var payload = pending;
     pending = null;
     sending = true;
+    fitPayload(payload);
     request("publish", payload, 3500).then(function (result) {
+      if (version !== configVersion) return;
       if (!result || result.ok !== true) throw new Error("NowPlaying service rejected the update");
       state.available = true;
       state.lastError = null;
       retryDelay = 5000;
       cancelRetry();
     }).catch(function (error) {
-      pending = null;
+      if (version !== configVersion) return;
+      if (error.status === 413 && payload.lyric && payload.lyric !== "{}") {
+        lastLargeLyric = payload.lyric;
+        reducedLyric = "{}";
+        if (!pending) pending = Object.assign({}, payload, { lyric: "{}" });
+        return;
+      }
+      if (error.status >= 400 && error.status < 500 && ![403, 408, 429].includes(error.status)) {
+        state.lastError = error.message;
+        notify();
+        return;
+      }
+      if (!pending) pending = payload;
       failure(error);
     }).finally(function () {
       sending = false;
@@ -127,6 +168,7 @@
     }).finally(function () {
       configuring = false;
       if (version !== configVersion) configureNowPlayingService(state.webApi, state.fileOutput, state.webApiPort);
+      else if (enabled && !state.available) scheduleRetry();
       else if (enabled && state.available && pending) schedule();
       notify();
     });

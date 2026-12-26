@@ -7,7 +7,7 @@
   "description": "NiceNCM 的 msimg32 代理、CEF Hook、音乐 SDK、Spotify/Apple Music 主题界面与 JavaScript 插件框架",
   "scripts": {
     "build:js": "node tools/build-js.mjs",
-    "test": "node --test --test-isolation=none test/framework.test.mjs test/runtime.test.mjs test/plugin-api.test.mjs test/sdk.test.mjs test/lyrics-fallback.test.mjs test/update-check.test.mjs test/native.test.mjs",
-    "test:native": "node tools/build.mjs --check-plugins --check-updates --check-window-frame --check-chinese-text --check-desktop-lyrics"
+    "test": "node --test --test-isolation=none test/framework.test.mjs test/runtime.test.mjs test/plugin-api.test.mjs test/sdk.test.mjs test/lyrics-fallback.test.mjs test/update-check.test.mjs test/native.test.mjs test/now-playing.test.mjs",
+    "test:native": "node tools/build.mjs --check-now-playing --check-plugins --check-updates --check-window-frame --check-chinese-text --check-desktop-lyrics"
   }
 }
