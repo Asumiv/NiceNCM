@@ -579,7 +579,7 @@
     if (!keyListenerBound && root.addEventListener) {
       keyListenerBound = true;
       root.addEventListener('keydown', event => {
-        const shortcuts = ns._appShortcuts;
+        const shortcuts = app._appShortcuts;
         const hit = shortcuts ? shortcuts.matches('desktopLyrics', event)
           : (event.code === 'KeyL' && event.ctrlKey && event.shiftKey && !event.altKey);
         if (hit && !event.repeat && boundPlayer && !root.document?.fullscreenElement) {

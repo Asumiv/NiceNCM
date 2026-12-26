@@ -13,6 +13,12 @@ struct WordTiming {
     long long endMs{};
 };
 
+struct WordMotion {
+    float fill{};  // 0..1 fill progress across the word
+    float lift{};  // 0..N upward float offset in DIPs
+    float glow{};  // 0..1 active singing bloom intensity
+};
+
 struct State {
     long long owner{};
     long long sequence{};
@@ -42,6 +48,9 @@ struct State {
 
 // Parse compact "start,len,startMs,endMs;..." word timing encoding.
 std::vector<WordTiming> parseWordTimings(const std::string& encoded, size_t maxTextLen);
+
+// Compute per-word fill sweep, upward float (DIPs), and soft active glow at nowMs.
+WordMotion computeWordMotion(long long startMs, long long endMs, double nowMs, float fontSize);
 
 // Parse "#RRGGBB" or "#RGB" hex color into 0..255 RGB channels.
 bool parseHexColor(const std::string& hex, uint8_t& r, uint8_t& g, uint8_t& b);

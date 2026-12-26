@@ -40,6 +40,26 @@ int main() {
     require(words[2].startChar == 4 && words[2].charCount == 2 && words[2].startMs == 2200 && words[2].endMs == 2600,
             "third word timing clamps charCount to text length");
 
+    // Verify per-word float-up motion physics.
+    const WordMotion beforeWord = computeWordMotion(1000, 1500, 950.0, 32.0f);
+    require(beforeWord.fill == 0.0f && beforeWord.lift == 0.0f && beforeWord.glow == 0.0f,
+            "unsung word rests at baseline with zero fill and glow");
+    const WordMotion midWord = computeWordMotion(1000, 1500, 1250.0, 32.0f);
+    require(midWord.fill > 0.45f && midWord.fill < 0.55f && midWord.lift > 2.0f && midWord.glow > 0.5f,
+            "active singing word fills halfway, lifts upward, and glows");
+    const WordMotion afterWord = computeWordMotion(1000, 1500, 2000.0, 32.0f);
+    require(afterWord.fill == 1.0f && afterWord.lift > 2.0f && afterWord.lift < midWord.lift && afterWord.glow == 0.0f,
+            "completed word settles at elevated baseline without active peak glow");
+    // Short syllable keeps gliding smoothly past endMs instead of snapping.
+    const WordMotion shortAtEnd = computeWordMotion(1000, 1080, 1080.0, 32.0f);
+    const WordMotion shortSettled = computeWordMotion(1000, 1080, 1300.0, 32.0f);
+    require(shortAtEnd.fill == 1.0f && shortAtEnd.lift > 0.5f && shortSettled.lift > shortAtEnd.lift * 0.7f,
+            "short syllable glides smoothly into lifted state");
+    // Held note boosts peak lift and bloom.
+    const WordMotion heldMid = computeWordMotion(1000, 2200, 1600.0, 32.0f);
+    require(heldMid.glow > midWord.glow && heldMid.lift > midWord.lift,
+            "held syllable gets stronger upward peak and bloom");
+
     State show;
     show.owner = 1001;
     show.sequence = 1;

@@ -43,14 +43,51 @@ constexpr UINT_PTR kTimerFrame = 1;
 constexpr UINT_PTR kTimerLockProbe = 2;
 constexpr UINT_PTR kTimerWatchdog = 3;
 
-constexpr float kDefaultWidthDip = 780.0f;
-constexpr float kToolbarHeightDip = 34.0f;
-constexpr float kCardRadiusDip = 16.0f;
-constexpr float kUnlockWidthDip = 82.0f;
-constexpr float kUnlockHeightDip = 30.0f;
+constexpr float kDefaultWidthDip = 820.0f;
+constexpr float kToolbarHeightDip = 36.0f;
+constexpr float kToolbarPillRadiusDip = 16.0f;
+constexpr float kUnlockWidthDip = 92.0f;
+constexpr float kUnlockHeightDip = 32.0f;
 
 constexpr int kMinFontSize = 20;
 constexpr int kMaxFontSize = 52;
+
+float easeOutCubic(float t) {
+    const float c = std::clamp(t, 0.0f, 1.0f);
+    const float inv = 1.0f - c;
+    return 1.0f - inv * inv * inv;
+}
+
+bool isSplittableCjkChar(wchar_t ch) {
+    return (ch >= 0x3400 && ch <= 0x4DBF) ||
+           (ch >= 0x4E00 && ch <= 0x9FFF) ||
+           (ch >= 0xF900 && ch <= 0xFAFF) ||
+           (ch >= 0x3040 && ch <= 0x30FF) ||
+           (ch >= 0xAC00 && ch <= 0xD7AF);
+}
+
+bool isAllWhitespace(const std::wstring& s) {
+    for (wchar_t ch : s) {
+        if (ch != L' ' && ch != L'\t' && ch != L'\r' && ch != L'\n' && ch != 0x3000) return false;
+    }
+    return true;
+}
+
+uint64_t hashWordTimings(const std::vector<WordTiming>& words) {
+    uint64_t h = 14695981039346656037ULL;
+    auto mix = [&](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    mix(static_cast<uint64_t>(words.size()));
+    for (const auto& w : words) {
+        mix(static_cast<uint64_t>(w.startChar));
+        mix(static_cast<uint64_t>(w.charCount));
+        mix(static_cast<uint64_t>(w.startMs));
+        mix(static_cast<uint64_t>(w.endMs));
+    }
+    return h;
+}
 
 enum class ButtonId {
     None = -1,
@@ -128,7 +165,7 @@ D2D1_COLOR_F makeLuminousAccent(const std::string& hex, const std::string& theme
     uint8_t r = 30, g = 215, b = 96;
     if (!parseHexColor(hex, r, g, b)) {
         if (theme == "apple") {
-            r = 250; g = 75; b = 104;
+            r = 250; g = 56; b = 88;
         } else {
             r = 30; g = 215; b = 96;
         }
@@ -136,15 +173,37 @@ D2D1_COLOR_F makeLuminousAccent(const std::string& hex, const std::string& theme
     float rf = r / 255.0f;
     float gf = g / 255.0f;
     float bf = b / 255.0f;
-    // Boost dark accent colors (e.g. light-mode blue/green) so desktop lyrics stay luminous over dark halos.
+    // Keep dark accents luminous on dark wallpapers while preserving rich saturation on pure white pages.
     const float lum = 0.2126f * rf + 0.7152f * gf + 0.0722f * bf;
-    if (lum < 0.42f) {
-        const float lift = std::clamp((0.46f - lum) * 1.15f, 0.0f, 0.55f);
+    if (lum < 0.34f) {
+        const float lift = std::clamp((0.38f - lum) * 0.92f, 0.0f, 0.42f);
         rf = rf + (1.0f - rf) * lift;
         gf = gf + (1.0f - gf) * lift;
         bf = bf + (1.0f - bf) * lift;
+    } else if (lum > 0.80f) {
+        // Slightly deepen near-white accents so sung lyrics still contrast clearly against white unsung text.
+        const float shade = std::clamp((lum - 0.78f) * 1.1f, 0.0f, 0.24f);
+        rf *= (1.0f - shade);
+        gf *= (1.0f - shade);
+        bf *= (1.0f - shade);
     }
     return D2D1::ColorF(rf, gf, bf, 1.0f);
+}
+
+D2D1_COLOR_F makeHighlightTopColor(const D2D1_COLOR_F& accent, float alpha) {
+    return D2D1::ColorF(
+        accent.r + (1.0f - accent.r) * 0.26f,
+        accent.g + (1.0f - accent.g) * 0.26f,
+        accent.b + (1.0f - accent.b) * 0.26f,
+        alpha);
+}
+
+D2D1_COLOR_F makeHighlightBottomColor(const D2D1_COLOR_F& accent, float alpha) {
+    return D2D1::ColorF(
+        std::clamp(accent.r * 0.94f, 0.0f, 1.0f),
+        std::clamp(accent.g * 0.94f, 0.0f, 1.0f),
+        std::clamp(accent.b * 0.94f, 0.0f, 1.0f),
+        alpha);
 }
 
 struct DibSurface {
@@ -262,6 +321,7 @@ public:
         }
         mainSurface_.release();
         unlockSurface_.release();
+        wordCache_.clear();
         renderTarget_.Reset();
         dwriteFactory_.Reset();
         d2dFactory_.Reset();
@@ -287,6 +347,7 @@ public:
         const int prevFont = state_.fontSize;
         const bool prevRoma = !state_.romaText.empty();
         const bool prevSub = !state_.subText.empty();
+        const std::wstring prevMain = state_.mainText;
         const bool wantReset = next.resetPosition;
         const bool incomingPos = next.hasPosition;
         const int incomingX = next.posX;
@@ -296,6 +357,9 @@ public:
         state_.fontSize = std::clamp(state_.fontSize, kMinFontSize, kMaxFontSize);
         anchorPosMs_ = state_.positionMs;
         anchorAt_ = Clock::now();
+        if (!wasVisible || prevMain != state_.mainText) {
+            lineChangedAt_ = Clock::now();
+        }
 
         dpiScale_ = windowDpiScale(hwnd_);
         const int newWidthPx = computePixelWidth();
@@ -395,11 +459,11 @@ private:
 
     int computePixelHeight() const {
         const float font = static_cast<float>(std::clamp(state_.fontSize, kMinFontSize, kMaxFontSize));
-        const float romaH = state_.romaText.empty() ? 0.0f : (font * 0.50f + 4.0f);
-        const float mainH = font * 1.38f;
-        const float subH = font * 0.72f + 8.0f;  // Reserve steady 2nd-line space to prevent vertical jitter.
-        const float dipH = kToolbarHeightDip + 8.0f + romaH + mainH + subH + 14.0f;
-        return std::max(108, static_cast<int>(std::lround(dipH * dpiScale_)));
+        const float romaH = state_.romaText.empty() ? 0.0f : (font * 0.46f + 6.0f);
+        const float mainH = font * 1.42f + 8.0f;
+        const float subH = font * 0.68f + 10.0f;  // Reserve steady 2nd-line space to prevent vertical jitter.
+        const float dipH = kToolbarHeightDip + 6.0f + romaH + mainH + subH + 14.0f;
+        return std::max(116, static_cast<int>(std::lround(dipH * dpiScale_)));
     }
 
     void placeDefaultBottomCenter() {
@@ -439,12 +503,25 @@ private:
         if (!locked) hideUnlockPill();
     }
 
+    bool isLineEntering() const {
+        if (lineChangedAt_ == Clock::time_point{}) return false;
+        const auto elapsedMs = std::chrono::duration<double, std::milli>(Clock::now() - lineChangedAt_).count();
+        return elapsedMs >= 0.0 && elapsedMs < 240.0;
+    }
+
+    float lineEnterProgress() const {
+        if (lineChangedAt_ == Clock::time_point{}) return 1.0f;
+        const auto elapsedMs = std::chrono::duration<double, std::milli>(Clock::now() - lineChangedAt_).count();
+        return easeOutCubic(static_cast<float>(elapsedMs / 210.0));
+    }
+
     void updateTimers() {
         if (!hwnd_ || !visible_) return;
         const bool animatingHover = (!state_.locked) &&
             ((hovered_ && hoverAlpha_ < 0.995f) || (!hovered_ && hoverAlpha_ > 0.005f));
         const bool animatingWords = state_.playing && !state_.words.empty();
-        if (animatingHover || animatingWords) {
+        const bool animatingLine = isLineEntering();
+        if (animatingHover || animatingWords || animatingLine) {
             if (!frameTimerOn_) {
                 SetTimer(hwnd_, kTimerFrame, 16, nullptr);
                 frameTimerOn_ = true;
@@ -541,7 +618,7 @@ private:
         DWRITE_TEXT_METRICS metrics{};
         if (autoShrink && SUCCEEDED(layout->GetMetrics(&metrics)) && metrics.width > maxWidth && maxWidth > 40.0f) {
             const float ratio = maxWidth / metrics.width;
-            const float shrunk = std::max(14.0f, std::max(fontSize * 0.64f, fontSize * ratio));
+            const float shrunk = std::max(14.0f, std::max(fontSize * 0.58f, fontSize * ratio));
             if (shrunk < fontSize - 0.5f) {
                 auto smaller = build(shrunk);
                 if (smaller) {
@@ -566,80 +643,265 @@ private:
         return true;
     }
 
-    float computeKaraokeSweepX(IDWriteTextLayout* layout, size_t textLen, double nowPosMs) const {
-        if (!layout || state_.words.empty() || textLen == 0) return -1.0f;
-        DWRITE_TEXT_METRICS metrics{};
-        if (FAILED(layout->GetMetrics(&metrics))) return -1.0f;
+    struct CachedWordSegment {
+        ComPtr<IDWriteTextLayout> layout;
+        float left{};
+        float width{};
+        float baselineAdjust{};
+        long long startMs{};
+        long long endMs{};
+        bool hasTiming{};
+        bool whitespace{};
+    };
 
-        if (nowPosMs <= static_cast<double>(state_.words.front().startMs)) {
-            return metrics.left;
+    struct WordLineCache {
+        std::wstring text;
+        float requestedFont{};
+        float actualFont{};
+        float maxWidth{};
+        uint64_t wordsHash{};
+        bool perWordReady{};
+        ComPtr<IDWriteTextLayout> masterLayout;
+        std::vector<CachedWordSegment> segments;
+
+        void clear() {
+            text.clear();
+            requestedFont = 0.0f;
+            actualFont = 0.0f;
+            maxWidth = 0.0f;
+            wordsHash = 0;
+            perWordReady = false;
+            masterLayout.Reset();
+            segments.clear();
         }
-        if (nowPosMs >= static_cast<double>(state_.words.back().endMs)) {
-            return metrics.left + metrics.width + 2.0f;
+    };
+
+    bool ensureWordLineCache(const std::wstring& text, float fontSize, float maxWidth) {
+        const uint64_t wHash = hashWordTimings(state_.words);
+        if (wordCache_.masterLayout &&
+            wordCache_.text == text &&
+            std::abs(wordCache_.requestedFont - fontSize) < 0.01f &&
+            std::abs(wordCache_.maxWidth - maxWidth) < 0.5f &&
+            wordCache_.wordsHash == wHash) {
+            return true;
         }
 
-        auto rightEdgeOf = [&](const WordTiming& w) -> float {
-            if (w.charCount == 0 || w.startChar >= textLen) return metrics.left;
-            const UINT32 lastPos = static_cast<UINT32>(
-                std::min<size_t>(textLen - 1, static_cast<size_t>(w.startChar) + w.charCount - 1));
-            FLOAT x = 0.0f, y = 0.0f;
-            DWRITE_HIT_TEST_METRICS hm{};
-            if (SUCCEEDED(layout->HitTestTextPosition(lastPos, TRUE, &x, &y, &hm))) return x;
-            return metrics.left;
-        };
+        wordCache_.clear();
+        ComPtr<IDWriteTextLayout> master;
+        float actualFont = fontSize;
+        if (!createTextLayout(text, fontSize, DWRITE_FONT_WEIGHT_BOLD,
+                              maxWidth, fontSize * 1.85f, true, master, actualFont)) {
+            return false;
+        }
 
-        auto leftEdgeOf = [&](const WordTiming& w) -> float {
-            if (w.startChar >= textLen) return metrics.left + metrics.width;
-            FLOAT x = 0.0f, y = 0.0f;
-            DWRITE_HIT_TEST_METRICS hm{};
-            if (SUCCEEDED(layout->HitTestTextPosition(w.startChar, FALSE, &x, &y, &hm))) return x;
-            return metrics.left;
-        };
+        wordCache_.text = text;
+        wordCache_.requestedFont = fontSize;
+        wordCache_.actualFont = actualFont;
+        wordCache_.maxWidth = maxWidth;
+        wordCache_.wordsHash = wHash;
+        wordCache_.masterLayout = master;
 
-        float lastDoneX = metrics.left;
-        for (const auto& w : state_.words) {
-            if (nowPosMs >= static_cast<double>(w.endMs)) {
-                lastDoneX = std::max(lastDoneX, rightEdgeOf(w));
+        if (state_.words.empty() || text.empty()) return true;
+
+        DWRITE_TEXT_METRICS masterMetrics{};
+        if (FAILED(master->GetMetrics(&masterMetrics)) || masterMetrics.width > maxWidth + 1.5f) {
+            // Very long trimmed lines fall back cleanly to the single master layout.
+            return true;
+        }
+
+        DWRITE_LINE_METRICS masterLine{};
+        UINT32 lineCount = 0;
+        const bool hasMasterBaseline = SUCCEEDED(master->GetLineMetrics(&masterLine, 1, &lineCount)) && lineCount >= 1;
+        const float masterBaseline = hasMasterBaseline ? masterLine.baseline : 0.0f;
+
+        ComPtr<IDWriteTextFormat> segFmt;
+        if (FAILED(dwriteFactory_->CreateTextFormat(
+                L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_BOLD,
+                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                actualFont, L"zh-CN", segFmt.GetAddressOf()))) {
+            return true;
+        }
+        segFmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+        segFmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        segFmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+
+        std::vector<WordTiming> sorted = state_.words;
+        std::stable_sort(sorted.begin(), sorted.end(), [](const WordTiming& a, const WordTiming& b) {
+            return a.startChar < b.startChar;
+        });
+
+        struct RawSeg {
+            size_t start;
+            size_t len;
+            long long startMs;
+            long long endMs;
+            bool hasTiming;
+        };
+        std::vector<RawSeg> rawSegs;
+        rawSegs.reserve(sorted.size() + 4);
+
+        size_t cursor = 0;
+        long long lastStartMs = sorted.front().startMs;
+        long long lastEndMs = sorted.front().endMs;
+        for (const auto& w : sorted) {
+            const size_t s = std::max(cursor, static_cast<size_t>(w.startChar));
+            const size_t e = std::min(text.size(), static_cast<size_t>(w.startChar) + w.charCount);
+            if (e <= s) continue;
+            if (s > cursor) {
+                rawSegs.push_back({cursor, s - cursor, lastStartMs, lastEndMs, true});
+            }
+            const size_t segLen = e - s;
+            bool canSplitCjk = segLen > 1 && segLen <= 24;
+            if (canSplitCjk) {
+                for (size_t k = s; k < e; ++k) {
+                    if (!isSplittableCjkChar(text[k])) {
+                        canSplitCjk = false;
+                        break;
+                    }
+                }
+            }
+            if (canSplitCjk) {
+                const double totalDur = static_cast<double>(std::max<long long>(1, w.endMs - w.startMs));
+                for (size_t k = 0; k < segLen; ++k) {
+                    const long long subStart = w.startMs + static_cast<long long>(std::llround(totalDur * static_cast<double>(k) / static_cast<double>(segLen)));
+                    const long long subEnd = std::max(
+                        subStart + 1,
+                        w.startMs + static_cast<long long>(std::llround(totalDur * static_cast<double>(k + 1) / static_cast<double>(segLen))));
+                    rawSegs.push_back({s + k, 1, subStart, subEnd, true});
+                }
+            } else {
+                rawSegs.push_back({s, segLen, w.startMs, w.endMs, true});
+            }
+            cursor = e;
+            lastStartMs = w.startMs;
+            lastEndMs = w.endMs;
+        }
+        if (cursor < text.size()) {
+            rawSegs.push_back({cursor, text.size() - cursor, lastStartMs, lastEndMs, true});
+        }
+
+        wordCache_.segments.reserve(rawSegs.size());
+        for (const auto& rs : rawSegs) {
+            CachedWordSegment seg;
+            seg.startMs = rs.startMs;
+            seg.endMs = rs.endMs;
+            seg.hasTiming = rs.hasTiming;
+            const std::wstring piece = text.substr(rs.start, rs.len);
+            seg.whitespace = isAllWhitespace(piece);
+            if (seg.whitespace) {
+                wordCache_.segments.push_back(std::move(seg));
                 continue;
             }
-            if (nowPosMs < static_cast<double>(w.startMs)) {
-                return lastDoneX;
+
+            UINT32 hitCount = 0;
+            master->HitTestTextRange(static_cast<UINT32>(rs.start), static_cast<UINT32>(rs.len),
+                                     0.0f, 0.0f, nullptr, 0, &hitCount);
+            if (hitCount == 0) continue;
+            std::vector<DWRITE_HIT_TEST_METRICS> hits(hitCount);
+            if (FAILED(master->HitTestTextRange(static_cast<UINT32>(rs.start), static_cast<UINT32>(rs.len),
+                                                0.0f, 0.0f, hits.data(), hitCount, &hitCount)) || hitCount == 0) {
+                continue;
             }
-            const float x0 = leftEdgeOf(w);
-            const float x1 = rightEdgeOf(w);
-            const double span = std::max(1.0, static_cast<double>(w.endMs - w.startMs));
-            const double frac = std::clamp((nowPosMs - static_cast<double>(w.startMs)) / span, 0.0, 1.0);
-            return std::max(lastDoneX, x0 + static_cast<float>((x1 - x0) * frac));
+            float minLeft = hits[0].left;
+            float maxRight = hits[0].left + hits[0].width;
+            for (UINT32 i = 1; i < hitCount; ++i) {
+                minLeft = std::min(minLeft, hits[i].left);
+                maxRight = std::max(maxRight, hits[i].left + hits[i].width);
+            }
+            seg.left = minLeft;
+            seg.width = std::max(1.0f, maxRight - minLeft);
+
+            ComPtr<IDWriteTextLayout> segLayout;
+            if (FAILED(dwriteFactory_->CreateTextLayout(
+                    piece.c_str(), static_cast<UINT32>(piece.size()), segFmt.Get(),
+                    seg.width + 64.0f, actualFont * 1.85f, segLayout.GetAddressOf()))) {
+                wordCache_.segments.clear();
+                return true;
+            }
+            if (hasMasterBaseline) {
+                DWRITE_LINE_METRICS segLine{};
+                UINT32 segLineCount = 0;
+                if (SUCCEEDED(segLayout->GetLineMetrics(&segLine, 1, &segLineCount)) && segLineCount >= 1) {
+                    seg.baselineAdjust = masterBaseline - segLine.baseline;
+                }
+            }
+            seg.layout = std::move(segLayout);
+            wordCache_.segments.push_back(std::move(seg));
         }
-        return lastDoneX;
+        wordCache_.perWordReady = !wordCache_.segments.empty();
+        return true;
     }
 
-    void drawOutlinedText(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
-                          float x, float y, float haloRadius, float haloAlpha,
-                          ID2D1Brush* fillBrush) {
-        ComPtr<ID2D1SolidColorBrush> shadowBrush;
-        rt->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, haloAlpha * 0.78f), shadowBrush.GetAddressOf());
-        ComPtr<ID2D1SolidColorBrush> haloBrush;
-        rt->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, haloAlpha * 0.56f), haloBrush.GetAddressOf());
+    void drawSoftShadow(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
+                        float x, float y, float fontSize, float shadowAlpha) {
+        if (!layout || shadowAlpha <= 0.01f) return;
+        const float s = std::clamp(fontSize / 32.0f, 0.70f, 1.32f);
 
-        // Soft drop shadow for legibility on any wallpaper.
-        if (shadowBrush) {
-            rt->DrawTextLayout(D2D1::Point2F(x, y + haloRadius * 1.45f), layout, shadowBrush.Get());
-        }
-        // Subtle 8-way dark halo around glyphs so white/accent lyrics stay razor sharp on white pages too.
-        if (haloBrush) {
-            const float d = haloRadius;
-            const float diag = haloRadius * 0.72f;
-            const D2D1_POINT_2F offsets[8] = {
-                {-d, 0}, {d, 0}, {0, -d}, {0, d},
-                {-diag, -diag}, {diag, -diag}, {-diag, diag}, {diag, diag}
+        // Tier 1: Wide soft ambient shadow for separation over busy/colorful wallpapers.
+        ComPtr<ID2D1SolidColorBrush> wideBrush;
+        rt->CreateSolidColorBrush(D2D1::ColorF(0.02f, 0.03f, 0.05f, 0.11f * shadowAlpha), wideBrush.GetAddressOf());
+        if (wideBrush) {
+            const float rx = 1.95f * s;
+            const float dy = 1.45f * s;
+            const float ry = 1.35f * s;
+            const D2D1_POINT_2F ring[6] = {
+                {-rx, dy}, {rx, dy},
+                {-rx * 0.62f, dy - ry * 0.78f}, {rx * 0.62f, dy - ry * 0.78f},
+                {-rx * 0.62f, dy + ry * 0.95f}, {rx * 0.62f, dy + ry * 0.95f}
             };
-            for (const auto& o : offsets) {
-                rt->DrawTextLayout(D2D1::Point2F(x + o.x, y + o.y), layout, haloBrush.Get());
+            for (const auto& o : ring) {
+                rt->DrawTextLayout(D2D1::Point2F(x + o.x, y + o.y), layout, wideBrush.Get());
             }
         }
+
+        // Tier 2: Subpixel-tight dark charcoal contour around all edges so bright text stays crisp on pure white pages
+        // without creating a chunky blocky black outline.
+        ComPtr<ID2D1SolidColorBrush> contourBrush;
+        rt->CreateSolidColorBrush(D2D1::ColorF(0.03f, 0.04f, 0.07f, 0.27f * shadowAlpha), contourBrush.GetAddressOf());
+        if (contourBrush) {
+            const float r = 0.85f * s;
+            const float d = r * 0.71f;
+            const D2D1_POINT_2F contour[8] = {
+                {-r, 0.0f}, {r, 0.0f}, {0.0f, -r}, {0.0f, r},
+                {-d, -d}, {d, -d}, {-d, d}, {d, d}
+            };
+            for (const auto& o : contour) {
+                rt->DrawTextLayout(D2D1::Point2F(x + o.x, y + o.y), layout, contourBrush.Get());
+            }
+        }
+
+        // Tier 3: Grounded downward drop shadow for floating depth.
+        ComPtr<ID2D1SolidColorBrush> contactBrush;
+        rt->CreateSolidColorBrush(D2D1::ColorF(0.01f, 0.02f, 0.04f, 0.42f * shadowAlpha), contactBrush.GetAddressOf());
+        if (contactBrush) {
+            rt->DrawTextLayout(D2D1::Point2F(x, y + 1.45f * s), layout, contactBrush.Get());
+        }
+    }
+
+    void drawSoftShadowText(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
+                            float x, float y, float fontSize, float shadowAlpha,
+                            ID2D1Brush* fillBrush) {
+        drawSoftShadow(rt, layout, x, y, fontSize, shadowAlpha);
         if (fillBrush) {
             rt->DrawTextLayout(D2D1::Point2F(x, y), layout, fillBrush);
+        }
+    }
+
+    void drawActiveWordBloom(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
+                             float x, float y, float fontSize,
+                             const D2D1_COLOR_F& accentColor, float glowAlpha) {
+        if (!layout || glowAlpha <= 0.015f) return;
+        const float s = std::clamp(fontSize / 32.0f, 0.72f, 1.32f);
+        const float br = accentColor.r + (1.0f - accentColor.r) * 0.35f;
+        const float bg = accentColor.g + (1.0f - accentColor.g) * 0.35f;
+        const float bb = accentColor.b + (1.0f - accentColor.b) * 0.35f;
+        ComPtr<ID2D1SolidColorBrush> bloomBrush;
+        rt->CreateSolidColorBrush(D2D1::ColorF(br, bg, bb, 0.14f * glowAlpha), bloomBrush.GetAddressOf());
+        if (!bloomBrush) return;
+        const float d = 1.35f * s;
+        const D2D1_POINT_2F offsets[4] = {{-d, -d * 0.65f}, {d, -d * 0.65f}, {-d, d * 0.65f}, {d, d * 0.65f}};
+        for (const auto& o : offsets) {
+            rt->DrawTextLayout(D2D1::Point2F(x + o.x, y + o.y), layout, bloomBrush.Get());
         }
     }
 
@@ -755,42 +1017,111 @@ private:
         renderTarget_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         renderTarget_->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
 
-        const D2D1_ROUNDED_RECT cardRect = D2D1::RoundedRect(
-            D2D1::RectF(1.0f, 1.0f, dipW - 1.0f, dipH - 1.0f), kCardRadiusDip, kCardRadiusDip);
-
         if (!state_.locked) {
-            // Keep a minimal alpha=1/255 hit target over the card when unlocked so hover never flickers between glyphs.
-            const float bgAlpha = std::max(0.005f, hoverAlpha_ * (light ? 0.78f : 0.72f));
-            ComPtr<ID2D1SolidColorBrush> bgBrush;
-            const D2D1_COLOR_F bgCol = light
-                ? D2D1::ColorF(0.97f, 0.975f, 0.99f, bgAlpha)
-                : D2D1::ColorF(0.08f, 0.085f, 0.105f, bgAlpha);
-            renderTarget_->CreateSolidColorBrush(bgCol, bgBrush.GetAddressOf());
-            if (bgBrush) renderTarget_->FillRoundedRectangle(cardRect, bgBrush.Get());
+            // Keep an invisible 1/255 alpha hit-test surface when unlocked so hover/drag never flickers between letters.
+            ComPtr<ID2D1SolidColorBrush> hitBrush;
+            renderTarget_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f / 255.0f), hitBrush.GetAddressOf());
+            if (hitBrush) {
+                renderTarget_->FillRoundedRectangle(
+                    D2D1::RoundedRect(D2D1::RectF(0.0f, 0.0f, dipW, dipH), 20.0f, 20.0f), hitBrush.Get());
+            }
 
             if (hoverAlpha_ > 0.01f) {
-                ComPtr<ID2D1SolidColorBrush> borderBrush;
-                const D2D1_COLOR_F borderCol = light
-                    ? D2D1::ColorF(0.08f, 0.09f, 0.12f, 0.14f * hoverAlpha_)
-                    : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.15f * hoverAlpha_);
-                renderTarget_->CreateSolidColorBrush(borderCol, borderBrush.GetAddressOf());
-                if (borderBrush) renderTarget_->DrawRoundedRectangle(cardRect, borderBrush.Get(), 1.0f);
+                const float h = easeOutCubic(hoverAlpha_);
 
-                // Draw toolbar buttons.
+                // Keep the lyrics completely borderless & banner-free on hover;
+                // only add a soft all-edge radial mist while actively dragging so drag motion feels grounded.
+                if (dragging_) {
+                    D2D1_GRADIENT_STOP mistStops[2] = {
+                        {0.0f, D2D1::ColorF(0.04f, 0.05f, 0.08f, 0.24f * h)},
+                        {1.0f, D2D1::ColorF(0.04f, 0.05f, 0.08f, 0.0f)}
+                    };
+                    ComPtr<ID2D1GradientStopCollection> mistStopCol;
+                    ComPtr<ID2D1RadialGradientBrush> mistBrush;
+                    const float cy = (kToolbarHeightDip + dipH) * 0.5f;
+                    const float rx = dipW * 0.44f;
+                    const float ry = std::max(24.0f, (dipH - kToolbarHeightDip) * 0.48f);
+                    if (SUCCEEDED(renderTarget_->CreateGradientStopCollection(mistStops, 2, mistStopCol.GetAddressOf()))) {
+                        renderTarget_->CreateRadialGradientBrush(
+                            D2D1::RadialGradientBrushProperties({dipW * 0.5f, cy}, {0.0f, 0.0f}, rx, ry),
+                            mistStopCol.Get(), mistBrush.GetAddressOf());
+                    }
+                    if (mistBrush) {
+                        renderTarget_->FillEllipse(D2D1::Ellipse({dipW * 0.5f, cy}, rx, ry), mistBrush.Get());
+                    }
+                }
+
+                // Compact floating glass pill toolbar centered above the lyrics (no ugly outer frame around lyrics).
                 const auto buttons = computeToolbarButtons(dipW);
+                const float pillPadX = 12.0f;
+                const float pillLeft = buttons.empty() ? (dipW - 354.0f) * 0.5f : (buttons.front().x - pillPadX);
+                const float pillRight = buttons.empty() ? (dipW + 354.0f) * 0.5f : (buttons.back().x + buttons.back().w + pillPadX);
+                const float pillSlide = (1.0f - h) * -1.8f;
+                const D2D1_RECT_F pillBox = D2D1::RectF(pillLeft, 3.0f + pillSlide, pillRight, 35.0f + pillSlide);
+                const D2D1_ROUNDED_RECT pillRect = D2D1::RoundedRect(pillBox, kToolbarPillRadiusDip, kToolbarPillRadiusDip);
+
+                // Soft diffused shadow beneath the floating pill.
+                ComPtr<ID2D1SolidColorBrush> pillShadowWide;
+                renderTarget_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.16f * h), pillShadowWide.GetAddressOf());
+                if (pillShadowWide) {
+                    renderTarget_->FillRoundedRectangle(
+                        D2D1::RoundedRect(D2D1::RectF(pillBox.left - 1.5f, pillBox.top + 2.0f, pillBox.right + 1.5f, pillBox.bottom + 3.5f),
+                                          kToolbarPillRadiusDip + 1.5f, kToolbarPillRadiusDip + 1.5f),
+                        pillShadowWide.Get());
+                }
+                ComPtr<ID2D1SolidColorBrush> pillShadowTight;
+                renderTarget_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.22f * h), pillShadowTight.GetAddressOf());
+                if (pillShadowTight) {
+                    renderTarget_->FillRoundedRectangle(
+                        D2D1::RoundedRect(D2D1::RectF(pillBox.left, pillBox.top + 1.0f, pillBox.right, pillBox.bottom + 1.5f),
+                                          kToolbarPillRadiusDip, kToolbarPillRadiusDip),
+                        pillShadowTight.Get());
+                }
+
+                // Frosted glass vertical gradient fill for the compact toolbar pill.
+                D2D1_GRADIENT_STOP pillStops[2];
+                pillStops[0].position = 0.0f;
+                pillStops[1].position = 1.0f;
+                if (light) {
+                    pillStops[0].color = D2D1::ColorF(0.99f, 0.992f, 1.0f, 0.93f * h);
+                    pillStops[1].color = D2D1::ColorF(0.93f, 0.94f, 0.965f, 0.90f * h);
+                } else {
+                    pillStops[0].color = D2D1::ColorF(0.16f, 0.17f, 0.21f, 0.86f * h);
+                    pillStops[1].color = D2D1::ColorF(0.09f, 0.10f, 0.13f, 0.90f * h);
+                }
+                ComPtr<ID2D1GradientStopCollection> pillStopCol;
+                ComPtr<ID2D1LinearGradientBrush> pillBgBrush;
+                if (SUCCEEDED(renderTarget_->CreateGradientStopCollection(pillStops, 2, pillStopCol.GetAddressOf()))) {
+                    renderTarget_->CreateLinearGradientBrush(
+                        D2D1::LinearGradientBrushProperties({0.0f, pillBox.top}, {0.0f, pillBox.bottom}),
+                        pillStopCol.Get(), pillBgBrush.GetAddressOf());
+                }
+                if (pillBgBrush) renderTarget_->FillRoundedRectangle(pillRect, pillBgBrush.Get());
+
+                // Whisper-thin specular hairline rim on the compact pill only.
+                ComPtr<ID2D1SolidColorBrush> rimBrush;
+                const D2D1_COLOR_F rimCol = light
+                    ? D2D1::ColorF(0.06f, 0.08f, 0.14f, 0.08f * h)
+                    : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.11f * h);
+                renderTarget_->CreateSolidColorBrush(rimCol, rimBrush.GetAddressOf());
+                if (rimBrush) renderTarget_->DrawRoundedRectangle(pillRect, rimBrush.Get(), 0.75f);
+
+                // Subtle group separators inside the pill.
                 ComPtr<ID2D1SolidColorBrush> sepBrush;
                 renderTarget_->CreateSolidColorBrush(
-                    light ? D2D1::ColorF(0.1f, 0.1f, 0.15f, 0.16f * hoverAlpha_)
-                          : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.16f * hoverAlpha_),
+                    light ? D2D1::ColorF(0.1f, 0.11f, 0.16f, 0.14f * h)
+                          : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f * h),
                     sepBrush.GetAddressOf());
                 if (sepBrush && buttons.size() == 10) {
                     const float s1 = buttons[2].x + buttons[2].w + 5.5f;
                     const float s2 = buttons[7].x + buttons[7].w + 5.5f;
-                    renderTarget_->DrawLine({s1, 12.0f}, {s1, 26.0f}, sepBrush.Get(), 1.0f);
-                    renderTarget_->DrawLine({s2, 12.0f}, {s2, 26.0f}, sepBrush.Get(), 1.0f);
+                    renderTarget_->DrawLine({s1, 13.0f + pillSlide}, {s1, 25.0f + pillSlide}, sepBrush.Get(), 0.9f);
+                    renderTarget_->DrawLine({s2, 13.0f + pillSlide}, {s2, 25.0f + pillSlide}, sepBrush.Get(), 0.9f);
                 }
 
                 for (const auto& btn : buttons) {
+                    ButtonDef visualBtn = btn;
+                    visualBtn.y += pillSlide;
                     const bool isHovered = (btn.id == hoveredButton_);
                     const bool isClose = (btn.id == ButtonId::Close);
                     const bool isActiveToggle =
@@ -807,132 +1138,181 @@ private:
                         ComPtr<ID2D1SolidColorBrush> pillBrush;
                         D2D1_COLOR_F pillColor;
                         if (isHovered && isClose) {
-                            pillColor = D2D1::ColorF(0.85f, 0.24f, 0.33f, 0.92f * hoverAlpha_);
+                            pillColor = D2D1::ColorF(0.90f, 0.25f, 0.34f, 0.92f * h);
                         } else if (isActiveToggle) {
                             pillColor = D2D1::ColorF(accentColor.r, accentColor.g, accentColor.b,
-                                                     (isHovered ? 0.28f : 0.18f) * hoverAlpha_);
+                                                     (isHovered ? 0.28f : 0.17f) * h);
                         } else {
                             pillColor = light
-                                ? D2D1::ColorF(0.08f, 0.09f, 0.14f, 0.10f * hoverAlpha_)
-                                : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f * hoverAlpha_);
+                                ? D2D1::ColorF(0.08f, 0.09f, 0.14f, 0.09f * h)
+                                : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.13f * h);
                         }
                         renderTarget_->CreateSolidColorBrush(pillColor, pillBrush.GetAddressOf());
                         if (pillBrush) {
                             renderTarget_->FillRoundedRectangle(
-                                D2D1::RoundedRect(D2D1::RectF(btn.x, btn.y, btn.x + btn.w, btn.y + btn.h), 6.0f, 6.0f),
+                                D2D1::RoundedRect(D2D1::RectF(visualBtn.x, visualBtn.y, visualBtn.x + visualBtn.w, visualBtn.y + visualBtn.h), 8.0f, 8.0f),
                                 pillBrush.Get());
                         }
                     }
 
                     D2D1_COLOR_F fgColor;
                     if (isHovered && isClose) {
-                        fgColor = D2D1::ColorF(1.0f, 1.0f, 1.0f, hoverAlpha_);
+                        fgColor = D2D1::ColorF(1.0f, 1.0f, 1.0f, h);
                     } else if (isActiveToggle) {
-                        fgColor = D2D1::ColorF(accentColor.r, accentColor.g, accentColor.b, hoverAlpha_);
+                        fgColor = D2D1::ColorF(accentColor.r, accentColor.g, accentColor.b, h);
                     } else {
-                        const float op = (isDimmed ? 0.42f : (isHovered ? 1.0f : 0.84f)) * hoverAlpha_;
+                        const float op = (isDimmed ? 0.38f : (isHovered ? 1.0f : 0.86f)) * h;
                         fgColor = light ? D2D1::ColorF(0.10f, 0.11f, 0.15f, op)
                                         : D2D1::ColorF(0.96f, 0.97f, 0.99f, op);
                     }
                     ComPtr<ID2D1SolidColorBrush> iconBrush;
                     renderTarget_->CreateSolidColorBrush(fgColor, iconBrush.GetAddressOf());
-                    if (iconBrush) drawToolbarIcon(renderTarget_.Get(), btn, iconBrush.Get(), hoverAlpha_);
+                    if (iconBrush) drawToolbarIcon(renderTarget_.Get(), visualBtn, iconBrush.Get(), h);
                 }
             }
         }
 
-        // Layout lyric lines.
-        const float padX = 24.0f;
+        // Layout lyric lines with smooth line-entry glide and dedicated headroom for word float-up.
+        const float padX = 28.0f;
         const float maxTextW = std::max(120.0f, dipW - padX * 2.0f);
         const float font = static_cast<float>(state_.fontSize);
-        float cursorY = kToolbarHeightDip + 6.0f;
+        const float enterEase = lineEnterProgress();
+        const float enterY = (1.0f - enterEase) * 5.0f;
+        const float enterAlpha = 0.48f + 0.52f * enterEase;
+        float cursorY = kToolbarHeightDip + 8.0f;
 
         // Optional romanization line above main line.
         if (!state_.romaText.empty()) {
-            const float romaSize = std::max(12.0f, font * 0.44f);
+            const float romaSize = std::max(11.5f, font * 0.40f);
             ComPtr<IDWriteTextLayout> romaLayout;
             float actualRoma = romaSize;
             if (createTextLayout(state_.romaText, romaSize, DWRITE_FONT_WEIGHT_MEDIUM,
                                  maxTextW, romaSize * 1.6f, true, romaLayout, actualRoma)) {
-                const bool lightCardActive = (light && !state_.locked && hoverAlpha_ > 0.35f);
-                const float romaHalo = lightCardActive ? (1.0f - hoverAlpha_) * 0.85f : 0.85f;
                 ComPtr<ID2D1SolidColorBrush> romaBrush;
-                const D2D1_COLOR_F romaCol = lightCardActive
-                    ? D2D1::ColorF(0.22f, 0.24f, 0.30f, 0.90f)
-                    : D2D1::ColorF(0.92f, 0.94f, 0.98f, 0.82f);
-                renderTarget_->CreateSolidColorBrush(romaCol, romaBrush.GetAddressOf());
-                drawOutlinedText(renderTarget_.Get(), romaLayout.Get(), padX, cursorY,
-                                 0.9f, romaHalo, romaBrush.Get());
-                cursorY += actualRoma * 1.28f + 2.0f;
+                renderTarget_->CreateSolidColorBrush(
+                    D2D1::ColorF(0.95f, 0.96f, 0.99f, 0.88f * enterAlpha), romaBrush.GetAddressOf());
+                drawSoftShadowText(renderTarget_.Get(), romaLayout.Get(), padX, cursorY + enterY * 0.65f,
+                                   actualRoma, 0.92f * enterAlpha, romaBrush.Get());
+                cursorY += actualRoma * 1.26f + 4.0f;
             }
         }
 
-        // Main lyric line.
+        // Reserve headroom so lifted words never crowd the toolbar pill or romanization.
+        cursorY += 5.0f;
+
+        // Main lyric line (per-word float-up + luminous theme-accent feathered sweep when word timings are present).
         const std::wstring mainDisplay = state_.mainText.empty() ? L"NiceNCM" : state_.mainText;
-        ComPtr<IDWriteTextLayout> mainLayout;
-        float actualMain = font;
-        if (createTextLayout(mainDisplay, font, DWRITE_FONT_WEIGHT_BOLD,
-                             maxTextW, font * 1.8f, true, mainLayout, actualMain)) {
-            const bool lightCardActive = (light && !state_.locked && hoverAlpha_ > 0.35f);
-            const float haloAlpha = lightCardActive ? (1.0f - hoverAlpha_) * 0.9f : 1.0f;
+        if (ensureWordLineCache(mainDisplay, font, maxTextW)) {
+            const float actualMain = wordCache_.actualFont;
+            const D2D1_COLOR_F sungTop = makeHighlightTopColor(accentColor, 0.99f * enterAlpha);
+            const D2D1_COLOR_F sungBottom = makeHighlightBottomColor(accentColor, 0.99f * enterAlpha);
+            const D2D1_COLOR_F sungMid = D2D1::ColorF(
+                (sungTop.r + sungBottom.r) * 0.5f,
+                (sungTop.g + sungBottom.g) * 0.5f,
+                (sungTop.b + sungBottom.b) * 0.5f,
+                0.99f * enterAlpha);
 
-            const bool hasWords = !state_.words.empty();
-            const D2D1_COLOR_F unsungColor = lightCardActive
-                ? D2D1::ColorF(0.14f, 0.16f, 0.22f, hasWords ? 0.45f : 0.95f)
-                : D2D1::ColorF(1.0f, 1.0f, 1.0f, hasWords ? 0.88f : 0.98f);
-
-            ComPtr<ID2D1SolidColorBrush> baseBrush;
-            renderTarget_->CreateSolidColorBrush(unsungColor, baseBrush.GetAddressOf());
-            drawOutlinedText(renderTarget_.Get(), mainLayout.Get(), padX, cursorY,
-                             1.35f, haloAlpha, baseBrush.Get());
-
-            if (hasWords) {
+            if (wordCache_.perWordReady) {
                 const double nowMs = currentPositionMs();
-                const float sweepX = computeKaraokeSweepX(mainLayout.Get(), mainDisplay.size(), nowMs);
-                if (sweepX > 0.0f) {
-                    D2D1_GRADIENT_STOP stops[2];
-                    stops[0].position = 0.0f;
-                    stops[0].color = D2D1::ColorF(
-                        std::min(1.0f, accentColor.r + 0.16f),
-                        std::min(1.0f, accentColor.g + 0.16f),
-                        std::min(1.0f, accentColor.b + 0.16f), 1.0f);
-                    stops[1].position = 1.0f;
-                    stops[1].color = accentColor;
-                    ComPtr<ID2D1GradientStopCollection> stopCollection;
-                    ComPtr<ID2D1LinearGradientBrush> sungBrush;
-                    if (SUCCEEDED(renderTarget_->CreateGradientStopCollection(stops, 2, stopCollection.GetAddressOf()))) {
-                        renderTarget_->CreateLinearGradientBrush(
-                            D2D1::LinearGradientBrushProperties({0.0f, cursorY}, {0.0f, cursorY + actualMain * 1.2f}),
-                            stopCollection.Get(), sungBrush.GetAddressOf());
-                    }
-                    if (sungBrush) {
-                        const D2D1_RECT_F clip = D2D1::RectF(
-                            0.0f, cursorY - 6.0f, padX + sweepX, cursorY + actualMain * 1.6f);
-                        renderTarget_->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                        renderTarget_->DrawTextLayout(D2D1::Point2F(padX, cursorY), mainLayout.Get(), sungBrush.Get());
+                const D2D1_COLOR_F unsungColor = D2D1::ColorF(0.96f, 0.97f, 0.99f, 0.94f * enterAlpha);
+                ComPtr<ID2D1SolidColorBrush> unsungBrush;
+                renderTarget_->CreateSolidColorBrush(unsungColor, unsungBrush.GetAddressOf());
+
+                D2D1_GRADIENT_STOP sungVertStops[2] = {
+                    {0.0f, sungTop},
+                    {1.0f, sungBottom}
+                };
+                ComPtr<ID2D1GradientStopCollection> sungVertStopCol;
+                renderTarget_->CreateGradientStopCollection(sungVertStops, 2, sungVertStopCol.GetAddressOf());
+
+                for (const auto& seg : wordCache_.segments) {
+                    if (seg.whitespace || !seg.layout) continue;
+                    const WordMotion m = seg.hasTiming
+                        ? computeWordMotion(seg.startMs, seg.endMs, nowMs, actualMain)
+                        : WordMotion{1.0f, 0.0f, 0.0f};
+                    const float segX = padX + seg.left;
+                    const float segY = cursorY + enterY + seg.baselineAdjust - m.lift;
+
+                    drawSoftShadow(renderTarget_.Get(), seg.layout.Get(), segX, segY,
+                                   actualMain, (0.90f + 0.10f * m.fill) * enterAlpha);
+
+                    if (m.glow > 0.02f && m.fill > 0.02f) {
+                        const float bloomClipRight = segX + std::max(2.0f, seg.width * m.fill) + 4.0f;
+                        renderTarget_->PushAxisAlignedClip(
+                            D2D1::RectF(segX - 6.0f, segY - 8.0f, bloomClipRight, segY + actualMain * 1.6f),
+                            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                        drawActiveWordBloom(renderTarget_.Get(), seg.layout.Get(), segX, segY,
+                                            actualMain, accentColor, m.glow * enterAlpha);
                         renderTarget_->PopAxisAlignedClip();
                     }
+
+                    if (m.fill <= 0.001f) {
+                        if (unsungBrush) renderTarget_->DrawTextLayout({segX, segY}, seg.layout.Get(), unsungBrush.Get());
+                    } else if (m.fill >= 0.999f) {
+                        ComPtr<ID2D1LinearGradientBrush> sungBrush;
+                        if (sungVertStopCol) {
+                            renderTarget_->CreateLinearGradientBrush(
+                                D2D1::LinearGradientBrushProperties({segX, segY}, {segX, segY + actualMain * 1.15f}),
+                                sungVertStopCol.Get(), sungBrush.GetAddressOf());
+                        }
+                        if (sungBrush) {
+                            renderTarget_->DrawTextLayout({segX, segY}, seg.layout.Get(), sungBrush.Get());
+                        }
+                    } else {
+                        // Smooth 100-degree feathered sweep from luminous accent to crisp pearl-white unsung text.
+                        const float stopA = std::clamp(m.fill * 1.24f - 0.24f, 0.0f, 1.0f);
+                        const float stopB = std::clamp(m.fill * 1.24f, 0.0f, 1.0f);
+                        D2D1_GRADIENT_STOP stops[2] = {
+                            {stopA, sungMid},
+                            {stopB, unsungColor}
+                        };
+                        ComPtr<ID2D1GradientStopCollection> stopCol;
+                        ComPtr<ID2D1LinearGradientBrush> sweepBrush;
+                        if (SUCCEEDED(renderTarget_->CreateGradientStopCollection(stops, 2, stopCol.GetAddressOf()))) {
+                            renderTarget_->CreateLinearGradientBrush(
+                                D2D1::LinearGradientBrushProperties(
+                                    {segX, segY},
+                                    {segX + std::max(1.0f, seg.width), segY + actualMain * 0.16f}),
+                                stopCol.Get(), sweepBrush.GetAddressOf());
+                        }
+                        if (sweepBrush) {
+                            renderTarget_->DrawTextLayout({segX, segY}, seg.layout.Get(), sweepBrush.Get());
+                        } else if (unsungBrush) {
+                            renderTarget_->DrawTextLayout({segX, segY}, seg.layout.Get(), unsungBrush.Get());
+                        }
+                    }
                 }
+            } else if (wordCache_.masterLayout) {
+                // Non-word-timed lines also use the luminous theme-accent satin gradient so lyrics pop on all backgrounds.
+                D2D1_GRADIENT_STOP mainStops[2] = {
+                    {0.0f, sungTop},
+                    {1.0f, sungBottom}
+                };
+                ComPtr<ID2D1GradientStopCollection> mainStopCol;
+                ComPtr<ID2D1LinearGradientBrush> mainBrush;
+                if (SUCCEEDED(renderTarget_->CreateGradientStopCollection(mainStops, 2, mainStopCol.GetAddressOf()))) {
+                    renderTarget_->CreateLinearGradientBrush(
+                        D2D1::LinearGradientBrushProperties({0.0f, cursorY + enterY}, {0.0f, cursorY + enterY + actualMain * 1.15f}),
+                        mainStopCol.Get(), mainBrush.GetAddressOf());
+                }
+                drawSoftShadowText(renderTarget_.Get(), wordCache_.masterLayout.Get(),
+                                   padX, cursorY + enterY, actualMain, enterAlpha, mainBrush.Get());
             }
-            cursorY += actualMain * 1.32f + 4.0f;
+            cursorY += actualMain * 1.32f + 6.0f;
         }
 
         // Secondary line (translation, romanization, or next lyric line).
         if (!state_.subText.empty()) {
-            const float subSize = std::max(13.0f, font * 0.56f);
+            const float subSize = std::max(13.0f, font * 0.52f);
             ComPtr<IDWriteTextLayout> subLayout;
             float actualSub = subSize;
             if (createTextLayout(state_.subText, subSize, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                                  maxTextW, subSize * 1.6f, true, subLayout, actualSub)) {
-                const bool lightCardActive = (light && !state_.locked && hoverAlpha_ > 0.35f);
-                const float haloAlpha = lightCardActive ? (1.0f - hoverAlpha_) * 0.85f : 0.92f;
-                const D2D1_COLOR_F subColor = lightCardActive
-                    ? D2D1::ColorF(0.24f, 0.26f, 0.32f, 0.84f)
-                    : D2D1::ColorF(0.95f, 0.96f, 0.99f, 0.82f);
                 ComPtr<ID2D1SolidColorBrush> subBrush;
-                renderTarget_->CreateSolidColorBrush(subColor, subBrush.GetAddressOf());
-                drawOutlinedText(renderTarget_.Get(), subLayout.Get(), padX, cursorY,
-                                 1.0f, haloAlpha, subBrush.Get());
+                renderTarget_->CreateSolidColorBrush(
+                    D2D1::ColorF(0.95f, 0.96f, 0.99f, 0.92f * enterAlpha), subBrush.GetAddressOf());
+                drawSoftShadowText(renderTarget_.Get(), subLayout.Get(), padX, cursorY + enterY * 0.75f,
+                                   actualSub, 0.95f * enterAlpha, subBrush.Get());
             }
         }
 
@@ -992,6 +1372,7 @@ private:
 
         const float dipW = static_cast<float>(unlockWidthPx_) / dpiScale_;
         const float dipH = static_cast<float>(unlockHeightPx_) / dpiScale_;
+        const bool light = (state_.scheme == "light");
         const D2D1_COLOR_F accent = makeLuminousAccent(state_.accent, state_.theme);
 
         renderTarget_->BeginDraw();
@@ -1000,30 +1381,89 @@ private:
         renderTarget_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         renderTarget_->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
 
-        const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(
-            D2D1::RectF(1.0f, 1.0f, dipW - 1.0f, dipH - 1.0f), dipH * 0.5f, dipH * 0.5f);
-        ComPtr<ID2D1SolidColorBrush> bgBrush;
-        renderTarget_->CreateSolidColorBrush(
-            unlockHovered_ ? D2D1::ColorF(accent.r, accent.g, accent.b, 0.92f)
-                           : D2D1::ColorF(0.11f, 0.12f, 0.15f, 0.86f),
-            bgBrush.GetAddressOf());
-        if (bgBrush) renderTarget_->FillRoundedRectangle(pill, bgBrush.Get());
+        const D2D1_RECT_F pillBox = D2D1::RectF(2.0f, 1.5f, dipW - 2.0f, dipH - 3.5f);
+        const float radius = (pillBox.bottom - pillBox.top) * 0.5f;
+        const D2D1_ROUNDED_RECT pill = D2D1::RoundedRect(pillBox, radius, radius);
 
-        ComPtr<ID2D1SolidColorBrush> borderBrush;
-        renderTarget_->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.24f), borderBrush.GetAddressOf());
-        if (borderBrush) renderTarget_->DrawRoundedRectangle(pill, borderBrush.Get(), 1.0f);
+        ComPtr<ID2D1SolidColorBrush> shadowBrush;
+        renderTarget_->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.24f), shadowBrush.GetAddressOf());
+        if (shadowBrush) {
+            renderTarget_->FillRoundedRectangle(
+                D2D1::RoundedRect(D2D1::RectF(pillBox.left, pillBox.top + 1.5f, pillBox.right, pillBox.bottom + 2.0f), radius, radius),
+                shadowBrush.Get());
+        }
 
+        if (unlockHovered_) {
+            ComPtr<ID2D1SolidColorBrush> bgBrush;
+            renderTarget_->CreateSolidColorBrush(D2D1::ColorF(accent.r, accent.g, accent.b, 0.94f), bgBrush.GetAddressOf());
+            if (bgBrush) renderTarget_->FillRoundedRectangle(pill, bgBrush.Get());
+        } else {
+            D2D1_GRADIENT_STOP stops[2];
+            stops[0].position = 0.0f;
+            stops[1].position = 1.0f;
+            if (light) {
+                stops[0].color = D2D1::ColorF(0.99f, 0.992f, 1.0f, 0.93f);
+                stops[1].color = D2D1::ColorF(0.93f, 0.94f, 0.965f, 0.90f);
+            } else {
+                stops[0].color = D2D1::ColorF(0.16f, 0.17f, 0.21f, 0.88f);
+                stops[1].color = D2D1::ColorF(0.09f, 0.10f, 0.13f, 0.92f);
+            }
+            ComPtr<ID2D1GradientStopCollection> stopCol;
+            ComPtr<ID2D1LinearGradientBrush> bgBrush;
+            if (SUCCEEDED(renderTarget_->CreateGradientStopCollection(stops, 2, stopCol.GetAddressOf()))) {
+                renderTarget_->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties({0.0f, pillBox.top}, {0.0f, pillBox.bottom}),
+                    stopCol.Get(), bgBrush.GetAddressOf());
+            }
+            if (bgBrush) renderTarget_->FillRoundedRectangle(pill, bgBrush.Get());
+        }
+
+        ComPtr<ID2D1SolidColorBrush> rimBrush;
+        const D2D1_COLOR_F rimCol = (light && !unlockHovered_)
+            ? D2D1::ColorF(0.06f, 0.08f, 0.14f, 0.09f)
+            : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.14f);
+        renderTarget_->CreateSolidColorBrush(rimCol, rimBrush.GetAddressOf());
+        if (rimBrush) renderTarget_->DrawRoundedRectangle(pill, rimBrush.Get(), 0.75f);
+
+        const D2D1_COLOR_F fgCol = (light && !unlockHovered_)
+            ? D2D1::ColorF(0.10f, 0.11f, 0.15f, 0.94f)
+            : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.98f);
         ComPtr<ID2D1SolidColorBrush> textBrush;
-        renderTarget_->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.98f), textBrush.GetAddressOf());
-        ComPtr<IDWriteTextFormat> fmt;
-        if (textBrush && SUCCEEDED(dwriteFactory_->CreateTextFormat(
-                L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                12.0f, L"zh-CN", fmt.GetAddressOf()))) {
-            fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            const wchar_t* label = L"\x89E3\x9501";  // Unlock
-            renderTarget_->DrawTextW(label, 2, fmt.Get(), D2D1::RectF(0.0f, 0.0f, dipW, dipH), textBrush.Get());
+        renderTarget_->CreateSolidColorBrush(fgCol, textBrush.GetAddressOf());
+        if (textBrush) {
+            // Compact open-padlock icon on the left side of the pill.
+            const float icx = pillBox.left + 19.0f;
+            const float icy = (pillBox.top + pillBox.bottom) * 0.5f;
+            renderTarget_->DrawRoundedRectangle(
+                D2D1::RoundedRect(D2D1::RectF(icx - 3.8f, icy - 0.5f, icx + 3.8f, icy + 4.4f), 1.3f, 1.3f),
+                textBrush.Get(), 1.35f);
+            ComPtr<ID2D1PathGeometry> shackle;
+            if (SUCCEEDED(d2dFactory_->CreatePathGeometry(shackle.GetAddressOf()))) {
+                ComPtr<ID2D1GeometrySink> sink;
+                if (SUCCEEDED(shackle->Open(sink.GetAddressOf()))) {
+                    sink->BeginFigure({icx - 2.4f, icy - 0.5f}, D2D1_FIGURE_BEGIN_HOLLOW);
+                    sink->AddLine({icx - 2.4f, icy - 2.6f});
+                    sink->AddArc(D2D1::ArcSegment(
+                        {icx + 2.4f, icy - 2.6f}, D2D1::SizeF(2.4f, 2.4f), 0.0f,
+                        D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+                    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+                    sink->Close();
+                    renderTarget_->DrawGeometry(shackle.Get(), textBrush.Get(), 1.35f);
+                }
+            }
+
+            ComPtr<IDWriteTextFormat> fmt;
+            if (SUCCEEDED(dwriteFactory_->CreateTextFormat(
+                    L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+                    12.0f, L"zh-CN", fmt.GetAddressOf()))) {
+                fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+                const wchar_t* label = L"\x89E3\x9501";  // Unlock
+                renderTarget_->DrawTextW(label, 2, fmt.Get(),
+                                         D2D1::RectF(pillBox.left + 26.0f, pillBox.top, pillBox.right - 8.0f, pillBox.bottom),
+                                         textBrush.Get());
+            }
         }
 
         const HRESULT endHr = renderTarget_->EndDraw();
@@ -1174,6 +1614,7 @@ private:
                     GetCursorPos(&dragStartCursor_);
                     dragStartWin_ = {posX_, posY_};
                     SetCapture(hwnd);
+                    renderMain();
                 }
                 return 0;
             }
@@ -1187,6 +1628,7 @@ private:
                 pressedButton_ = ButtonId::None;
                 if (GetCapture() == hwnd) ReleaseCapture();
                 if (wasDragging) {
+                    renderMain();
                     if (wasDragMoved) {
                         pushCommand("{\"action\":\"move\",\"x\":" + std::to_string(posX_) +
                                     ",\"y\":" + std::to_string(posY_) + "}");
@@ -1228,6 +1670,7 @@ private:
                         }
                     }
                     if (state_.playing && !state_.words.empty()) dirty = true;
+                    if (isLineEntering()) dirty = true;
                     if (dirty) renderMain();
                     updateTimers();
                 } else if (wParam == kTimerLockProbe) {
@@ -1398,7 +1841,9 @@ private:
     long long lastSequence_{};
     long long anchorPosMs_{};
     Clock::time_point anchorAt_{};
+    Clock::time_point lineChangedAt_{};
     Clock::time_point lastUpdateAt_{};
+    WordLineCache wordCache_;
 
     bool visible_{false};
     bool hovered_{false};
@@ -1500,6 +1945,37 @@ std::vector<WordTiming> parseWordTimings(const std::string& encoded, size_t maxT
         });
     }
     return out;
+}
+
+WordMotion computeWordMotion(long long startMs, long long endMs, double nowMs, float fontSize) {
+    WordMotion m{};
+    const double start = static_cast<double>(startMs);
+    const double end = std::max(start + 1.0, static_cast<double>(endMs));
+    if (nowMs <= start) return m;
+
+    const double duration = end - start;
+    const double fillRaw = std::clamp((nowMs - start) / duration, 0.0, 1.0);
+    m.fill = static_cast<float>(fillRaw);
+
+    const float baseLift = std::clamp(fontSize * 0.11f, 2.4f, 5.4f);
+    const float heldBoost = duration > 520.0
+        ? std::clamp(static_cast<float>((duration - 520.0) / 900.0), 0.0f, 1.0f)
+        : 0.0f;
+    const float peakLift = std::clamp(fontSize * (0.032f + 0.022f * heldBoost), 0.7f, 2.4f);
+
+    // Ensure short syllables glide smoothly upward instead of snapping.
+    const double liftDuration = std::clamp(duration * 1.15, 220.0, 460.0);
+    const float liftEase = easeOutCubic(static_cast<float>((nowMs - start) / liftDuration));
+
+    const double peakDuration = std::max(duration, 180.0);
+    const double peakRaw = std::clamp((nowMs - start) / peakDuration, 0.0, 1.0);
+    const float peak = (peakRaw > 0.0 && peakRaw < 1.0)
+        ? static_cast<float>(std::sin(peakRaw * 3.14159265358979323846))
+        : 0.0f;
+
+    m.lift = baseLift * liftEase + peakLift * peak;
+    m.glow = peak * (0.68f + 0.32f * heldBoost);
+    return m;
 }
 
 bool parseHexColor(const std::string& hex, uint8_t& r, uint8_t& g, uint8_t& b) {
