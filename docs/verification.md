@@ -24,11 +24,12 @@ npm test
 
 ### 官方插件示例
 
-主仓库的 `npm test` 使用内存中的测试插件，无需下载示例。要验证[官方示例仓库](https://github.com/Asumiv/NiceNCM-Examples)中的四个 ZIP 与源码一致，并测试导入、加载、卸载和主题注销，可将两个仓库放在同一父目录下，在 NiceNCM 根目录运行以下命令。
+主仓库的 `npm test` 使用内存中的测试插件，无需下载示例。要验证[官方示例](https://github.com/Asumiv/NiceNCM-Plugins/tree/main/examples)中的四个 ZIP 与源码一致，并测试导入、加载、卸载和主题注销，请将两个仓库放在同一父目录下。在 NiceNCM 根目录运行以下命令。
 
 ```powershell
-node --test ..\NiceNCM-Examples\test.mjs
-$env:NICENCM_EXAMPLES_DIR = (Resolve-Path ..\NiceNCM-Examples).Path
+if (!(Test-Path ..\NiceNCM-Plugins)) { git clone https://github.com/Asumiv/NiceNCM-Plugins.git ..\NiceNCM-Plugins }
+node --test ..\NiceNCM-Plugins\examples\test.mjs
+$env:NICENCM_EXAMPLES_DIR = (Resolve-Path ..\NiceNCM-Plugins\examples).Path
 try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_EXAMPLES_DIR }
 ```
 
@@ -70,11 +71,11 @@ powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
 
 ## 实际客户端验收要点
 
-1. **主题切换、歌单管理与快捷键**：在原版、Spotify、Apple Music 及第三方插件主题（含 [ThemeDemo](https://github.com/Asumiv/NiceNCM-Examples/tree/main/ThemeDemo)）之间来回切换，验证队列/进度持久化、原版音频停止、窗口圆角恢复、双主题新建/删除/收藏歌单、双主题可交互听歌报告（点击直达播放与歌手页）、控制中心「快捷键」自定义防冲突录制，以及自定义 CSS 实时注入。
+1. **主题切换、歌单管理与快捷键**：在原版、Spotify、Apple Music 及第三方插件主题（含 [ThemeDemo](https://github.com/Asumiv/NiceNCM-Plugins/tree/main/examples/ThemeDemo)）之间来回切换，验证队列/进度持久化、原版音频停止、窗口圆角恢复、双主题新建/删除/收藏歌单、双主题可交互听歌报告（点击直达播放与歌手页）、控制中心「快捷键」自定义防冲突录制，以及自定义 CSS 实时注入。
 2. **播放与歌词**：验证 Hi-Res / 无损音源回退、逐字歌词、翻译/音译切换、全屏歌词自动隐藏播放栏与退出全屏还原署名、以及 LRCLIB 缺失歌词补全。
 3. **迷你播放器与托盘**：验证 `Ctrl + Shift + M`、标准/极简模式切换、浅色/深色与强调色同步、最小化到托盘与托盘右键菜单操作。
 4. **SMTC 与双端口 NowPlaying**：验证 Windows 系统媒体卡片切歌/跳转（即使外部 9863 端口被占用也不受影响）、NowPlaying 自定义端口监听、`/api/query` 与 WebSocket 事件、以及 OBS 文件输出（`title.txt` / `author.txt` / `custom.txt` / `cover.jpg`）。
-5. **本地插件与生态**：参考 [插件自检示例](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/README.md) 验证拖拽/选择插件包一键导入、二次确认卸载、扫描、自动重载、权限授权、文件数据读写、第三方主题注册与扩展原生接口调用。使用独立测试插件分别制造清单版本不支持、最低版本过高、主题 API 版本不匹配和 `onLoad` 异常，确认「插件诊断」显示来源、阶段及原因；修复后检查重试历史、重复计数、手动清空以及页面重载后清空。不要覆盖正在使用的插件包。
+5. **本地插件与生态**：参考 [插件自检示例](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/ApiDemo/README.md) 验证拖拽/选择插件包一键导入、二次确认卸载、扫描、自动重载、权限授权、文件数据读写、第三方主题注册与扩展原生接口调用。使用独立测试插件分别制造清单版本不支持、最低版本过高、主题 API 版本不匹配和 `onLoad` 异常，确认「插件诊断」显示来源、阶段及原因；修复后检查重试历史、重复计数、手动清空以及页面重载后清空。不要覆盖正在使用的插件包。
 
 最新界面截图见 [README.md](../README.md)。
 

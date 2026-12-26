@@ -43,7 +43,7 @@
 
 ## 插件导入与开发
 
-[官方插件示例仓库](https://github.com/Asumiv/NiceNCM-Examples) 提供四个可单独导入的 ZIP。第一次开发可以从[正在听](https://github.com/Asumiv/NiceNCM-Examples/blob/main/TrackPanel/main.js)开始，再参考[歌曲速查](https://github.com/Asumiv/NiceNCM-Examples/blob/main/SongSearch/main.js)学习异步搜索与分页。详见 [SDK 中文手册](https://github.com/Asumiv/NiceNCM-Examples/blob/main/SDK.md)。
+四个官方示例和 [SDK 中文手册](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/SDK.md) 统一维护在 [NiceNCM-Plugins 的 examples 目录](https://github.com/Asumiv/NiceNCM-Plugins/tree/main/examples)。从示例表格下载单个 ZIP，整个仓库的压缩包无法导入。第一次开发可以从[正在听](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/TrackPanel/main.js)开始，再参考[歌曲速查](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/SongSearch/main.js)学习异步搜索与分页。
 
 第三方主题插件加载并注册成功后，会自动出现在「控制中心 → 主题界面」。已发布的 v0.15.3 能显示卡片，但点击无法切换。使用包含修复的源码构建后，可点击卡片进入主题，再按 `Ctrl + Shift + P` 切回其他界面。
 
@@ -56,7 +56,7 @@ NiceNCM 启动时会扫描 **网易云音乐安装目录下的 `NiceNCM/Plugins`
 
 插件卡片显示插件声明的最低 NiceNCM 版本。若清单版本不支持、宿主版本过低或主题 API 版本不匹配，请根据提示更新 NiceNCM，或选择与当前环境匹配的插件包。未声明最低版本并不代表一定兼容。更多排错方法见 [插件开发 README](plugins/README.md#加载规则与排错)。
 
-开发者可从 [插件开发 README](plugins/README.md) 与 [第三方主题示例（ThemeDemo）](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ThemeDemo/README.md) 复制模板，查询生命周期、`min_nicencm_version` 兼容性声明、文件读写、目录监听、原生接口以及冻结版公开音乐 SDK（v1.0 契约）。插件与客户端页面共享执行环境，权限开关无法隔离恶意代码，请先检查来源和代码。
+开发者可从 [插件开发 README](plugins/README.md) 与 [第三方主题示例（ThemeDemo）](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/ThemeDemo/README.md) 复制模板，查询生命周期、`min_nicencm_version` 兼容性声明、文件读写、目录监听、原生接口以及冻结版公开音乐 SDK（v1.0 契约）。插件与客户端页面共享执行环境，权限开关无法隔离恶意代码，请先检查来源和代码。
 
 ## 播放与歌词
 

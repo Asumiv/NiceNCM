@@ -31,7 +31,7 @@
 
 ## 本地插件
 
-[插件自检示例（ApiDemo）](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/README.md) 包含安装步骤和复测方法，可用于验证文件读写、目录监听、原生调用及热重载。
+[插件自检示例（ApiDemo）](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/ApiDemo/README.md) 包含安装步骤和复测方法，可用于验证文件读写、目录监听、原生调用及热重载。
 
 主页面加载时，`native/plugins.h` 从 `cloudmusic.exe` 同级的 `NiceNCM/Plugins` 读取插件文件夹和压缩包。`src/local-plugins.js` 在内存里解压并校验清单，注册本地插件。重新扫描通过带客户端令牌的回环接口请求新快照。自动模式定期比较文件名、大小和修改时间，只在变化时重新读取内容。
 
@@ -45,7 +45,9 @@
 
 ## 音乐 SDK
 
-编写本地插件时，先读 [SDK 中文手册](https://github.com/Asumiv/NiceNCM-Examples/blob/main/SDK.md)。[官方示例仓库](https://github.com/Asumiv/NiceNCM-Examples) 提供独立安装包、测试和打包脚本。普通插件可从 `plugin.ui.music` 获取现有会话。
+编写本地插件时，先读 [SDK 中文手册](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/SDK.md)。普通插件可从 `plugin.ui.music` 获取现有会话。
+
+[NiceNCM-Plugins/examples](https://github.com/Asumiv/NiceNCM-Plugins/tree/main/examples) 包含示例源码、独立安装包和打包脚本。修改宿主接口后，按[官方插件示例验证步骤](verification.md#官方插件示例)检查兼容性。修改示例或提交插件索引，请在 [NiceNCM-Plugins](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/CONTRIBUTING.md) 发起 PR。
 
 以下示例供页面控制台使用。在插件的 `onLoad` 内请直接等待 `plugin.sdk.whenReady()`，等待 `NiceNCM.start()` 会造成循环等待。
 

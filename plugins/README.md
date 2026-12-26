@@ -2,9 +2,11 @@
 
 [项目首页](../README.md) · [音乐 SDK 与调试](../docs/development.md) · [内置插件源码](NiceNCM/main.js)
 
-[官方示例仓库与安装包](https://github.com/Asumiv/NiceNCM-Examples) · [SDK 中文手册](https://github.com/Asumiv/NiceNCM-Examples/blob/main/SDK.md) · [播放器订阅示例](https://github.com/Asumiv/NiceNCM-Examples/blob/main/TrackPanel/main.js) · [异步搜索示例](https://github.com/Asumiv/NiceNCM-Examples/blob/main/SongSearch/main.js)
+[官方示例与安装包](https://github.com/Asumiv/NiceNCM-Plugins/tree/main/examples) · [SDK 中文手册](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/SDK.md) · [播放器订阅示例](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/TrackPanel/main.js) · [异步搜索示例](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/SongSearch/main.js)
 
-想直接运行完整示例，可以从 [插件自检（ApiDemo）](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/README.md) 或 [第三方主题示例（ThemeDemo）](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ThemeDemo/README.md) 开始。查看 [manifest.json](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/manifest.json) 了解权限与 `min_nicencm_version` 声明，查看 [main.js](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/main.js) 了解如何创建设置面板、监听目录变化、调用原生接口，以及在热重载时清理资源。
+想直接运行完整示例，可以从 [插件自检（ApiDemo）](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/ApiDemo/README.md) 或 [第三方主题示例（ThemeDemo）](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/ThemeDemo/README.md) 开始。查看 [manifest.json](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/ApiDemo/manifest.json) 了解权限与 `min_nicencm_version` 声明，查看 [main.js](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/ApiDemo/main.js) 了解如何创建设置面板、监听目录变化、调用原生接口，以及在热重载时清理资源。
+
+准备发布时，请按 [NiceNCM-Plugins 上架指南](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/CONTRIBUTING.md) 提交插件信息。该仓库的 `examples/` 存放官方示例，`plugins/` 存放市场条目。客户端本地插件仍放在网易云音乐安装目录的 `NiceNCM/Plugins/`。
 
 ## 第一个插件
 
