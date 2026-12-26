@@ -25,13 +25,15 @@
 
 ## 本地插件
 
-[插件自检示例（ApiDemo）](../examples/ApiDemo/README.md) 包含安装步骤和复测方法，可用于验证文件读写、目录监听、原生调用及热重载。
+[插件自检示例（ApiDemo）](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/README.md) 包含安装步骤和复测方法，可用于验证文件读写、目录监听、原生调用及热重载。
 
 主页面加载时，`native/plugins.h` 从 `cloudmusic.exe` 同级的 `NiceNCM/Plugins` 读取插件文件夹和压缩包。`src/local-plugins.js` 在内存里解压并校验清单，注册本地插件。重新扫描通过带客户端令牌的回环接口请求新快照。自动模式定期比较文件名、大小和修改时间，只在变化时重新读取内容。
 
 `native/plugins.cpp` 负责数据文件操作和原生调用白名单。扩展原生接口时同步更新 `apis`、`call` 和 `test/native/plugins-native.cpp`。运行 `node tools/build.mjs --check-plugins` 构建 DLL 并执行 Windows 原生测试，再运行 `npm test`。目录布局、示例和权限约定见 [插件开发 README](../plugins/README.md)。
 
 ## 音乐 SDK
+
+编写本地插件时，先读 [SDK 中文手册](https://github.com/Asumiv/NiceNCM-Examples/blob/main/SDK.md)。[官方示例仓库](https://github.com/Asumiv/NiceNCM-Examples) 提供独立安装包、测试和打包脚本。普通插件可从 `plugin.ui.music` 获取现有会话。
 
 以下示例供页面控制台使用。在插件的 `onLoad` 内请直接等待 `plugin.sdk.whenReady()`，等待 `NiceNCM.start()` 会造成循环等待。
 
@@ -42,31 +44,22 @@ const sdk = await NiceNCM.whenReady(); // 等待 native channel 就绪
 // 账号、歌曲、歌词与推荐
 const me = await sdk.account.getCurrent();
 const found = await sdk.songs.search('关键词', { limit: 30, offset: 0 });
-const lyrics = await sdk.songs.getLyrics(found.items[0].id, { wordTimed: true });
+const lyrics = found.items.length ? await sdk.songs.getLyrics(found.items[0].id, { wordTimed: true }) : null;
 const daily = await sdk.recommendations.getDailySongs();
 
 // 歌单
 const liked = await sdk.playlists.getLiked();
-const page = await sdk.playlists.getTracks(liked.id, { limit: 100, offset: 0 });
-await sdk.playlists.syncTracks(liked.id, snapshot => {
+const tracks = liked ? await sdk.playlists.getTracks(liked.id, { limit: 100, offset: 0 }) : [];
+if (liked) await sdk.playlists.syncTracks(liked.id, snapshot => {
   console.log('已同步', snapshot.songs.length, '/', snapshot.total);
 });
-await sdk.playlists.addTrack(createdPlaylistId, songId);
-await sdk.songs.like(songId);
 
-// 一次性创建完整的“播放器 + 曲库 + 歌词”会话
-const session = sdk.music.createSession({ whenReady: () => NiceNCM.whenReady(), persist: true });
-const music = session.view;
-await music.initialized;
-await music.play(found.items[0], { queue: found.items, source: 'search:关键词' });
-await music.player.toggle();
-await music.player.seek(42);
-await music.setVolume(0.8);
-await music.library.setLiked(found.items[0], true);
-music.lyrics.setVisible(true);
-console.log(music.lyrics.getState());
-// 页面退出或切换主题前：
-await session.dispose();
+// 复用主题正在使用的会话。原版界面没有此会话。
+const music = NiceNCM.ui.music;
+if (music) {
+  await music.initialized;
+  console.log(music.player.getState().song?.name, music.lyrics.getState().status);
+}
 ```
 
 主要接口分组：
@@ -196,7 +189,6 @@ themes/
   Spotify/             Spotify 主题入口、样式、听歌报告、歌词、队列、浏览、曲库、菜单与评论模块
   AppleMusic/          Apple Music 主题、沉浸歌词页、听歌报告与样式
 plugins/NiceNCM/       共用顶栏按钮、状态面板与控制中心入口
-examples/              ApiDemo 插件自检与 ThemeDemo 主题模板
 docs/                  开发指南、验收清单与项目截图
 installer/             Windows WPF 安装器源码（C# / XAML / manifest / 构建脚本）
 third_party/           CEF 91 头文件、MinHook 1.3.4、AMLL TTML、fflate

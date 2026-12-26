@@ -139,13 +139,14 @@
     setLiked:async (song,id,value)=>{ votes++; if(failVote) throw new Error("模拟失败"); return value; }
   };
   const library = NiceNCM._createLibrarySession(sdk, player, noop, noop, fail);
-  let closeRequests = 0, onPlaybackError;
+  let closeRequests = 0, onPlaybackError, lyricsVisible = false;
   const music = {
     close: async () => { closeRequests++; },
     library, player, volume: () => .7, initialized: library.initialize(), ready: Promise.resolve(),
     play: async (song, options) => plays.push({ song, ...options }), onError(fn) { onPlaybackError = fn; return noop; },
     lyrics: { setExternalEnabled() { throw Error("外部歌词不应由旧设置控制"); }, subscribe(fn) { onLyrics = fn; return noop; }, setVisible(open) {
-      if (open) onLyrics({ song: current.song, status: "loading", lines: [] });
+      if (open && !lyricsVisible) onLyrics({ song: current.song, status: "loading", lines: [] });
+      lyricsVisible = open;
     } }
   };
   // Each preview run has its own history, even when the same browser profile is reused.
@@ -351,7 +352,7 @@
       onLyrics({synced:true,lines});
       const snapshot={...current,playback:{...current.playback,current:40.5,duration:150}};
       onPlayer(snapshot);
-      check($(".stage .singing").dataset.line==="10" && $(".singing .syllable").style.getPropertyValue("--sung")==="50.0%","逐词播放时钟");
+      check($(".stage .singing").dataset.line==="10" && /^50(?:\.0+)?%$/.test($(".singing .syllable").style.getPropertyValue("--sung")),"逐词播放时钟");
       check($(".singing small").textContent==="译文" && $(".verses").scrollTop>0,"翻译与跟随");
       const shell=$(".am");
       check(!$("section").inert && $(".stage").offsetWidth<innerWidth,"右侧歌词面板");
@@ -395,6 +396,7 @@
       check(!screen && shell.classList.contains("immersive") && $("#stage-max").offsetWidth,"退出全屏保留窗口播放器");
       await click("#collapse");
       await click("#lyrics");
+      onLyrics({synced:true,lines:intro});
       check($(".verses").children.length===4 && !$(".intro"),"侧栏保留完整署名");
       onLyrics({synced:true,lines});
       check(!$("section").inert && !$(".stage").hidden,"退出全屏保留侧栏");
@@ -435,6 +437,17 @@
       panel.querySelector('[data-theme-mode="spotify"]').click();
       await settle();
       check(target==="spotify","切换到 Spotify");
+      const cards = [
+        { id:"apple", name:"Apple Music", builtin:true, hasSettings:true },
+        { id:"theme-demo-minimal", name:"Minimal Studio", builtin:false }
+      ];
+      NiceNCM.themes.describe = () => cards;
+      NiceNCM.themes.list = () => cards.map(card => card.id);
+      await click("#plugin-entry");
+      panel.getElementById("center-open").click();
+      panel.querySelector('[data-theme-mode="theme-demo-minimal"]').click();
+      await settle();
+      check(target==="theme-demo-minimal" && !document.getElementById("nicencm-panel"),"切换到注册的插件主题");
       result.textContent="PASS";return;
     }
     if (location.hash === "#track-shortcuts") {

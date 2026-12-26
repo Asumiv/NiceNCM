@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { buildRuntime } from '../tools/build-js.mjs';
 import { createPage } from './helpers/page.mjs';
+import { join } from 'node:path';
 
 const zip = {};
 vm.runInNewContext(readFileSync(new URL('../third_party/fflate/umd/index.js', import.meta.url), 'utf8'),
@@ -146,7 +147,7 @@ test('支持第三方插件主题注册/卸载清理、插件包导入移除与�
   assert.equal(state.rows.some(r => r[0] === 'RetroTheme.plugin'), false);
 });
 
-test('校验插件 min_nicencm_version 版本要求并验证 examples/ThemeDemo 模板可导入注册主题', async () => {
+test('校验插件 min_nicencm_version 版本要求', async () => {
   const { app } = await fixture();
   const makeArchive = (manifest, script = 'plugin.onLoad(() => {});') => zip.exports.zipSync({
     'Pkg/manifest.json': new TextEncoder().encode(JSON.stringify(manifest)),
@@ -167,16 +168,25 @@ test('校验插件 min_nicencm_version 版本要求并验证 examples/ThemeDemo 
     })),
     /需要 NiceNCM v99\.0\.0/
   );
+});
 
-  const demoManifest = readFileSync(new URL('../examples/ThemeDemo/manifest.json', import.meta.url));
-  const demoMain = readFileSync(new URL('../examples/ThemeDemo/main.js', import.meta.url));
-  const demoZip = zip.exports.zipSync({
-    'ThemeDemo/manifest.json': new Uint8Array(demoManifest),
-    'ThemeDemo/main.js': new Uint8Array(demoMain)
-  });
-  const loaded = await app.importPluginArchive('ThemeDemo.zip', demoZip);
-  assert.equal(loaded.slug, 'ThemeDemo');
-  assert.ok(app.themes.list().includes('theme-demo-minimal'), 'ThemeDemo 模板应成功注册第三方主题');
-  await app.uninstallLocalPlugin('ThemeDemo');
-  assert.ok(!app.themes.list().includes('theme-demo-minimal'), '卸载 ThemeDemo 后应自动清理主题');
+const examplesDir = process.env.NICENCM_EXAMPLES_DIR;
+if (examplesDir) test('官方示例均可导入、加载、卸载，主题自动注销', async () => {
+  const { app } = await fixture();
+  const slugs = ['TrackPanel', 'SongSearch', 'ApiDemo', 'ThemeDemo'];
+  const read = file => new Uint8Array(readFileSync(join(examplesDir, file)));
+  for (const slug of slugs) {
+    const files = { 'manifest.json':read(slug + '/manifest.json'), 'main.js':read(slug + '/main.js') };
+    const archive = read('packages/' + slug + '.zip');
+    assert.deepEqual({ ...zip.exports.unzipSync(archive) }, files);
+    const loaded = await app.importPluginArchive(slug + '.zip', archive);
+    assert.equal(loaded.slug, slug);
+    assert.equal(app.getStatus(slug).status, 'loaded');
+  }
+  assert.ok(app.themes.list().includes('theme-demo-minimal'));
+  for (const slug of slugs) {
+    await app.uninstallLocalPlugin(slug);
+    assert.equal(app.getPlugin(slug), undefined);
+  }
+  assert.ok(!app.themes.list().includes('theme-demo-minimal'));
 });

@@ -2,7 +2,9 @@
 
 [项目首页](../README.md) · [音乐 SDK 与调试](../docs/development.md) · [内置插件源码](NiceNCM/main.js)
 
-想直接运行完整示例，可以从 [插件自检（ApiDemo）](../examples/ApiDemo/README.md) 或 [第三方主题示例（ThemeDemo）](../examples/ThemeDemo/README.md) 开始。查看 [manifest.json](../examples/ApiDemo/manifest.json) 了解权限与 `min_nicencm_version` 声明，查看 [main.js](../examples/ApiDemo/main.js) 了解如何创建设置面板、监听目录变化、调用原生接口，以及在热重载时清理资源。
+[官方示例仓库与安装包](https://github.com/Asumiv/NiceNCM-Examples) · [SDK 中文手册](https://github.com/Asumiv/NiceNCM-Examples/blob/main/SDK.md) · [播放器订阅示例](https://github.com/Asumiv/NiceNCM-Examples/blob/main/TrackPanel/main.js) · [异步搜索示例](https://github.com/Asumiv/NiceNCM-Examples/blob/main/SongSearch/main.js)
+
+想直接运行完整示例，可以从 [插件自检（ApiDemo）](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/README.md) 或 [第三方主题示例（ThemeDemo）](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ThemeDemo/README.md) 开始。查看 [manifest.json](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/manifest.json) 了解权限与 `min_nicencm_version` 声明，查看 [main.js](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/main.js) 了解如何创建设置面板、监听目录变化、调用原生接口，以及在热重载时清理资源。
 
 ## 第一个插件
 
@@ -203,7 +205,7 @@ plugin.onLoad(async ({ sdk }) => {
 | `sdk.listening` / `sdk.recentTracks` | `listening.open(owner)` 读取只读听歌统计（`period` / `month` / `history`）、`recentTracks.list(owner)` 读取本机最近播放 |
 | `sdk.shortcuts.app` | `list()`、`get(id)`、`set(id, binding)`、`reset(id)`、`resetAll()`、`matches(id, event)`、`subscribe(fn)` |
 | `sdk.cloud` | `list({ offset, limit })` 分页读取音乐网盘，`select(items, query, order)` 筛选与排序 |
-| `sdk.recommendations` | `getDailySongs()`、`getRecommendedPlaylists()`、`getPrivateRadar()`、`getPrivateRoaming()`、`getHeartMode(songId, playlistId)` |
+| `sdk.recommendations` | `getDailySongs()`、`getRecommendedPlaylists()`、`getPrivateRadar()`、`getPrivateRoaming()`、`getHeartMode({ songId, playlistId })` |
 | `sdk.comments` | `getHot(songId)`、`getLatest(songId)`、`getReplies(songId, commentId)`、`setLiked(songId, commentId, liked)`、`send(songId, content)`、`reply(songId, commentId, content)`、`remove(songId, commentId)` |
 | `sdk.settings` | `getPlayback()`、`setPlayback(patch)`、`getNowPlaying()`、`setNowPlaying(patch)` |
 
@@ -216,4 +218,4 @@ plugin.onLoad(async ({ sdk }) => {
 | `music.player.getState()`、`music.player.subscribe(fn)` | 读取或监听含 `song, queue, playback` 的状态，订阅返回取消函数 |
 | `music.player.toggle()`、`pause()`、`resume()`、`next()`、`previous()` | 切换播放、暂停、继续、上下曲，均从 `music.player` 调用 |
 | `music.player.seek(seconds)`、`music.setVolume(value)` | 跳转到指定秒数，音量范围 0 到 1 |
-| `music.lyrics.getState()`、`music.lyrics.setVisible(true)` | 读取歌词状态或显示歌词 |
+| `music.lyrics.getState()`、`music.lyrics.setVisible(true)` | 读取歌词状态或让会话开始加载歌词。显示由主题负责 |

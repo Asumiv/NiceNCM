@@ -1,6 +1,7 @@
 // 由 NiceNCM 的 JavaScript 插件框架在 orpheus://orpheus/pub/app.html 中执行。
 plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   const inTheme = ['spotify', 'apple'].includes(ui?.mode);
+  const pluginTheme = !!ui?.mode && ui.mode !== 'original' && !inTheme;
   const settingsSelector = '.cmd-icon-setting, a[href="#/m/setting/"]';
   const storageKey = 'NiceNCM.panel.settings';
   const preferences = { theme: 'auto', highlight: false };
@@ -147,8 +148,9 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     }
   }
   async function switchMode(next) {
-    if (!ui || modeSwitching || trigger.disabled || !['original', 'spotify', 'apple'].includes(next) ||
-        next === ui.mode) return;
+    if (!ui || modeSwitching || trigger.disabled || next === ui.mode) return;
+    const registered = window.NiceNCM.themes?.list?.() || ['spotify', 'apple'];
+    if (next !== 'original' && !registered.includes(next)) return;
     showError('');
     if (inTheme) {
       close();
@@ -159,7 +161,10 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     }
     modeSwitching = true;
     center.setSwitching(true);
-    try { await ui.setMode(next); }
+    try {
+      if (pluginTheme && ui.music) await ui.music.leave(() => ui.setMode(next), { switching: true });
+      else await ui.setMode(next);
+    }
     catch (error) {
       showError(error.message);
       modeSwitching = false;
@@ -613,6 +618,13 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
 
   if (inTheme) return resolve();
+  if (pluginTheme) {
+    // Plugin themes start before their UI mounts. Keep the shortcut trigger
+    // connected without requiring a title bar or the original settings button.
+    host.style.display = 'none';
+    document.body.append(host);
+    return resolve();
+  }
   let anchor;
   const observer = new MutationObserver(mount);
   const timeout = setTimeout(() => {
