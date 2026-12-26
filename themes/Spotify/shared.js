@@ -247,6 +247,7 @@
             <div class="lyrics-top">
               <button class="lyrics-back" id="lyrics-close" aria-label="返回音乐页面">${icon("back")}<span>返回</span></button>
               <div class="lyric-tools"><button data-aux="translation">翻译</button><button data-aux="romanization">罗马音</button></div>
+              <button class="icon-button" id="lyrics-share" aria-label="分享歌词" title="分享歌词" aria-haspopup="dialog"></button>
               <button class="icon-button" id="lyrics-comments" aria-label="歌曲评论" aria-expanded="false" aria-controls="comments-panel" title="歌曲评论">${icon("comments")}</button>
               <button class="icon-button" id="lyrics-fullscreen" aria-label="全屏歌词" aria-pressed="false">${icon("fullscreen")}</button>
             </div>

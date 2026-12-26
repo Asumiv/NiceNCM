@@ -50,6 +50,7 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 | --- | --- |
 | [spotify.html](../test/browser/spotify.html) | 主题、搜索、歌手与专辑跳转、队列和歌词 |
 | [Apple Music 主题切换](../test/browser/spotify.html#apple) | 从控制中心切换到内置主题，再重新打开并选择动态注册的 Minimal Studio，检查面板关闭和切换目标 |
+| [Spotify 歌词分享](../test/browser/spotify.html#lyric-card) / [Apple Music 歌词分享](../test/browser/spotify.html#apple-lyric-card) | 多选、三种比例、透明背景、切歌后保留选句、模拟导出请求和内容过长提示 |
 | [center.html](../test/browser/center.html) | 控制中心 |
 | [panel.html](../test/browser/panel.html) | 插件面板与更新检查 |
 | [mini-player.html](../test/browser/mini-player.html) | 迷你播放器 |
@@ -64,3 +65,5 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 5. **本地插件与生态**：参考 [插件自检示例](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/README.md) 验证拖拽/选择插件包一键导入、二次确认卸载、扫描、自动重载、权限授权、文件数据读写、第三方主题注册与扩展原生接口调用。
 
 最新界面截图见 [README.md](../README.md)。
+
+歌词分享还需在实际客户端检查两个主题的全屏和窗口模式。打开分享窗口后切歌，确认预览保留原歌名。保存 PNG 后核对系统「下载」文件夹中的图片尺寸、颜色与透明背景，并将复制的图片粘贴到支持透明度的图像编辑器中核对效果。

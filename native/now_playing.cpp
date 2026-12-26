@@ -35,6 +35,7 @@
 #include "window_frame.h"
 #include "plugins.h"
 #include "chinese_text.h"
+#include "lyric_card.h"
 #include "json_fields.h"
 
 namespace nicencm::now_playing {
@@ -816,7 +817,12 @@ struct HttpRequest {
     std::string body;
 };
 
-bool readHttpRequest(SOCKET socket, HttpRequest& request, int& status) {
+bool cardRoute(const HttpRequest& request) {
+    return request.method == "POST" &&
+        (request.target == "/nicencm/lyric-card/copy" || request.target == "/nicencm/lyric-card/save");
+}
+
+bool readHttpRequest(SOCKET socket, HttpRequest& request, int& status, bool internalBridge) {
     status = 200;
     std::string data;
     char buffer[8192];
@@ -863,11 +869,11 @@ bool readHttpRequest(SOCKET socket, HttpRequest& request, int& status) {
             return false;
         }
     }
-    const size_t bodyLimit =
-        (request.target == "/nicencm/plugins" &&
-         headerValue(request.headers, "x-nicencm-token") == narrow(token()))
-            ? (12 * 1024 * 1024)
-            : kMaxBodyBytes;
+    size_t bodyLimit = kMaxBodyBytes;
+    if (internalBridge && (request.target == "/nicencm/plugins" || cardRoute(request)) &&
+        !token().empty() && headerValue(request.headers, "x-nicencm-token") == narrow(token())) {
+        bodyLimit = cardRoute(request) ? lyric_card::maxBytes : 12 * 1024 * 1024;
+    }
     if (contentLength > bodyLimit) {
         status = 413;
         return false;
@@ -1370,11 +1376,17 @@ void handleClient(SOCKET socket, bool internalBridge, uint64_t generation) {
                reinterpret_cast<const char*>(&timeout), sizeof(timeout));
     HttpRequest request;
     int status = 200;
-    if (readHttpRequest(socket, request, status)) {
+    if (readHttpRequest(socket, request, status, internalBridge)) {
         const bool internalAuthorized = internalBridge &&
             headerValue(request.headers, "x-nicencm-token") == narrow(token());
         if (request.method == "OPTIONS") {
             respond(socket, 204, "text/plain; charset=utf-8", "");
+        } else if (internalBridge && cardRoute(request)) {
+            const auto type = "application/json; charset=utf-8";
+            if (!internalAuthorized || token().empty()) respond(socket, 403, type, forbidden());
+            else if (lyric_card::exportCard(request.body, request.target == "/nicencm/lyric-card/copy"))
+                respond(socket, 200, type, R"({"ok":true})");
+            else respond(socket, 400, type, badRequest());
         } else if (internalBridge && request.target == "/nicencm/plugins" && request.method == "POST") {
             const auto type = "application/json; charset=utf-8";
             if (!internalAuthorized || token().empty()) respond(socket, 403, type, forbidden());

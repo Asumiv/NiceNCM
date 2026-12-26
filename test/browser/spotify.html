@@ -18,6 +18,7 @@
 <script src="../../src/sdk/cloud.js"></script>
 <script src="../../src/sdk/library.js"></script>
 <script src="../../src/ui/control-center.js"></script>
+<script src="../../src/ui/lyric-card.js"></script>
 <script src="../../plugins/NiceNCM/main.js"></script>
 <script src="../../themes/AppleMusic/album-styles.js"></script>
 <script src="../../themes/AppleMusic/styles.js"></script>
@@ -223,6 +224,62 @@
   }
   async function run() {
     await settle();
+    if (location.hash.includes("lyric-card")) {
+      await click(apple ? "#cover-full" : "#lyrics-toggle");
+      check($("#lyrics-share").disabled, "加载时禁用分享");
+      const lines = [
+        { time:0, text:"风把云朵折成船", translation:"The wind folds clouds into boats", romanization:"Fēng bǎ yúnduǒ zhé chéng chuán" },
+        { time:5, text:"载着星光驶向南方", translation:"Carrying starlight south", romanization:"Zàizhe xīngguāng shǐxiàng nánfāng" },
+        { time:9, text:"夜色落在窗台上" },
+        { time:14, text:"<img src=x> & 测试" },
+        { time:20, text:"很长的一行".repeat(220) }
+      ];
+      current.song.name = "云上的港湾";
+      current.song.ar = [{ name:"白昼航线" }];
+      sdk.coverColors = { ...NiceNCM._coverColors, forSong: async () => ({ background:"#34386b", inactive:"#dbc6fb" }) };
+      if (location.hash.endsWith("-preview")) lines.splice(3,2,...["灯火一盏一盏醒来","远方的岛屿","沿着水面缓缓散开","我在桥上数着白帆","等清晨的潮水回来"].map((text,i)=>({text,time:14+i*5})));
+      onLyrics({ song:current.song, status:"ready", synced:true, lines });
+      await click("#lyrics-share");
+      const card=$("#lyric-card"), canvas=card.querySelector("canvas");
+      check(card.open && !card.querySelector("img") && canvas.width===1080 && canvas.height===1080, "安全渲染方形卡片");
+      check($('[data-row="0"]').getAttribute("aria-pressed")==="true","默认选中当前句");
+      await click('#lyric-card [data-row="1"]');
+      check(card.querySelectorAll('.lc-list [aria-pressed=true]').length===2,"多选");
+      await click('#lyric-card [data-shape="portrait"]');
+      check(canvas.height===1440 && canvas.clientHeight<=card.clientHeight,"竖版预览");
+      if(location.hash.endsWith("-preview")) { result.textContent="PASS"; return; }
+      await click('#lyric-card [data-field="text"]');
+      check(!canvas.hidden,"单独展示译文");
+      await click('#lyric-card [data-row="2"]');
+      check(canvas.hidden && $("#lyric-card [data-output]").disabled,"缺少译文时提示而不遗漏选句");
+      await click('#lyric-card [data-row="2"]');
+      await click('#lyric-card [data-field="text"]');
+      await click('#lyric-card [data-shape="wide"]');
+      await click('#lyric-card [data-field="romanization"]');
+      await click('#lyric-card [data-transparent]');
+      check(canvas.width===1920 && canvas.height===1080 && canvas.getContext("2d").getImageData(0,0,1,1).data[3]===0, "横版透明背景");
+      const calls=[];
+      window.__NiceNCMToken="test";
+      window.__NiceNCMBridgePort=4567;
+      NiceNCM._bridgeUrl=path=>"/nicencm/"+path;
+      window.fetch=async (url,{body,headers})=>{
+        const view=new DataView(body.buffer);
+        calls.push([url,headers["X-NiceNCM-Token"],view.getUint32(0,true),view.getUint32(4,true),body.length]);
+        return {ok:true,json:async()=>({ok:true})};
+      };
+      onLyrics({song:tracks[1], status:"loading", lines:[]});
+      for(const key of ["copy","save"]) {
+        await click('#lyric-card [data-output="'+key+'"]');
+        check(calls[calls.length-1]?.join()===["/nicencm/lyric-card/"+key,"test",1920,1080,8+1920*1080*4].join(),"切歌后原图导出 "+key);
+      }
+      await click("#lyric-card [data-clear]");
+      check($("#lyric-card [data-output]").disabled,"空选禁止导出");
+      await click('#lyric-card [data-row="4"]');
+      check($("#lyric-card [data-output]").disabled,"超长歌词不裁切");
+      await click("#lyric-card [data-close]");
+      check(!$("#lyric-card") && $("#lyrics-share").disabled,"清理弹窗并跟随新歌");
+      result.textContent="PASS"; return;
+    }
     if(location.hash==="#apple-home"){
       sdk.recommendations.getRecommendedPlaylists=async()=>Array.from({length:9},(_,i)=>({
         id:i+901,name:["是名王菲 - EP","A-List 国语流行：2026 年度最佳","跟随 JAY-Z 的脚步，迈向第 61 届超级碗中场秀","年度最热歌曲：全球","年度最热歌曲：中国大陆","年度热歌","电台热播","年度人气歌词","年度热门歌曲"][i],

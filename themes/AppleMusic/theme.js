@@ -78,6 +78,7 @@ const appleMusicTheme = (() => {
         <div class="stage-tools" data-window-drag>
           ${control('collapse','收起歌词','down')}
           <button id="translation" title="切换原文和辅助歌词">译</button>
+          <button id="lyrics-share" aria-label="分享歌词" title="分享歌词" aria-haspopup="dialog"></button>
           ${control('stage-min','最小化','min','win')}${control('stage-max','最大化','max','win')}${control('stage-quit','关闭','close','win')}
         </div>
         <div class="sleeve" title="双击切换全屏"></div>

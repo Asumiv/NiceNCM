@@ -2775,7 +2775,7 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
     playback: { status: 'playing', current: 0.2 }
   };
   const stageCtx = {
-    window: { matchMedia: () => ({ matches: false }) },
+    window: { matchMedia: () => ({ matches: false }), NiceNCM: { _lyricCard: { mount: () => ({update() {}, dispose() {}}) } } },
     performance: { now: () => now },
     requestAnimationFrame: fn => { const id = ++rafId; rafQueue.set(id, fn); return id; },
     cancelAnimationFrame: id => { rafQueue.delete(id); },

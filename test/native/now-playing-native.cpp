@@ -87,10 +87,59 @@ void receiveUntil(SOCKET client, const std::string& needle) {
     }
 }
 
+void lyricCards() {
+    using namespace nicencm::lyric_card;
+    Image image;
+    std::string pixels(8 + 1080 * 1080 * 4, '\0');
+    CHECK(!parse(pixels, image));
+    const UINT dimensions[] = {1080, 1080};
+    memcpy(pixels.data(), dimensions, sizeof(dimensions));
+    pixels[8] = 100;
+    pixels[11] = 90;
+    CHECK(!parse(std::string_view(pixels).substr(1), image));
+    CHECK(parse(pixels, image));
+    auto bitmap = dib(image);
+    CHECK(bitmap[sizeof(BITMAPV5HEADER) + 2] == 100 && bitmap[sizeof(BITMAPV5HEADER) + 3] == 90);
+    CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)));
+    std::string png;
+    CHECK(encode(image, bitmap, png) && png.starts_with("\x89PNG\r\n\x1a\n"));
+    // Decode the saved pixels independently of the clipboard, leaving the user's clipboard untouched.
+    {
+        ComPtr<IWICImagingFactory> factory;
+        ComPtr<IWICStream> stream;
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        CHECK(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))));
+        CHECK(SUCCEEDED(factory->CreateStream(&stream)));
+        CHECK(SUCCEEDED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(png.data()), static_cast<DWORD>(png.size()))));
+        CHECK(SUCCEEDED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder)));
+        CHECK(SUCCEEDED(decoder->GetFrame(0, &frame)));
+        WICRect rect{0, 0, 2, 1};
+        BYTE first[8]{};
+        CHECK(SUCCEEDED(frame->CopyPixels(&rect, sizeof(first), sizeof(first), first)));
+        CHECK(first[0] == 0 && first[2] == 100 && first[3] == 90 && first[7] == 0);
+    }
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("nicencm-card-test-" + std::to_string(GetCurrentProcessId()));
+    CHECK(fs::create_directory(dir) && save(dir.wstring(), png));
+    const auto file = fs::directory_iterator(dir)->path();
+    CHECK(file.extension() == L".png" && fs::file_size(file) == png.size());
+    CHECK(fs::remove(file) && fs::remove(dir));
+    CoUninitialize();
+}
+
 int main() {
+    lyricCards();
     files();
     start(GetModuleHandleW(nullptr));
     CHECK(bridgePort() != 0);
+    const std::string card = "POST /nicencm/lyric-card/copy HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n";
+    auto unauthorized = connectLocal(bridgePort(), card + "\r\n");
+    receiveUntil(unauthorized, "403");
+    closesocket(unauthorized);
+    auto malformed = connectLocal(bridgePort(), card + "X-NiceNCM-Token: " + narrow(token()) + "\r\n\r\n");
+    receiveUntil(malformed, "400");
+    closesocket(malformed);
     g_webApi = true;
     configureWebApiListener(true, 0);
     sockaddr_in addr{};

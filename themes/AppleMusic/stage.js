@@ -3,6 +3,7 @@
 function createAppleStage({app,root,controls,music,presentation,esc,cover,notice,settings}) {
   const $=selector=>root.querySelector(selector);
   const stage=$('.stage'), scroll=$('.verses'), art=$('.sleeve'), full=$('#full');
+  const share=window.NiceNCM._lyricCard.mount(app,$('#lyrics-share'));
   const doc=app.ownerDocument, reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   let expanded=false, visible=false, disposed=false, pending=false, data, current=-1, nodes=[], lastSong;
   let frame=0, idle=0, resume=0, manual=false, playing=false, stamp=0, position=0, pulse=0;
@@ -291,6 +292,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     scroll.scrollTop=0;
     const lines=value?.lines||[];
     const aux=prefs.lyricsDisplay||'translation';
+    share.update(value?.song||music.player.getState().song,lines,()=>current,()=>aux,()=>art.querySelector('img'));
     stage.classList.toggle('plain',!value?.synced);
     if(!lines.length){
       const label=!music.player.getState().song?'选择一首歌曲':value?.status==='loading'?'正在载入歌词…':value?.status==='error'?'歌词加载失败':value?.instrumental?'纯音乐':'暂无歌词';
@@ -453,7 +455,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   for(const key of revealEvents)app.addEventListener(key,reveal);
   return {show,sync,preview,fullscreen,toggleFullscreen,get visible(){return visible;},dispose(){
     disposed=true;visible=false;fogVersion++;cachedCanvas=null;cachedKey='';lastBackdrop='';lastBlurKey='';
-    unsubscribe();unpref();observer.disconnect();
+    share.dispose();unsubscribe();unpref();observer.disconnect();
     clearTimeout(idle);clearTimeout(resume);clearTimeout(pulse);cancelAnimationFrame(frame);clearAnimations();
     doc.removeEventListener('fullscreenchange',changed);
     doc.removeEventListener('visibilitychange',visibilityChanged);

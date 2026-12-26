@@ -18,6 +18,7 @@
     let autoScrollLyrics = true, aux = "translation";
     const fullscreenError = "当前窗口无法切换歌词全屏，请重试。";
     const playerBar = $(".player");
+    const share = namespace._lyricCard.mount(app, $("#lyrics-share"));
     let barTimer = null, barPointer = null;
 
     function displayAux(mode) {
@@ -88,6 +89,7 @@
       lyricLines = Array.isArray(result && result.lines) ? result.lines : [];
       lyricSynced = !!(result && result.synced);
       lyricActive = -2;
+      share.update(result?.song, lyricLines, () => lyricActive, () => aux, () => $("#sleeve-cover img"));
       $("#lyrics-status").textContent = lyricLines.length ? "" : result?.instrumental ? "纯音乐，无歌词" : "这首歌暂时没有歌词";
       $("#lyrics-lines").innerHTML = lyricLines.map(function (line) {
         const text = line.words?.length > 1 ? line.words.map(word => '<span data-word>' + escape(word.text) + '</span>').join("") : escape(line.text);
@@ -299,6 +301,7 @@
       revealFullscreenControls,
       resetUserScroll() { userScrollUntil = 0; },
       dispose() {
+        share.dispose();
         doc.removeEventListener("fullscreenchange", fullscreenChanged);
         if (isFullscreen()) windowControls.setFullscreenFrame?.(false);
         root.clearTimeout(fullscreenIdleTimer);
