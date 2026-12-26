@@ -2,11 +2,15 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 const path = name => fileURLToPath(new URL('../'+name,import.meta.url));
 const read = name => readFileSync(path(name),'utf8');
-let html = read('test/spotify.html');
-html = html.slice(0,html.indexOf('  const preferences = {};'));
+const template = new URL('../test/browser/spotify.html', import.meta.url);
+let html = readFileSync(template, 'utf8');
+const boundary = html.indexOf('// End of shared fixtures for tools/settings-preview.mjs');
+if (boundary < 0) throw new Error('Missing Spotify preview boundary');
+html = html.slice(0, boundary);
 html = html.replace('Spotify 歌手与专辑交互测试','NiceNCM · 界面设置预览')
-  .replace('<div id="host">','<style>html{background:#101010;color-scheme:dark}</style><div id="host">')
-  .replace(/<script src="\.\.\/(.*?)"><\/script>/g, (_,file) => '<script>'+read(file)+'</script>');
+  .replace('<div id="nicencm-spotify">','<style>html{background:#101010;color-scheme:dark}</style><div id="nicencm-spotify">')
+  .replace(/<script src="(\.\.\/[^"]+)"><\/script>/g, (_, file) =>
+    '<script>' + readFileSync(new URL(file, template), 'utf8') + '</script>');
 html += `
   const memory = new Map();
   const store = { getItem:key=>memory.get(key) ?? null, setItem:(key,v)=>memory.set(key,v) };

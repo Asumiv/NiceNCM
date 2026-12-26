@@ -1,4 +1,15 @@
+# Local build and diagnostic output
 /build/
 /stage/
 /probe/
+
+# Dependencies and caches
+node_modules/
 __pycache__/
+*.pyc
+
+# Local IDE and OS files
+.vs/
+*.user
+Thumbs.db
+.DS_Store

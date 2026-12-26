@@ -12,36 +12,36 @@
   const plugin = { onLoad(callback) { loadPanel = callback; } };
   window.NiceNCM = { themes: { register(value) { theme = value; } }, on: () => () => {} };
 </script>
-<script src="../src/sdk/presentation.js"></script>
-<script src="../src/sdk/persistence.js"></script>
-<script src="../src/sdk/listening.js"></script>
-<script src="../src/sdk/cloud.js"></script>
-<script src="../src/sdk/library.js"></script>
-<script src="../src/ui/control-center.js"></script>
-<script src="../plugins/NiceNCM/main.js"></script>
-<script src="../themes/AppleMusic/album-styles.js"></script>
-<script src="../themes/AppleMusic/styles.js"></script>
-<script src="../themes/AppleMusic/stage-styles.js"></script>
-<script src="../themes/AppleMusic/report-styles.js"></script>
-<script src="../themes/AppleMusic/stage.js"></script>
-<script src="../themes/AppleMusic/report.js"></script>
-<script src="../themes/AppleMusic/theme.js"></script>
-<script src="../themes/Spotify/styles.js"></script>
-<script src="../themes/Spotify/styles-panels.js"></script>
-<script src="../themes/Spotify/styles-lyrics.js"></script>
-<script src="../themes/Spotify/styles-report.js"></script>
-<script src="../themes/Spotify/shared.js"></script>
-<script src="../themes/Spotify/comments.js"></script>
-<script src="../themes/Spotify/report.js"></script>
-<script src="../themes/Spotify/lyrics.js"></script>
-<script src="../themes/Spotify/queue.js"></script>
-<script src="../themes/Spotify/browse.js"></script>
-<script src="../themes/Spotify/library-views.js"></script>
-<script src="../themes/Spotify/song-menu.js"></script>
-<script src="../themes/Spotify/window-shell.js"></script>
-<script src="../themes/Spotify/player-bar.js"></script>
-<script src="../themes/Spotify/playlists-dialog.js"></script>
-<script src="../themes/Spotify/theme.js"></script>
+<script src="../../src/sdk/presentation.js"></script>
+<script src="../../src/sdk/persistence.js"></script>
+<script src="../../src/sdk/listening.js"></script>
+<script src="../../src/sdk/cloud.js"></script>
+<script src="../../src/sdk/library.js"></script>
+<script src="../../src/ui/control-center.js"></script>
+<script src="../../plugins/NiceNCM/main.js"></script>
+<script src="../../themes/AppleMusic/album-styles.js"></script>
+<script src="../../themes/AppleMusic/styles.js"></script>
+<script src="../../themes/AppleMusic/stage-styles.js"></script>
+<script src="../../themes/AppleMusic/report-styles.js"></script>
+<script src="../../themes/AppleMusic/stage.js"></script>
+<script src="../../themes/AppleMusic/report.js"></script>
+<script src="../../themes/AppleMusic/theme.js"></script>
+<script src="../../themes/Spotify/styles.js"></script>
+<script src="../../themes/Spotify/styles-panels.js"></script>
+<script src="../../themes/Spotify/styles-lyrics.js"></script>
+<script src="../../themes/Spotify/styles-report.js"></script>
+<script src="../../themes/Spotify/shared.js"></script>
+<script src="../../themes/Spotify/comments.js"></script>
+<script src="../../themes/Spotify/report.js"></script>
+<script src="../../themes/Spotify/lyrics.js"></script>
+<script src="../../themes/Spotify/queue.js"></script>
+<script src="../../themes/Spotify/browse.js"></script>
+<script src="../../themes/Spotify/library-views.js"></script>
+<script src="../../themes/Spotify/song-menu.js"></script>
+<script src="../../themes/Spotify/window-shell.js"></script>
+<script src="../../themes/Spotify/player-bar.js"></script>
+<script src="../../themes/Spotify/playlists-dialog.js"></script>
+<script src="../../themes/Spotify/theme.js"></script>
 <script>
   const root = document.querySelector("#nicencm-spotify").attachShadow({ mode: "open" });
   const $ = selector => root.querySelector(selector);
@@ -195,6 +195,7 @@
     current.playback.duration = 218;
     current.playback.current = 84;
   }
+  // End of shared fixtures for tools/settings-preview.mjs
   const preferences = location.hash === "#external-lyrics" ? { externalLyrics: false } : {};
   let apply;
   const settings = { get: () => preferences, subscribe(fn) { apply = fn; return noop; },

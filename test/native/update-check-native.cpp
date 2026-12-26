@@ -3,7 +3,7 @@
 #include <iostream>
 #include <vector>
 
-#include "../native/update_check.cpp"
+#include "update_check.cpp"
 
 int main() {
     using namespace nicencm::update_check;

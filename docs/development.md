@@ -29,7 +29,7 @@
 
 主页面加载时，`native/plugins.h` 从 `cloudmusic.exe` 同级的 `NiceNCM/Plugins` 读取插件文件夹和压缩包。`src/local-plugins.js` 在内存里解压并校验清单，注册本地插件。重新扫描通过带客户端令牌的回环接口请求新快照。自动模式定期比较文件名、大小和修改时间，只在变化时重新读取内容。
 
-`native/plugins.cpp` 负责数据文件操作和原生调用白名单。扩展原生接口时同步更新 `apis`、`call` 和 `test/plugins-native.cpp`。运行 `node tools/build.mjs --check-plugins` 构建 DLL 并执行 Windows 原生测试，再运行 `npm test`。目录布局、示例和权限约定见 [插件开发 README](../plugins/README.md)。
+`native/plugins.cpp` 负责数据文件操作和原生调用白名单。扩展原生接口时同步更新 `apis`、`call` 和 `test/native/plugins-native.cpp`。运行 `node tools/build.mjs --check-plugins` 构建 DLL 并执行 Windows 原生测试，再运行 `npm test`。目录布局、示例和权限约定见 [插件开发 README](../plugins/README.md)。
 
 ## 音乐 SDK
 
@@ -196,12 +196,15 @@ themes/
   Spotify/             Spotify 主题入口、样式、听歌报告、歌词、队列、浏览、曲库、菜单与评论模块
   AppleMusic/          Apple Music 主题、沉浸歌词页、听歌报告与样式
 plugins/NiceNCM/       共用顶栏按钮、状态面板与控制中心入口
-examples/ApiDemo/      官方插件自检示例
+examples/              ApiDemo 插件自检与 ThemeDemo 主题模板
+docs/                  开发指南、验收清单与项目截图
 installer/             Windows WPF 安装器源码（C# / XAML / manifest / 构建脚本）
 third_party/           CEF 91 头文件、MinHook 1.3.4、AMLL TTML、fflate
 tools/                 JS/DLL 构建脚本（build-js.mjs、build.mjs）与诊断工具
-test/                  Node 集成测试与 C++ 原生测试固件
-test-utils/            页面模拟与 SDK 假 native/网络环境
+test/                  Node 自动化测试（*.test.mjs）
+  browser/             浏览器交互测试页面
+  helpers/             模拟页面、SDK 与网络环境
+  native/              Windows C++ 测试
 build/
   msimg32.dll          构建出的 x64 代理 DLL
   NiceNCM-Installer.exe  内嵌 DLL 的安装包
@@ -224,20 +227,8 @@ npm test
 脚本会自动定位 VS/SDK，并把编译、链接日志写到 `build/logs/`；
 退出码非 0 时不会保留半成品。
 
-测试范围：
-
-- `test/framework.test.mjs`：DOM 就绪、插件顺序、失败隔离、重试、页面过滤、事件；
-- `test/runtime.test.mjs`：清单加载、目录穿越/重复校验、目标页过滤、产物一致性；
-- `test/plugin-api.test.mjs`：压缩包热重载、插件包导入/卸载、第三方主题注册清理、自定义 CSS、权限校验、插件数据读写与目录监听；
-- `test/sdk.test.mjs`：SDK 接口表面、账号/搜索/歌单/推荐/网盘/评论网络、歌词/逐字、播放/暂停/进度/
-  音量/收藏/自动切歌、听歌报告、SMTC、动态桥接端口与可配置 NowPlaying 端口、托盘/迷你播放器、界面切换保护、主题设置与 Apple Music 听歌报告及外观设置；
-- `test/lyrics-fallback.test.mjs`：原版在线歌词、音乐网盘与主题歌词的 LRCLIB 补全与缓存策略；
-- `test/update-check.test.mjs`：SemVer 比较、缓存、限流退避、Atom 回退与安全链接校验；
-- `test/native.test.mjs`：x64 PE 导出表/序号一致性；
-- `npm run test:native`（`node tools/build.mjs --check-plugins --check-updates --check-window-frame`）：构建 DLL 并执行插件文件系统、更新通道、窗口圆角与全屏的 Windows C++ 原生固件测试（另可加 `--check-smtc` 测试 SMTC）。
-
-另可在浏览器打开 `test/spotify.html`，用模拟数据检查歌手和专辑互跳、搜索、关注、分页、队列及歌词入口。
-运行后查看 `output` 元素的 `PASS` 或错误信息。这项测试不访问真实账号。
+`npm test` 自动运行 `test/` 下的 `*.test.mjs`。运行 `npm run test:native` 可重新构建 DLL 并执行原生测试。
+测试覆盖范围、浏览器页面和客户端验收步骤见[测试与验收指南](verification.md)。
 
 ## 调试
 

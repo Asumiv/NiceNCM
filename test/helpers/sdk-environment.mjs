@@ -1,8 +1,8 @@
 import vm from 'node:vm';
-import { buildRuntime } from '../tools/build-js.mjs';
+import { buildRuntime } from '../../tools/build-js.mjs';
 import { fileURLToPath } from 'node:url';
 
-const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const fixturePlugin = {
   folder: 'SdkFixture',
   manifest: {

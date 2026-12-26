@@ -45,7 +45,7 @@
     } });
     await new Promise((resolve, reject) => {
       const center = doc.createElement('script');
-      center.src = new URL('../src/ui/control-center.js', location.href);
+      center.src = new URL('../../src/ui/control-center.js', location.href);
       center.onload = resolve;
       center.onerror = reject;
       doc.body.append(center);
@@ -55,7 +55,7 @@
       win.fetch = bridgeFetch;
       await new Promise((resolve, reject) => {
         const sdk = doc.createElement('script');
-        sdk.src = new URL('../src/sdk/update-check.js', location.href);
+        sdk.src = new URL('../../src/sdk/update-check.js', location.href);
         sdk.onload = resolve;
         sdk.onerror = reject;
         doc.body.append(sdk);
@@ -65,7 +65,7 @@
       win.plugin = { onLoad: load => resolve(load({ manifest: { version: '0.2.0' },
         ui: mode === 'spotify' ? { mode } : undefined })) };
       const script = doc.createElement('script');
-      script.src = new URL('../plugins/NiceNCM/main.js', location.href);
+      script.src = new URL('../../plugins/NiceNCM/main.js', location.href);
       script.onerror = () => reject(new Error('无法加载 main.js'));
       doc.body.append(script);
     });

@@ -220,7 +220,7 @@ function main() {
     const check = join(buildDirectory, 'now-playing-test.exe');
     const object = join(objDirectory, 'now-playing-test.obj');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
-      join(root, 'test', 'now-playing-native.cpp')], 'now-playing-test'), 'compile NowPlaying fixtures');
+      join(root, 'test', 'native', 'now-playing-native.cpp')], 'now-playing-test'), 'compile NowPlaying fixtures');
     const dependencies = ['log', 'plugins', 'desktop_lyrics', 'smtc', 'update_check', 'window_frame'];
     ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, object,
       ...dependencies.map(name => join(objDirectory, name + '.obj')),
@@ -234,7 +234,7 @@ function main() {
   if (process.argv.includes('--check-plugins')) {
     const check = join(buildDirectory, 'plugins-test.exe');
     const obj = join(objDirectory, 'plugins-test.obj');
-    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + obj, join(root, 'test', 'plugins-native.cpp')],
+    ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + obj, join(root, 'test', 'native', 'plugins-native.cpp')],
       'plugins-test'), 'compile plugin fixtures');
     ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, obj, 'windowsapp.lib', 'shell32.lib',
       'user32.lib', 'ole32.lib'], 'plugins-test-link'), 'link plugin fixtures');
@@ -245,7 +245,7 @@ function main() {
   if (process.argv.includes('--check-updates')) {
     const check = join(buildDirectory, 'update-check-test.exe');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + join(objDirectory, 'update-check-test.obj'),
-      join(root, 'test', 'update-check-native.cpp')], 'update-check-test'), 'compile update channel fixtures');
+      join(root, 'test', 'native', 'update-check-native.cpp')], 'update-check-test'), 'compile update channel fixtures');
     ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check,
       join(objDirectory, 'update-check-test.obj'), 'winhttp.lib', 'shell32.lib', 'ole32.lib'], 'update-check-test-link'), 'link update channel fixtures');
     const result = runTool(check, [], 'update-check-test-run');
@@ -256,7 +256,7 @@ function main() {
     const check = join(buildDirectory, 'window-frame-test.exe');
     const object = join(objDirectory, 'window-frame-test.obj');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
-      join(root, 'test', 'window-frame-native.cpp')], 'window-frame-test'), 'compile window frame fixtures');
+      join(root, 'test', 'native', 'window-frame-native.cpp')], 'window-frame-test'), 'compile window frame fixtures');
     ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, object,
       join(objDirectory, 'window_frame.obj'), 'user32.lib', 'gdi32.lib', 'dwmapi.lib'], 'window-frame-test-link'), 'link window frame fixtures');
     const result = runTool(check, [], 'window-frame-test-run');
@@ -267,7 +267,7 @@ function main() {
     const check = join(buildDirectory, 'chinese-text-test.exe');
     const object = join(objDirectory, 'chinese-text-test.obj');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
-      join(root, 'test', 'chinese-text-native.cpp')], 'chinese-text-test'), 'compile Chinese text fixtures');
+      join(root, 'test', 'native', 'chinese-text-native.cpp')], 'chinese-text-test'), 'compile Chinese text fixtures');
     ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, object],
       'chinese-text-test-link'), 'link Chinese text fixtures');
     const result = runTool(check, [], 'chinese-text-test-run');
@@ -278,7 +278,7 @@ function main() {
     const check = join(buildDirectory, 'desktop-lyrics-test.exe');
     const object = join(objDirectory, 'desktop-lyrics-test.obj');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
-      join(root, 'test', 'desktop-lyrics-native.cpp')], 'desktop-lyrics-test'), 'compile desktop lyrics fixtures');
+      join(root, 'test', 'native', 'desktop-lyrics-native.cpp')], 'desktop-lyrics-test'), 'compile desktop lyrics fixtures');
     ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check, object,
       join(objDirectory, 'desktop_lyrics.obj'), join(objDirectory, 'log.obj'),
       'user32.lib', 'gdi32.lib', 'd2d1.lib', 'dwrite.lib', 'ole32.lib'],
@@ -290,7 +290,7 @@ function main() {
   if (process.argv.includes('--check-smtc')) {
     const check = join(buildDirectory, 'smtc-check.exe');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + join(objDirectory, 'check.obj'),
-      join(root, 'test', 'smtc.cpp')], 'smtc-check'), 'compile SMTC test');
+      join(root, 'test', 'native', 'smtc.cpp')], 'smtc-check'), 'compile SMTC test');
     ensureSuccess(runTool(link, ['/nologo', '/OUT:' + check,
       ...['check', 'log', 'smtc'].map(name => join(objDirectory, name + '.obj')),
       'windowsapp.lib'], 'smtc-check-link'), 'link SMTC test');

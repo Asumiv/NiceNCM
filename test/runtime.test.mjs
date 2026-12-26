@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 import { buildRuntime, loadPlugins } from '../tools/build-js.mjs';
-import { createPage, TARGET_PAGE } from '../test-utils/page.mjs';
+import { createPage, TARGET_PAGE } from './helpers/page.mjs';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 

@@ -9,7 +9,7 @@ button { background:none; color:inherit; border:0 }
 <body>
 <div id="bar"><i class="cmd-icon-setting"></i></div>
 <div id="nicencm-spotify"></div><output></output>
-<script src="../src/framework.js"></script>
+<script src="../../src/framework.js"></script>
 <script>
   const result=document.querySelector('output');
   function fail(message){result.textContent='FAIL '+message;}
@@ -41,15 +41,15 @@ button { background:none; color:inherit; border:0 }
   let run;
   const plugin={onLoad:fn=>run=fn};
 </script>
-<script src="../src/sdk/theme-settings.js"></script>
+<script src="../../src/sdk/theme-settings.js"></script>
 <script>
   app.sdk={themeSettings:app._themeSettings,settings:{getNowPlaying:()=>({})},nowPlaying:{getState:()=>({})}};
 </script>
-<script src="../src/sdk/mini-player.js"></script>
-<script src="../src/sdk/desktop-lyrics.js"></script>
-<script src="../src/ui/frontend.js"></script>
-<script src="../src/ui/control-center.js"></script>
-<script src="../plugins/NiceNCM/main.js"></script>
+<script src="../../src/sdk/mini-player.js"></script>
+<script src="../../src/sdk/desktop-lyrics.js"></script>
+<script src="../../src/ui/frontend.js"></script>
+<script src="../../src/ui/control-center.js"></script>
+<script src="../../plugins/NiceNCM/main.js"></script>
 <script>
   const originalUi = app.ui;
   let attemptedMode, modeCalls = 0, resolveSwitch;

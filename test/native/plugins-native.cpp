@@ -14,7 +14,7 @@ static HRESULT fixtureFolder(HWND, int, HANDLE, DWORD, wchar_t* folder) {
     return S_OK;
 }
 #define SHGetFolderPathW fixtureFolder
-#include "../native/plugins.cpp"
+#include "plugins.cpp"
 #undef SHGetFolderPathW
 
 int main() {

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-import { createSdkEnvironment, waitFor } from '../test-utils/sdk-environment.mjs';
+import { createSdkEnvironment, waitFor } from './helpers/sdk-environment.mjs';
 
 const TEST_USER = { userId: 42, nickname: 'Tester', vipType: 0 };
 

@@ -1,4 +1,4 @@
-#include "../native/now_playing.cpp"
+#include "now_playing.cpp"
 #include <filesystem>
 #include <cstdio>
 

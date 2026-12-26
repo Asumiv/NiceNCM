@@ -112,7 +112,7 @@ cd NiceNCM
 npm test
 ```
 
-构建后运行 `build\NiceNCM-Installer.exe`。安装器已包含 `build\msimg32.dll`，无需另外复制。编译日志在 `build\logs\`。
+构建后运行 `build\NiceNCM-Installer.exe`。安装器已包含 `build\msimg32.dll`，无需另外复制。编译日志在 `build\logs\`。参见[目录结构](docs/development.md#目录结构)和[测试与验收指南](docs/verification.md)。
 
 ## 兼容性与数据说明
 

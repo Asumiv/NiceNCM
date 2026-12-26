@@ -29,8 +29,20 @@ npm test
 ```
 
 - 以 `/W3` 零警告编译 MinHook 1.3.4、以 `/W4 /WX` 严格零警告编译 `native/*.cpp` 并链接 `build/msimg32.dll`；
-- 运行 `test/now-playing-native.cpp`、`test/plugins-native.cpp`、`test/update-check-native.cpp`、`test/window-frame-native.cpp`、`test/chinese-text-native.cpp`、`test/desktop-lyrics-native.cpp` 原生固件测试（可选加 `--check-smtc` 验证 `test/smtc.cpp`）；
+- 运行 `test/native/now-playing-native.cpp`、`test/native/plugins-native.cpp`、`test/native/update-check-native.cpp`、`test/native/window-frame-native.cpp`、`test/native/chinese-text-native.cpp`、`test/native/desktop-lyrics-native.cpp` 原生固件测试（可选加 `--check-smtc` 验证 `test/native/smtc.cpp`）；
 - 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v0.15.2-Installer.exe`）。
+
+## 浏览器交互测试
+
+用浏览器打开 [test/browser](../test/browser/) 中的页面。页面使用模拟数据，无需登录真实账号。
+
+| 页面 | 检查内容 |
+| --- | --- |
+| [spotify.html](../test/browser/spotify.html) | 主题、搜索、歌手与专辑跳转、队列和歌词 |
+| [center.html](../test/browser/center.html) | 控制中心 |
+| [panel.html](../test/browser/panel.html) | 插件面板与更新检查 |
+| [mini-player.html](../test/browser/mini-player.html) | 迷你播放器 |
+| [tray.html](../test/browser/tray.html) | 托盘菜单 |
 
 ## 实际客户端验收要点
 

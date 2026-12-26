@@ -3,7 +3,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { buildRuntime } from '../tools/build-js.mjs';
-import { createPage } from '../test-utils/page.mjs';
+import { createPage } from './helpers/page.mjs';
 
 const zip = {};
 vm.runInNewContext(readFileSync(new URL('../third_party/fflate/umd/index.js', import.meta.url), 'utf8'),

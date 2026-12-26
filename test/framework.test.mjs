@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-import { createPage, TARGET_PAGE } from '../test-utils/page.mjs';
+import { createPage, TARGET_PAGE } from './helpers/page.mjs';
 
 const frameworkSource = readFileSync(
   new URL('../src/framework.js', import.meta.url), 'utf8');

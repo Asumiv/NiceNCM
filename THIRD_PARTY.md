@@ -38,7 +38,7 @@ AGPL-3.0-only；原始许可证全文保留在文件开头。NiceNCM 只调用�
   HTTP/WebSocket 服务、文件输出与封面下载。
 - `src/sdk/now-playing.js`、`src/sdk/now-playing-transport.js`、
   `src/sdk/play-history.js`、`src/sdk/play-report.js`：连接 NowPlaying 服务、记录播放历史并上报播放事件。
-- `test/sdk.test.mjs`、`test-utils/sdk-environment.mjs`：无网易云客户端的 SDK 集成测试。
+- `test/sdk.test.mjs`、`test/helpers/sdk-environment.mjs`：无网易云客户端的 SDK 集成测试。
 
 网易云音乐、Spotify、Apple / Apple Music 及相关商标归其各自权利人所有。本项目与网易、
 Spotify、Apple 没有隶属或授权关系；使用前请自行评估客户端注入、账号接口与第三方许可证
