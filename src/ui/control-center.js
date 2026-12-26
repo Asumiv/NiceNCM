@@ -139,6 +139,9 @@
       .cc-plugin-foot label:hover { color:inherit; background:#8882 }
       .cc-plugin-foot label input { accent-color:var(--accent); margin:0; width:14px; height:14px; position:static; opacity:1 }
       .cc-core-note { font-size:12px; color:var(--dim) }
+      #cc-diagnostics summary { cursor:pointer; font-weight:600 }
+      #cc-diag-list { max-height:210px; overflow:auto; margin:8px 0; padding:0; list-style:none }
+      #cc-diag-list li { padding:6px 0; border-bottom:1px solid var(--line); white-space:pre-wrap; font-size:12.5px }
       .cc-plugin-err { color:var(--accent) !important; font-size:12.5px }
       .cc-config-panel { margin-top:12px; padding-top:12px; border-top:1px solid var(--line) }
       .cc-note { font-size:12px !important; margin:6px 2px 0 !important }
@@ -219,6 +222,13 @@
               <input type="checkbox" id="cc-watch">
             </label>
           </div>
+          <details class="cc-box" id="cc-diagnostics">
+            <summary>插件诊断 · <span id="cc-diag-count"></span></summary>
+            <p id="cc-compat"></p>
+            <p class="cc-note">错误日志只保留本次页面打开期间的最近 50 条记录。清空日志不会更改插件状态。</p>
+            <ul aria-label="插件错误日志" id="cc-diag-list"></ul>
+            <button type="button" class="cc-action" id="cc-diag-clear">清空日志</button>
+          </details>
           <p id="cc-count"></p><div id="cc-list"></div>
           <p class="cc-note">开关在下次启动或重新加载界面时生效，核心插件保持启用。</p>
         </div>
@@ -439,8 +449,28 @@
       try { app.setAutoReload(event.target.checked); }
       catch (cause) { error.textContent = cause.message; event.target.checked = false; }
     };
+    function renderDiagnostics() {
+      if (page !== 'plugins' || !dialog.open) return;
+      const rows = app.getPluginDiagnostics();
+      $('#cc-compat').textContent = '当前环境：NiceNCM v' + manifest.version +
+        ' · 主题 SDK ' + (app.sdkVersion ?? '未知') + ' · 插件清单版本 1';
+      $('#cc-diag-count').textContent = rows.length ? rows.length + ' 条记录' : '暂无记录';
+      $('#cc-diag-clear').disabled = !rows.length;
+      const list = $('#cc-diag-list');
+      list.replaceChildren();
+      for (const row of rows) {
+        const li = document.createElement('li');
+        const time = new Date(row.at).toLocaleTimeString();
+        li.textContent = time + ' · ' + row.source + ' · ' + row.phase +
+          (row.count > 1 ? ' ×' + row.count : '') + '\n' + row.message;
+        list.appendChild(li);
+      }
+    }
+    $('#cc-diag-clear').onclick = () => app.clearPluginDiagnostics();
+
     function renderPlugins() {
       if (page !== 'plugins' || !dialog.open) return;
+      renderDiagnostics();
       $('#cc-watch').checked = !!app.autoReload?.();
       const entries = app.getStatuses();
       $('#cc-count').textContent = '已加载 ' + entries.filter(item => item.status === 'loaded').length + ' / ' + entries.length + ' 个插件';
@@ -464,6 +494,14 @@
         badge.textContent = names[status] || status;
         badge.dataset.status = status;
         card.querySelector('p').textContent = info.description || slug;
+        if (!core) {
+          const requirement = document.createElement('p');
+          requirement.className = 'cc-note';
+          requirement.textContent = info.min_nicencm_version
+            ? '最低 NiceNCM 版本：v' + info.min_nicencm_version
+            : '插件未声明最低 NiceNCM 版本';
+          card.appendChild(requirement);
+        }
         if (cause) {
           const message = document.createElement('p');
           message.className = 'cc-plugin-err';
@@ -528,6 +566,7 @@
                 if (!(element instanceof HTMLElement)) throw new Error('插件设置须返回 HTML 元素');
                 settingsPanel.replaceChildren(element);
               } catch (cause) {
+                app._recordPluginIssue(slug, '插件设置', cause);
                 settingsPanel.textContent = '设置加载失败 · ' + (cause?.message || String(cause));
               } finally {
                 settingsPanel.hidden = false;
@@ -839,6 +878,7 @@
         navigate(initialPage);
         releases = [
           ...['plugin:loading', 'plugin:loaded', 'plugin:error', 'plugins:refreshed', 'ready'].map(name => app.on(name, renderPlugins)),
+          app.on('plugins:diagnostics', renderDiagnostics),
           app.on('themes:changed', renderThemes)
         ];
       } catch (cause) {

@@ -15,7 +15,7 @@ npm test
 
 - `test/framework.test.mjs`：DOM 就绪顺序、插件失败隔离与重试、停用开关与生命周期事件；
 - `test/runtime.test.mjs`：插件清单校验、本地插件加载/隔离、目标页过滤与 `build/runtime.js` 一致性；
-- `test/plugin-api.test.mjs`：压缩包内存解压热重载、目录穿越拒绝、插件包导入/卸载、`min_nicencm_version` 版本校验、第三方主题注册/自动注销、自定义 CSS、权限校验、文件读写与目录监听；
+- `test/plugin-api.test.mjs`：压缩包内存解压热重载、目录穿越拒绝、插件包导入/卸载、`min_nicencm_version` 版本校验、第三方主题注册/自动注销、自定义 CSS、权限校验、文件读写与目录监听、诊断历史上限/合并/清空，以及清单和主题 SDK 不兼容时的明确提示；
 - `test/sdk.test.mjs`：SDK v1.0 公开契约（含只读 `sdk.listening` 与 `sdk.recentTracks`）、加密接口、歌单新建/删除/收藏闭环、歌词与逐字解析、播放会话状态机、SMTC、动态内部桥接端口与可配置 NowPlaying 端口、自定义快捷键录制与防冲突、托盘菜单、迷你播放器、窗口圆角/8 向缩放、可交互听歌报告、评论、音乐网盘、Apple Music 听歌报告与外观细项设置及 Spotify 主题同步；
 - `test/lyrics-fallback.test.mjs`：原版在线/网盘缺失歌词与主题歌词的 LRCLIB 补全、404 负缓存与 429 退避；
 - `test/update-check.test.mjs`：GitHub Release API、SemVer 比较、Atom 回退、限流冷却与安全打开链接；
@@ -52,6 +52,7 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 | [Apple Music 主题切换](../test/browser/spotify.html#apple) | 从控制中心切换到内置主题，再重新打开并选择动态注册的 Minimal Studio，检查面板关闭和切换目标 |
 | [Spotify 歌词分享](../test/browser/spotify.html#lyric-card) / [Apple Music 歌词分享](../test/browser/spotify.html#apple-lyric-card) | 多选、三种比例、透明背景、切歌后保留选句、模拟导出请求和内容过长提示 |
 | [center.html](../test/browser/center.html) | 控制中心 |
+| [主题模式插件诊断](../test/browser/center.html#diagnostics) / [原版模式插件诊断](../test/browser/center.html#original-diagnostics) | 加载失败记录、当前版本、实时纯文本渲染、重试成功仍保留日志、清空不改变插件状态、未声明最低版本提示 |
 | [panel.html](../test/browser/panel.html) | 插件面板与更新检查 |
 | [mini-player.html](../test/browser/mini-player.html) | 迷你播放器 |
 | [tray.html](../test/browser/tray.html) | 托盘菜单 |
@@ -62,7 +63,7 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 2. **播放与歌词**：验证 Hi-Res / 无损音源回退、逐字歌词、翻译/音译切换、全屏歌词自动隐藏播放栏与退出全屏还原署名、以及 LRCLIB 缺失歌词补全。
 3. **迷你播放器与托盘**：验证 `Ctrl + Shift + M`、标准/极简模式切换、浅色/深色与强调色同步、最小化到托盘与托盘右键菜单操作。
 4. **SMTC 与双端口 NowPlaying**：验证 Windows 系统媒体卡片切歌/跳转（即使外部 9863 端口被占用也不受影响）、NowPlaying 自定义端口监听、`/api/query` 与 WebSocket 事件、以及 OBS 文件输出（`title.txt` / `author.txt` / `custom.txt` / `cover.jpg`）。
-5. **本地插件与生态**：参考 [插件自检示例](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/README.md) 验证拖拽/选择插件包一键导入、二次确认卸载、扫描、自动重载、权限授权、文件数据读写、第三方主题注册与扩展原生接口调用。
+5. **本地插件与生态**：参考 [插件自检示例](https://github.com/Asumiv/NiceNCM-Examples/blob/main/ApiDemo/README.md) 验证拖拽/选择插件包一键导入、二次确认卸载、扫描、自动重载、权限授权、文件数据读写、第三方主题注册与扩展原生接口调用。使用独立测试插件分别制造清单版本不支持、最低版本过高、主题 API 版本不匹配和 `onLoad` 异常，确认「插件诊断」显示来源、阶段及原因；修复后检查重试历史、重复计数、手动清空以及页面重载后清空。不要覆盖正在使用的插件包。
 
 最新界面截图见 [README.md](../README.md)。
 

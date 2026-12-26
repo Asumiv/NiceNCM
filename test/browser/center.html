@@ -12,14 +12,14 @@ button { background:none; color:inherit; border:0 }
 <script src="../../src/framework.js"></script>
 <script>
   const result=document.querySelector('output');
-  function fail(message){result.textContent='FAIL '+message;}
+  function fail(message){result.textContent='FAIL '+(message?.stack || message);}
   window.onerror=fail;
   window.onunhandledrejection=e=>fail(e.reason);
   const store=new Map();
   Object.defineProperty(window,'localStorage',{value:{
     getItem:key=>store.get(key)??null, setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)
   }});
-  const original=location.hash==='#original';
+  const original=location.hash==='#original' || location.hash==='#original-diagnostics';
   const app=window.NiceNCM=NiceNCMFramework.create({targetPage:location.protocol+'//'+location.host+location.pathname});
   const framework=app;
   const spotifySettings={appearance:{label:"主题",type:"select",default:"dark",options:{dark:"深色",light:"浅色"}}};
@@ -105,6 +105,22 @@ button { background:none; color:inherit; border:0 }
     }
     click('#center-open');
     check($('#control-center').open && !$('[data-screen=themes]').hidden,'打开主题页');
+    if (['#diagnostics', '#original-diagnostics'].includes(location.hash)) {
+      click('[data-page=plugins]');
+      $('#cc-diagnostics').open=true;
+      check($('#cc-diag-list').textContent.includes('模拟加载失败') && $('#cc-diag-list').textContent.includes('extra') &&
+        $('#cc-compat').textContent.includes('NiceNCM v0.5.1'), '插件诊断显示加载阶段、来源和当前环境');
+      app._recordPluginIssue('test', '插件设置', '<b>诊断文本</b>');
+      check($('#cc-diag-list').textContent.includes('<b>诊断文本</b>') && !$('#cc-diag-list b'), '诊断即时更新且作为纯文本显示');
+      click('#cc-list .cc-action'); await settle();
+      check(app.getStatus("extra").status==="loaded" && $('#cc-list .cc-config'),"重试");
+      check($('#cc-diag-list').textContent.includes('模拟加载失败'),'重试成功后保留历史错误');
+      click('#cc-diag-clear');
+      check(!$('#cc-diag-list').children.length && $('#cc-diag-clear').disabled && app.getStatus('extra').status==='loaded','仅清除历史');
+      check($('#cc-list').textContent.includes('插件未声明最低 NiceNCM 版本'), '不将未声明最低版本误报为兼容');
+      result.textContent='PASS';
+      return;
+    }
     const apple = $('[data-theme-mode=apple]');
     check(apple.textContent==='Apple Music' && apple.getBoundingClientRect().top > $('[data-theme-mode=original]').getBoundingClientRect().top &&
       $('#cc-client').getBoundingClientRect().top > apple.getBoundingClientRect().bottom, 'Apple Music 在第二行，客户端版本在底部');

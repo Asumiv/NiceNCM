@@ -76,6 +76,45 @@ test('插件导入拒绝重复标识与语法错误，加载或写入失败时�
   assert.equal(state.rows.length, 1);
 });
 
+test('插件诊断记录带来源的导入、扫描与生命周期失败；清除不改变加载状态', async () => {
+  const { app, state } = await fixture();
+  const badManifest = { manifest_version: 2, name: 'Future', version: '1' };
+  const row = pack('2', { 'Demo/manifest.json': new TextEncoder().encode(JSON.stringify(badManifest)) });
+  await assert.rejects(app.importPluginArchive('Future.plugin', Buffer.from(row[2], 'base64')), /manifest_version.*支持 1/);
+  assert.equal(app.getPluginDiagnostics()[0].source, 'Future.plugin');
+  assert.equal(app.getPluginDiagnostics()[0].phase, '导入插件包');
+  const incompatibleTheme = pack('2', { 'Demo/main.js': new TextEncoder().encode(
+    "plugin.onLoad(() => plugin.themes.register({id:'future',apiVersion:999,mount(){}}));") });
+  await assert.rejects(app.importPluginArchive('Demo.plugin', Buffer.from(incompatibleTheme[2], 'base64')), /不兼容的主题 API/);
+  assert.ok(app.getPluginDiagnostics().some(row => row.source === 'Demo' && row.phase === '加载' &&
+    row.message.includes('主题声明 999') && row.message.includes('当前 SDK 为 ' + app.sdkVersion)));
+  assert.equal(app.themes.list().includes('future'), false);
+  state.rows.push(['Broken', JSON.stringify(badManifest), []]);
+  await app.reloadPlugins();
+  assert.equal(app.getPluginDiagnostics()[0].phase, '扫描');
+  assert.equal(app.getPluginDiagnostics()[0].source, 'Broken');
+  assert.match(app.getPluginDiagnostics()[0].message, /插件声明 2/);
+  const boom = pack('2', { 'Demo/main.js': new TextEncoder().encode(
+    "plugin.onLoad(()=>{});plugin.onAllPluginsLoaded(()=>{throw Error('post-load')});") });
+  await app.importPluginArchive('Demo.plugin', Buffer.from(boom[2], 'base64'));
+  assert.ok(app.getPluginDiagnostics().some(row => row.source === 'Demo' && row.phase === '加载后回调' && row.message === 'post-load'));
+  app.clearPluginDiagnostics();
+  assert.equal(app.getPluginDiagnostics().length, 0);
+  assert.equal(app.getStatus('Demo').status, 'loaded');
+});
+
+test('诊断历史有界、重复消息合并且读取副本不能改写记录', async () => {
+  const { app } = await fixture();
+  for (let i = 0; i < 55; i++) app._recordPluginIssue('demo', '加载', '错误' + i);
+  app._recordPluginIssue('demo', '加载', '错误54');
+  const rows = app.getPluginDiagnostics();
+  assert.equal(rows.length, 50);
+  assert.equal(rows[0].count, 2);
+  assert.equal(rows.at(-1).message, '错误5');
+  rows[0].message = 'edited';
+  assert.equal(app.getPluginDiagnostics()[0].message, '错误54');
+});
+
 test('压缩包热重载仅重建变更项，拒绝目录穿越，移除时清理', async () => {
   const { app, state, events } = await fixture();
   await app.reloadPlugins();

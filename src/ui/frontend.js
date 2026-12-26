@@ -82,8 +82,11 @@
   app.themes = Object.freeze({
     register(theme) {
       const id = theme?.id ? String(theme.id) : 'spotify';
-      if (!validThemeId(id) || themes.has(id) || theme?.apiVersion !== app.sdkVersion || typeof theme.mount !== 'function')
-        throw new Error('不兼容的主题');
+      if (theme?.apiVersion !== app.sdkVersion)
+        throw new Error('不兼容的主题 API：主题声明 ' + (theme?.apiVersion ?? '未声明') +
+          '，当前 SDK 为 ' + app.sdkVersion + '。请使用 API 版本匹配的主题');
+      if (!validThemeId(id) || themes.has(id) || typeof theme?.mount !== 'function')
+        throw new Error('主题注册失败，请检查主题标识是否有效、是否重复，以及是否提供 mount 方法');
       themes.set(id, theme);
       if (theme.palettes && typeof theme.palettes === 'object') palettes[id] = theme.palettes;
       app._emit?.('themes:changed', describeThemes());

@@ -48,7 +48,10 @@ app._attachPluginAPI = (plugin, entry) => {
     disposed = true;
     for (const fn of [...cleanups].reverse()) {
       cleanups.delete(fn);
-      try { await fn.call(plugin); } catch (error) { app._report('error', slug, error); }
+      try { await fn.call(plugin); } catch (error) {
+        app._recordPluginIssue(slug, '卸载回调', error);
+        app._report('error', slug, error);
+      }
     }
   };
   async function invoke(permission, op, args) {
@@ -88,7 +91,11 @@ app._attachPluginAPI = (plugin, entry) => {
             previous = current;
             await listener(items);
           }
-        } catch (error) { stop(); app._report('error', slug, error); }
+        } catch (error) {
+          stop();
+          app._recordPluginIssue(slug, '目录监听', error);
+          app._report('error', slug, error);
+        }
         if (active) timer = setTimeout(poll, 1000);
       }
       plugin.onUnload(stop);
@@ -146,8 +153,10 @@ function parse([folder, raw, files], budget, preflight = false) {
   }
   if (!files) throw new Error('读取失败，请检查文件权限、UTF-8 编码和插件大小');
   const manifest = JSON.parse(raw);
-  if (manifest?.manifest_version !== 1 ||
-      !['name', 'version'].every(key => typeof manifest[key] === 'string' && manifest[key].trim()) ||
+  if (manifest?.manifest_version !== 1)
+    throw new Error('不兼容的 manifest_version：当前支持 1，插件声明 ' +
+      (manifest?.manifest_version ?? '未声明') + '。请使用适用于 NiceNCM 的插件包');
+  if (!['name', 'version'].every(key => typeof manifest[key] === 'string' && manifest[key].trim()) ||
       (manifest.description != null && typeof manifest.description !== 'string'))
     throw new Error('请检查 manifest_version、name、version 和 description');
   if (manifest.min_nicencm_version !== undefined) {
@@ -156,7 +165,7 @@ function parse([folder, raw, files], budget, preflight = false) {
       throw new Error('min_nicencm_version 须为 X.Y.Z 版本格式');
     const hostVer = app.getStatus('NiceNCM')?.manifest?.version || app.version;
     if (hostVer && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(hostVer) && compareSemver(hostVer, minVer) < 0)
-      throw new Error('需要 NiceNCM v' + minVer + ' 或更高版本（当前 v' + hostVer + '）');
+      throw new Error('需要 NiceNCM v' + minVer + ' 或更高版本（当前 v' + hostVer + '）。请更新 NiceNCM 或选择较早的插件版本');
   }
   if (manifest.permissions !== undefined && (!Array.isArray(manifest.permissions) ||
       manifest.permissions.some(name => !['fs', 'native'].includes(name))))
@@ -197,6 +206,7 @@ function inspect(rows) {
       next.set(slug, { folder, definition, snapshot: JSON.stringify(row) });
     } catch (error) {
       app.importErrors.push(folder + ' · ' + error.message);
+      app._recordPluginIssue(folder, '扫描', error);
       for (const [slug, old] of locals) if (old.folder === folder && !next.has(slug)) next.set(slug, old);
     }
   }
@@ -235,14 +245,17 @@ async function applyPlugins(next) {
   for (const entry of pending) if (entry.status === 'loaded') await app._notifyLoaded(entry);
   app._emit('plugins:refreshed', app.getStatuses());
 }
-async function refresh() { await applyPlugins(inspect(await request('scan'))); }
+async function refresh() {
+  try { await applyPlugins(inspect(await request('scan'))); }
+  catch (error) { app._recordPluginIssue(null, '重新扫描', error); throw error; }
+}
 function exclusive(task) {
   if (job) return Promise.reject(new Error('插件正在更新，请稍后重试'));
   return job = Promise.resolve().then(task).finally(() => { job = null; });
 }
 app.reloadPlugins = () => job || exclusive(refresh);
 app.isLocalPlugin = slug => locals.has(slug);
-app.importPluginArchive = async (filename, data) => {
+async function importArchive(filename, data) {
   const safeName = String(filename || '').trim();
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(zip|plugin)$/i.test(safeName))
     throw new Error('插件包文件名仅支持英文、数字、点、下划线和短横线，且扩展名须为 .zip 或 .plugin');
@@ -299,6 +312,11 @@ app.importPluginArchive = async (filename, data) => {
       throw error;
     }
   });
+}
+
+app.importPluginArchive = async (filename, data) => {
+  try { return await importArchive(filename, data); }
+  catch (error) { app._recordPluginIssue(filename, '导入插件包', error); throw error; }
 };
 app.uninstallLocalPlugin = slug => exclusive(async () => {
   const entry = locals.get(slug);

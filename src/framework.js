@@ -138,6 +138,7 @@
       this.loadedPlugins = Object.create(null);
       this._entryBySlug = new Map();
       this._listeners = new Map();
+      this._pluginDiagnostics = [];
       this._startPromise = null;
       this.ready = false;
     }
@@ -227,6 +228,31 @@
       }, this);
     }
 
+    // Page-local only: retain short messages, not Error objects, stacks or plugin data.
+    _recordPluginIssue(source, phase, cause) {
+      let message = '未知错误';
+      try { message = String(cause?.message || cause || message).slice(0, 500); } catch (_) {}
+      const item = { at: Date.now(), source: String(source || '插件管理').slice(0, 120),
+        phase, message, count: 1 };
+      const records = this._pluginDiagnostics;
+      const last = records[records.length - 1];
+      if (last && last.source === item.source && last.phase === phase && last.message === message) {
+        last.at = item.at;
+        last.count++;
+      } else {
+        records.push(item);
+        if (records.length > 50) records.shift();
+      }
+      this._emit('plugins:diagnostics');
+    }
+
+    getPluginDiagnostics() { return this._pluginDiagnostics.map(item => ({ ...item })).reverse(); }
+
+    clearPluginDiagnostics() {
+      this._pluginDiagnostics.length = 0;
+      this._emit('plugins:diagnostics');
+    }
+
     _report(method, message, error) {
       if (this.console && typeof this.console[method] === 'function') {
         this.console[method](message, error);
@@ -312,7 +338,10 @@
     async _notifyLoaded(entry) {
       for (const fn of entry.afterLoad.splice(0)) {
         try { await fn.call(entry.plugin, entry.plugin); }
-        catch (error) { this._report('error', '[NiceNCM] onAllPluginsLoaded ' + entry.slug, error); }
+        catch (error) {
+          this._recordPluginIssue(entry.slug, '加载后回调', error);
+          this._report('error', '[NiceNCM] onAllPluginsLoaded ' + entry.slug, error);
+        }
       }
     }
 
@@ -354,6 +383,7 @@
         try { await entry.dispose?.(); } catch (_) {}
         entry.status = 'failed';
         entry.error = error;
+        this._recordPluginIssue(entry.slug, '加载', error);
         this._report('error', '[NiceNCM] 插件 "' + entry.slug + '" 加载失败:', error);
         this._emit('plugin:error', {
           slug: entry.slug,
