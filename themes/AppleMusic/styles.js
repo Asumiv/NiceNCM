@@ -80,6 +80,9 @@ h1,h2,p{margin:0}
 h1{font-size:clamp(22px,2vw,28px);line-height:1.22;letter-spacing:-.022em;font-weight:700;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .by{font-size:clamp(18px,1.65vw,23px);color:var(--ink-soft);font-weight:400;margin:2px 0 4px;letter-spacing:-.01em;line-height:1.28}
 .info p{color:var(--sub);font-size:12px;font-weight:500;letter-spacing:.01em}
+.info .daily-tagline{display:flex;align-items:center;gap:8px;margin:9px 0;font-size:clamp(16px,1.55vw,19px);line-height:1.45;font-weight:600;color:var(--ink)}
+.daily-tagline svg,.daily-tagline strong{color:var(--accent);color:color-mix(in srgb,var(--accent) 78%,var(--ink))}
+.daily-tagline strong{display:inline-block;font-weight:750}
 .actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:26px}
 .actions button,.chip{background:var(--secondary-bg);font-weight:600;height:36px;min-width:116px;padding:0 22px;font-size:13.5px;border-radius:999px;color:var(--secondary-ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
 .actions button:first-child,.chip.active{color:var(--primary-ink);background:var(--primary-bg);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 10px rgba(0,0,0,.22)}

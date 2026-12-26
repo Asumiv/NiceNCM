@@ -476,6 +476,12 @@
     .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 16px; }
     .section-detail, .library-status { font-size: 12.5px; color: var(--secondary); }
     .section-detail { margin-top: 5px; }
+    .daily-tagline {
+      display: flex; align-items: center; gap: 8px; padding-top: 4px;
+      font-size: clamp(16px, 1.55vw, 19px); line-height: 1.45; font-weight: 600; color: var(--ink);
+    }
+    .daily-tagline svg, .daily-tagline strong { color: var(--accent); }
+    .daily-tagline strong { display: inline-block; font-weight: 750; }
     .library-status { padding: 10px 0; }
     .list-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .recommendation-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 16px; }
@@ -517,6 +523,8 @@
     .quick-cover > .cover { width: 56px; height: 56px; border-radius: 0; }
     .quick-cover > svg { width: 23px; height: 23px; }
     .liked-cover { background: linear-gradient(135deg, #450af5, #8e8ee5); }
+    .quick-dailyPlus { background: linear-gradient(135deg, #6637ae, #b35fd9); }
+    .track-copy .plus-reason { color: var(--accent); }
     .quick-daily { background: linear-gradient(135deg, #1b5c50, #2e8b77); }
     .quick-radar { background: linear-gradient(135deg, #2d3f66, #4d6ca8); }
     .quick-roaming { background: linear-gradient(135deg, #6e453b, #a36658); }

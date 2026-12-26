@@ -112,6 +112,14 @@
       }
       if (now - lastWrite >= 15000) flush();
     }
+    function recentDays(date, count) {
+      const days = [], cursor = new Date(date);
+      for (let i = 0; i < count; i++) {
+        days.push([...day(dayKey(cursor)).values()]);
+        cursor.setDate(cursor.getDate() - 1);
+      }
+      return days;
+    }
     function period(kind, date, selected = 0) {
       advance(clock());
       const { start, end } = bounds(kind,date);
@@ -206,7 +214,7 @@
       for (const key of keys) storage.removeItem(key);
       dirty.clear(); cache.clear(); countedHandle = null; failed = false; since = clock();
     }
-    return { update, month, period, history, clear, flush };
+    return { update, month, period, recentDays, history, clear, flush };
   }
   ns._listening = { create, dayKey, bounds };
 })(window.NiceNCM);

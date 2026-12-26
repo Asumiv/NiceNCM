@@ -89,7 +89,7 @@
         var liked = model.likes.ids.has(key);
         return '<tr aria-rowindex="' + (index + 2) + '" data-song="' + escape(song.id) + '" class="' + (selected(song) ? "current" : "") + '">' +
           '<td class="track-index">' + (selected(song) ? icon("music") : String(index + 1).padStart(2, "0")) + '</td>' +
-          '<td><div class="track-button">' + trackCopy(song, "play") + '<span class="row-play">' + icon("play") + '</span></div></td>' +
+          '<td><div class="track-button">' + trackCopy(song, "play", state.view === "dailyPlus" && model.dailyPlus.meta?.reasons?.[key]) + '<span class="row-play">' + icon("play") + '</span></div></td>' +
           '<td class="album-column">' + entityLink("album", album(song), "—") + cloudFile(song.cloud) + '</td>' +
           '<td class="time-column">' + time((song.dt || song.duration || 0) / 1000) + '</td>' +
           '<td><button class="icon-button favorite" data-like="' + escape(song.id) + '" aria-pressed="' + liked + '" aria-label="' +
@@ -217,8 +217,17 @@
       if (rec) {
         $("#list-heading").textContent = mode.title;
         $("#list-eyebrow").textContent = "为你推荐";
-        $("#list-detail").textContent = "已载入 " + rec.items.length + " 首" + (state.query ? " · 匹配 " + songs.length + " 首" : "");
-        $("#recommendation-description").textContent = mode.copy + (mode.dynamic ? " 播放到队列末尾会继续获取推荐。" : "");
+        const count = "已载入 " + rec.items.length + " 首" + (state.query ? " · 匹配 " + songs.length + " 首" : "");
+        const plus = state.view === "dailyPlus";
+        $("#reload-recommended span").textContent = plus && rec.loaded ? "换一批" : "刷新推荐";
+        if (plus) {
+          $("#list-detail").innerHTML = '<span class="daily-tagline">' + icon("sparkle") +
+            '<span>从你的每一次聆听中，<strong>找到下一首心动。</strong></span></span>';
+          $("#recommendation-description").textContent = rec.loaded ? rec.meta.day + " · " + count : "";
+        } else {
+          $("#list-detail").textContent = count;
+          $("#recommendation-description").textContent = mode.copy + (mode.dynamic ? " 播放到队列末尾会继续获取推荐。" : "");
+        }
         $("#recommendation-status").textContent = rec.error ? libraryMessage(rec.error, "推荐加载失败，请点击刷新重试。") : "正在为你寻找音乐…";
         $("#reload-recommended").disabled = $("#more-recommended").disabled = rec.loading;
         $("#more-recommended").textContent = rec.loading ? "正在加载…" : "下一批推荐";

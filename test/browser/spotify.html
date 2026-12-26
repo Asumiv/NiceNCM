@@ -16,6 +16,7 @@
 <script src="../../src/sdk/persistence.js"></script>
 <script src="../../src/sdk/listening.js"></script>
 <script src="../../src/sdk/cloud.js"></script>
+<script src="../../src/sdk/daily-plus.js"></script>
 <script src="../../src/sdk/library.js"></script>
 <script src="../../src/ui/control-center.js"></script>
 <script src="../../src/ui/lyric-card.js"></script>
@@ -224,6 +225,28 @@
   }
   async function run() {
     await settle();
+    if (location.hash.endsWith("daily-plus")) {
+      const pool = Array.from({ length: 90 }, (_, i) => ({
+        id: 200 + i, name: "推荐曲目 " + (i+1), ar: [{id: 80+i, name: "艺人 " + (i+1)}], dt: 181000
+      }));
+      sdk.recommendations.getDailySongs = async () => pool.slice(0,30);
+      sdk.recommendations.getPrivateRadar = async () => ({ tracks: pool.slice(30) });
+      if (apple) await click('aside [data-page="home"]');
+      await click(apple ? ".shelves [data-page=dailyPlus]" : ".quick-grid [data-view=dailyPlus]");
+      check($(apple ? ".hero h1" : "#list-heading").textContent === "每日拾音", "每日拾音标题");
+      const tagline = $(".daily-tagline"), details = $(apple ? ".hero .info p:not(.daily-tagline)" : "#recommendation-description");
+      check(tagline.textContent === "从你的每一次聆听中，找到下一首心动。" &&
+        parseFloat(getComputedStyle(tagline).fontSize) > parseFloat(getComputedStyle(details).fontSize), "每日拾音突出独立文案");
+      check(details.textContent.includes(library.getState().dailyPlus.meta.day) && details.textContent.includes("30 首"), "日期和曲目数");
+      check(root.querySelectorAll(".plus-reason").length === 30, "逐曲解释");
+      const first = library.getState().dailyPlus.items;
+      await click(apple ? ".hero [data-play]" : "#play-all");
+      check(plays.at(-1)?.source === "dailyPlus" && plays.at(-1).queue.length === 30, "独立播放队列");
+      await click(apple ? "[data-swap]" : "#reload-recommended");
+      check(library.getState().dailyPlus.items.every(s => !first.includes(s)), "换一批避开上一批");
+      check(plays.at(-1).queue[0] === first[0], "换批不打断播放");
+      result.textContent = "PASS"; return;
+    }
     if (location.hash.includes("lyric-card")) {
       await click(apple ? "#cover-full" : "#lyrics-toggle");
       check($("#lyrics-share").disabled, "加载时禁用分享");
@@ -338,7 +361,7 @@
         "\n*,*::before,*::after{transition:none!important;animation:none!important}";
       root.append(probe);
       const cards = [...root.querySelectorAll(".shelves button")];
-      check(cards.map(x=>x.dataset.page).join() === "daily,radar,heartmode", "推荐卡片齐全");
+      check(cards.map(x=>x.dataset.page).join() === "daily,dailyPlus,radar,heartmode", "推荐卡片齐全");
       const plain = document.createElement("button");
       $(".am").append(plain);
       for (const appearance of ["light","dark"]) {

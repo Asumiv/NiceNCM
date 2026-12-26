@@ -208,7 +208,10 @@ input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.16)}
 .row.current .index .eq svg{animation:beats 1.2s ease-in-out infinite;transform-origin:50% 78%}
 .am:not(.playing) .row.current .index .eq svg{animation:none}
 @keyframes beats{20%,63%{transform:scaleY(.58)}45%,90%{transform:scaleY(1)}}
-.shelves{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:24px 0 8px}
+.shelves{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:24px 0 8px}
+@media(max-width:1160px){.shelves{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.shelves [data-page=dailyPlus]{background:linear-gradient(135deg,#006960,#008878 58%,#18b8a0);box-shadow:0 6px 20px rgba(0,136,120,.22)}
+.song-meta .plus-reason{color:var(--accent)}
 .shelves button{position:relative;isolation:isolate;overflow:hidden;justify-content:flex-start;gap:12px;min-height:74px;border-radius:12px;color:white;padding:16px 20px;font-weight:650;font-size:1.02em;letter-spacing:-.01em;background:linear-gradient(135deg,#c91d46,#fa2d55 58%,#ff6b7a);box-shadow:0 6px 20px rgba(201,29,70,.22)}
 .shelves [data-page=radar]{background:linear-gradient(135deg,#1d4ed8,#3b82f6 58%,#60a5fa);box-shadow:0 6px 20px rgba(37,99,235,.22)}
 .shelves [data-page=heartmode]{background:linear-gradient(135deg,#7e22ce,#a855f7 58%,#e879f9);box-shadow:0 6px 20px rgba(147,51,234,.22)}

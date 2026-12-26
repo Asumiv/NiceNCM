@@ -2,7 +2,7 @@
   "use strict";
   const ns = root.NiceNCM;
   const categories = ["recommended", "created", "subscribed"];
-  const modes = ["daily", "radar", "roaming", "heartmode"];
+  const modes = ["daily", "dailyPlus", "radar", "roaming", "heartmode"];
   const searches = ["search", "artistSearch", "albumSearch", "playlistCatalog"];
   const browse = [...searches, "artist", "artistSongs", "artistAlbums", "similar", "artistStats", "album"];
   const resources = ["cloud", ...categories, ...modes, ...browse, "playlist", "liked", "playlistSearch"];
@@ -13,7 +13,7 @@
   }
   const unique = items => Array.from(new Map(items.map(item => [String(item.id), item])).values());
   const loginError = () => Object.assign(new Error("请先在网易云登录"), { code: "LOGIN_REQUIRED" });
-  const accountResources = new Set(["liked", "cloud", "created", "subscribed", "daily", "radar", "roaming", "heartmode"]);
+  const accountResources = new Set(["liked", "cloud", "created", "subscribed", ...modes]);
   function isTransientAccountError(error) {
     const code = error?.code;
     return ["NETWORK_INIT_FAILED", "ENCRYPT_UNAVAILABLE", "NETWORK_ERROR", "TIMEOUT",
@@ -26,7 +26,7 @@
     const listeners = new Set(), jobs = new Map(), reads = new Set(), cancellations = new Map();
     const recent = new Map(), following = new Set();
     let selectedPlaylist = null;
-    let likeRead = 0, appliedRead = 0;
+    let likeRead = 0, appliedRead = 0, likesReady;
     const snapshots = sdk.librarySnapshots;
     function wait(ms) {
       return new Promise(resolve => {
@@ -198,7 +198,11 @@
         if (!disposed && epoch === generation && ticket >= appliedRead) publish({ likes: { ...state.likes, error } });
       } finally { reads.delete(changes); }
     }
-    function refreshLikes() { if (state.verified) return readLikes(() => sdk.songs.getLikedIds()); }
+    function refreshLikes() {
+      if (!state.verified) return;
+      likesReady = readLikes(() => sdk.songs.getLikedIds());
+      return likesReady;
+    }
     function ownLiked(meta) { return !!owner() && Number(meta?.specialType) === 5 && String(meta.creator?.userId) === owner() && !meta.subscribed; }
     function canLike(song) { return !!song && !song.localPath && state.verified && state.likes.loaded && !state.likes.pending.has(String(song.id)); }
     async function setLiked(song, liked) {
@@ -318,7 +322,24 @@
           return;
         }
         let result;
-        if (name === "cloud") {
+        if (name === "dailyPlus") {
+          requireAccount();
+          const user = owner();
+          const cached = previous.loaded ? previous : await snapshots?.read(user, name).catch(() => null);
+          if (!active()) return;
+          if (!previous.loaded && ns._dailyPlus.isToday(cached) && Array.isArray(cached.items) && cached.items.length) {
+            result = cached;
+          } else {
+            result = await ns._dailyPlus.generate(sdk, user, async () => {
+              if (!state.likes.loaded) await likesReady;
+              return active() ? state.likes.ids : new Set();
+            }, cached, job.controller.signal);
+            if (!active()) return;
+            const current = ns._currentMusicAccountId?.();
+            if (!state.verified || (current && String(current) !== user)) throw loginError();
+            save(name, result);
+          }
+        } else if (name === "cloud") {
           requireAccount();
           result = await sdk.cloud.list({ offset, limit:100 });
           if (!active()) return;

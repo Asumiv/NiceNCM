@@ -65,12 +65,14 @@
 
   var recommendationModes = {
     daily: { title: "每日推荐", icon: "discover", copy: "今天的旋律，为你挑选。" },
+    dailyPlus: { title: "每日拾音", icon: "sparkle" },
     radar: { title: "私人雷达", icon: "search", copy: "发现与你合拍的新声音。" },
     roaming: { title: "私人漫游", icon: "shuffle", copy: "随心出发，让音乐继续。", dynamic: true },
     heartmode: { title: "心动模式", icon: "heart", copy: "从喜欢出发，遇见更多心动。", dynamic: true }
   };
 
   var icons = {
+    sparkle: '<path d="M10 3l2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4zM19 2v6m-3-3h6"/>',
     cloud: '<path d="M6 19a5 5 0 0 1-.8-9.94 7 7 0 0 1 13.6 1A4.5 4.5 0 0 1 18 19Z"/>',
     comments: '<path d="M20.5 11a8.5 8.5 0 0 1-8.8 8.3 10 10 0 0 1-3.6-.7L3 20l1.4-4.6A8.3 8.3 0 0 1 3 11a8.8 8.8 0 0 1 17.5 0Z"/><path d="M8 11h.1m3.8 0h.1m3.8 0h.1" stroke-width="2.3"/>',
     listening: '<path d="M4 20V10m5 10V4m6 16V8m5 12v-6" stroke-width="2.8"/>',
@@ -128,10 +130,11 @@
     return '<span class="cover">' + icon("music") + (url ? '<img loading="lazy" src="' + escape(url) + '" alt="" referrerpolicy="no-referrer">' : "") + '</span>';
   }
 
-  function trackCopy(songInfo, song, action) {
+  function trackCopy(songInfo, song, action, reason) {
     return cover(songInfo, song) + '<span class="track-copy"><strong><button class="track-action" data-' + action +
       '="' + escape(song.id) + '" aria-label="播放 ' + escape(song.name) + '">' + escape(song.name) +
-      '</button></strong><small>' + artistLinks(song) + '</small></span>';
+      '</button></strong><small>' + artistLinks(song) +
+      (reason ? ' · <span class="plus-reason">' + escape(reason) + '</span>' : '') + '</small></span>';
   }
 
   function year(item) {
@@ -230,7 +233,7 @@
             <section class="track-section" aria-labelledby="list-heading" hidden>
               <div class="section-heading"><div><p class="eyebrow" id="list-eyebrow">精选歌单</p><h2 id="list-heading">云音乐热歌榜</h2><p class="section-detail" id="list-detail">正在获取歌单…</p></div><div class="list-actions"><button class="icon-button" id="reload-cloud" hidden aria-label="刷新网盘" title="刷新网盘">${icon("refresh")}</button><button class="text-button" id="clear-recent" hidden>清空记录</button><button class="icon-button" id="reload-liked" hidden aria-label="刷新我喜欢的音乐" title="刷新我喜欢的音乐">${icon("refresh")}</button><button class="follow" id="subscribe-playlist" hidden>收藏歌单</button><button class="text-button" id="delete-playlist" hidden>删除歌单</button><button class="soft-button" id="play-all">${icon("play")}播放全部</button></div></div>
               <p id="liked-status" class="library-status" role="status" hidden></p>
-              <div class="recommendation-actions" id="recommendation-actions" hidden><p id="recommendation-description" class="section-detail"></p><button class="soft-button" id="reload-recommended">${icon("refresh")}刷新推荐</button></div>
+              <div class="recommendation-actions" id="recommendation-actions" hidden><p id="recommendation-description" class="section-detail"></p><button class="soft-button" id="reload-recommended">${icon("refresh")}<span>刷新推荐</span></button></div>
               <p id="recommendation-status" class="library-status" role="status" hidden></p>
               <button class="text-button" id="reload-playlist" hidden>刷新歌单</button>
               <div class="table-wrap"><table><thead><tr><th class="number-column" scope="col">#</th><th scope="col">歌曲<select id="cloud-sort" aria-label="网盘歌曲排序" hidden><option value="default">默认排序</option><option value="added">最近上传</option><option value="oldest">最早上传</option><option value="name">歌曲名称</option><option value="size">文件最大</option><option value="bitrate">码率最高</option></select></th><th class="album-column" scope="col">专辑</th><th class="time-column" scope="col">时长</th><th class="favorite-column" scope="col"><span class="sr-only">账号喜欢</span></th></tr></thead><tbody id="tracks"></tbody></table></div>

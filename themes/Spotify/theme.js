@@ -11,7 +11,7 @@
     var shadow = options.root;
     var { album, songInfo } = options.sdk.presentation;
     const cover = (song, size = 320) => spotify.cover(songInfo, song, size);
-    const trackCopy = (song, action) => spotify.trackCopy(songInfo, song, action);
+    const trackCopy = (song, action, reason) => spotify.trackCopy(songInfo, song, action, reason);
     const playlistCard = item => spotify.playlistCard(songInfo, item);
 
     shadow.host.style.cssText = "position:fixed;inset:0;z-index:2147483646;";
@@ -406,7 +406,8 @@
       if (view === "liked" && !model.liked.loaded && !model.liked.loading && !model.liked.error) loadLiked();
       if (view === "created" && !model.created.loaded && !model.created.loading && !model.created.error) loadLibrary();
       if (view === "subscribed" && model.verified && !model.subscribed.loaded && !model.subscribed.loading && !model.subscribed.error) loadSubscribed();
-      if (recommendationModes[view] && !model[view].loaded && !model[view].error) loadRecommendation(view);
+      if (view === "dailyPlus" && !namespace._dailyPlus.isToday(model[view])) loadRecommendation(view);
+      else if (recommendationModes[view] && !model[view].loaded && !model[view].error) loadRecommendation(view);
       main.scrollTop = 0;
     }
 
@@ -469,7 +470,11 @@
     $("#reload-subscribed").onclick = () => refreshData(() => loadLibrary());
     $("#reload-liked").onclick = () => refreshData(loadLiked);
     $("#reload-playlist").onclick = () => refreshData(() => loadPlaylist(state.playlistId));
-    $("#reload-recommended").onclick = () => { var kind = state.view; refreshData(() => loadRecommendation(kind)); };
+    $("#reload-recommended").onclick = () => {
+      const kind = state.view;
+      if (kind === "dailyPlus" && model.verified) return loadRecommendation(kind);
+      refreshData(() => loadRecommendation(kind));
+    };
     $("#more-recommended").onclick = () => loadRecommendation(state.view, true);
     $("#retry").onclick = () => { if (retryAction) retryAction(); else loadPlaylist(state.playlistId); };
 

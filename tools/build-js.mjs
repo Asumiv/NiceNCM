@@ -19,7 +19,7 @@ function renderMusic(root) {
     'startup', 'preferences', 'theme-settings', 'bridge', 'network', 'update-check', 'client-log-crypto',
     'play-history', 'play-report', 'lyrics', 'local-music', 'audio-source',
     'now-playing-transport', 'now-playing', 'playback', 'smtc', 'cloud-lyrics', 'mini-player', 'desktop-lyrics', 'original-media', 'desktop', 'shortcuts', 'cache',
-    'playlist-sync', 'player', 'persistence', 'listening', 'presentation', 'cloud', 'library', 'music', 'comments', 'api'
+    'playlist-sync', 'player', 'persistence', 'listening', 'presentation', 'cloud', 'daily-plus', 'library', 'music', 'comments', 'api'
   ];
   const scripts = [
     'third_party/amll/ttml.js', ...modules.map(name => 'src/sdk/' + name + '.js'),
