@@ -39,7 +39,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
   const host = createEntry();
   const trigger = inTheme ? host : host.shadowRoot.querySelector('button');
-  if (inTheme) trigger.title = 'NiceNCM · 迷你播放器、桌面歌词、听歌识曲、控制中心';
+  if (inTheme) trigger.title = 'NiceNCM · 迷你播放器、桌面歌词、一起听、听歌识曲、控制中心';
 
   // Keep the popover outside the title bar's drag region and clipping containers.
   const popup = document.createElement('div');
@@ -78,6 +78,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     footer button { justify-content:center; gap:6px; white-space:nowrap; padding:8px 10px;
       border-radius:9px; font-weight:600; transition:background .15s ease, color .15s ease }
     footer button:only-child { grid-column:1 / -1; justify-content:flex-start; gap:9px; margin:0 -8px }
+    footer button:last-child:nth-child(odd):not(:only-child) { grid-column:1 / -1 }
     #recognize-open[aria-pressed=true] { color:var(--accent); background:var(--track) }
     #recognition { margin-top:10px; padding:10px; border-radius:12px; background:var(--track) }
     #recognition-status { display:block; line-height:1.6; overflow-wrap:anywhere }
@@ -89,7 +90,8 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     #recognition-results img { width:36px; height:36px; border-radius:6px; object-fit:cover }
     #recognition-results button:disabled { opacity:.5 }
     footer button:hover, footer button:focus-visible,
-    #mini-open[aria-pressed=true], #desktop-lyrics-toggle[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
+    #mini-open[aria-pressed=true], #desktop-lyrics-toggle[aria-pressed=true], #together-open[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
+    #together-open .live-dot { width:6px; height:6px; border-radius:50%; background:#21ba81; flex:none }
     .themes { display:flex; padding:3px; margin:9px 0 12px; border-radius:10px; background:var(--track) }
     .themes label { flex:1; position:relative; cursor:pointer }
     .themes input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
@@ -142,6 +144,9 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
         </button>` : ''}
         ${inTheme ? `<button id="recognize-open" type="button" aria-pressed="false" aria-controls="recognition" title="使用网易云识别电脑正在播放的声音">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 8V6q0-3 3-3h2m8 0h2q3 0 3 3v2m0 8v2q0 3-3 3h-2m-8 0H6q-3 0-3-3v-2M6 11v2m4-6v10m4-8v6m4-4v2"/></svg><span>听歌识曲</span>
+        </button>` : ''}
+        ${inTheme ? `<button id="together-open" type="button" aria-pressed="false" title="一起听（独立窗口）">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13a8 8 0 0 1 16 0v5a2 2 0 0 1-2 2h-1.5a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 16.5 13H19M4 13h2.5A1.5 1.5 0 0 1 8 14.5v4A1.5 1.5 0 0 1 6.5 20H5a2 2 0 0 1-2-2v-5"/></svg><span id="together-label">一起听</span><i class="live-dot" id="together-dot" hidden></i>
         </button>` : ''}
         <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="12" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/></svg>控制中心
@@ -535,6 +540,27 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       if (!dl) { showError('当前版本暂不支持桌面歌词。'); return; }
       showError('');
       dl.toggle().then(() => close(), err => showError(err?.message || '无法切换桌面歌词，请重试。'));
+    };
+  }
+  const togetherButton = shadow.getElementById('together-open');
+  if (togetherButton) {
+    const togetherLabel = shadow.getElementById('together-label');
+    const togetherDot = shadow.getElementById('together-dot');
+    window.NiceNCM._together?.subscribe(st => {
+      const pressed = !!(st?.windowOpen || st?.inRoom);
+      togetherButton.setAttribute('aria-pressed', String(pressed));
+      if (togetherDot) togetherDot.hidden = !st?.inRoom;
+      if (togetherLabel) {
+        togetherLabel.textContent = st?.status === 'together' || st?.status === 'togetherOwner'
+          ? '一起听中' : (st?.status === 'waiting' ? '等待加入' : '一起听');
+      }
+      togetherButton.title = st?.windowOpen
+        ? '关闭一起听窗口（不退出房间）'
+        : (st?.inRoom ? '打开一起听窗口（进行中）' : '打开一起听独立窗口');
+    });
+    togetherButton.onclick = () => {
+      close();
+      window.NiceNCM._together?.toggle();
     };
   }
   const centerButton = shadow.getElementById('center-open');

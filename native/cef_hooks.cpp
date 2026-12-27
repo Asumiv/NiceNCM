@@ -150,7 +150,8 @@ void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
     if (urlText.find(L"nicencm-tray=") != std::wstring::npos) {
         window_frame::watchTray(browserHandle(browser, true));
         source = preamble + trayPlacement() + g_runtime;
-    } else if (urlText.find(L"nicencm-mini=") != std::wstring::npos) {
+    } else if (urlText.find(L"nicencm-mini=") != std::wstring::npos ||
+               urlText.find(L"nicencm-together=") != std::wstring::npos) {
         window_frame::detachMini(browserHandle(browser, true));
         source = preamble + g_runtime;
     } else {

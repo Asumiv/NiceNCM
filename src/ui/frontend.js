@@ -126,6 +126,7 @@
     store.removeItem(errorKey);
     store.setItem(key, next);
     app.sdk.window.hideDesktopLyrics?.();
+    app._together?.closeWindow?.();
     if (mode() !== 'original') {
       returning = reloadTheme().finally(() => { returning = null; });
       return returning;
@@ -586,6 +587,7 @@
     const syncMiniAppearance = () => {
       const scheme = colorScheme(), accent = accentColor(scheme);
       app._mini?.setAppearance?.(scheme, accent);
+      app._together?.setAppearance?.(scheme, accent);
       app._desktopLyrics?.setAppearance?.(mode, scheme, accent);
     };
     const unsubMiniSettings = settings.subscribe(syncMiniAppearance);
@@ -624,6 +626,7 @@
     }
     try { root.document.title = skin.name + ' · NiceNCM'; } catch (_) {}
     app._mini.spotify(session.view.player, session.view);
+    app._together?.attachTheme?.(session.view.player, session.view);
     app._desktopLyrics?.attach?.(session.view.player, session.view, mode);
     app._globalHotkeys.start(app.sdk.player.getActiveSession());
     files.activate().catch(console.error);
@@ -638,6 +641,11 @@
     if (miniToken) {
       await preparePopup();
       return app._startMiniPlayer(miniToken);
+    }
+    const togetherToken = params.get('nicencm-together');
+    if (togetherToken) {
+      await preparePopup();
+      return app._startListenTogether(togetherToken);
     }
     const trayToken = params.get('nicencm-tray');
     if (trayToken) {

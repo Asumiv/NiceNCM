@@ -18,12 +18,12 @@ function renderMusic(root) {
   const modules = [
     'startup', 'preferences', 'theme-settings', 'bridge', 'network', 'update-check', 'plugin-market', 'client-log-crypto',
     'play-history', 'play-report', 'lyrics', 'local-music', 'audio-source',
-    'now-playing-transport', 'now-playing', 'playback', 'smtc', 'cloud-lyrics', 'mini-player', 'desktop-lyrics', 'original-media', 'desktop', 'shortcuts', 'cache',
+    'now-playing-transport', 'now-playing', 'playback', 'smtc', 'cloud-lyrics', 'mini-player', 'listen-together', 'desktop-lyrics', 'original-media', 'desktop', 'shortcuts', 'cache',
     'playlist-sync', 'player', 'persistence', 'listening', 'presentation', 'cloud', 'daily-plus', 'library', 'music', 'comments', 'api'
   ];
   const scripts = [
     'third_party/amll/ttml.js', ...modules.map(name => 'src/sdk/' + name + '.js'),
-    'src/ui/local-files.js', 'src/ui/tray.js', 'src/ui/mini-player.js', 'src/ui/plugin-market.js', 'src/ui/control-center.js', 'src/ui/lyric-card.js', 'themes/AppleMusic/styles.js',
+    'src/ui/local-files.js', 'src/ui/tray.js', 'src/ui/mini-player.js', 'src/ui/listen-together.js', 'src/ui/plugin-market.js', 'src/ui/control-center.js', 'src/ui/lyric-card.js', 'themes/AppleMusic/styles.js',
     'src/ui/comments.js', 'src/ui/recognition.js', 'themes/AppleMusic/album-styles.js', 'themes/AppleMusic/stage-styles.js', 'themes/AppleMusic/report-styles.js',
     'themes/AppleMusic/stage.js', 'themes/AppleMusic/report.js', 'themes/AppleMusic/library.js', 'themes/AppleMusic/theme.js', 'src/ui/frontend.js',
     'themes/Spotify/styles.js', 'themes/Spotify/styles-panels.js', 'themes/Spotify/styles-lyrics.js',

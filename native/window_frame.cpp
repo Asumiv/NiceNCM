@@ -370,6 +370,10 @@ void detachMini(HWND browserWindow) {
     const HWND owner = GetWindow(mini, GW_OWNER);
     if (!owner || !GetWindowThreadProcessId(owner, &pid) || pid != GetCurrentProcessId()) return;
     SetWindowLongPtrW(mini, GWLP_HWNDPARENT, 0);
+    if (dwmCompositionEnabled()) {
+        const COLORREF noBorder = DWMWA_COLOR_NONE;
+        DwmSetWindowAttribute(mini, DWMWA_BORDER_COLOR, &noBorder, sizeof(noBorder));
+    }
 }
 
 void watchTray(HWND browserWindow) {
