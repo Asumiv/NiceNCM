@@ -36,9 +36,10 @@
       if (value !== nativeVolume && value > 0 && desiredVolume === null) previousVolume = value;
       nativeVolume = value;
     }));
-    function play(song, { queue, source, shuffle, level } = {}) {
+    function play(song, { queue, source, shuffle, level, startPosition } = {}) {
       if (closing || leaveJob) return Promise.reject(new Error("音乐会话正在关闭"));
       const settings = { level, shuffle };
+      if (startPosition !== undefined) settings.startPosition = startPosition;
       if (queue) {
         settings.queue = queue; settings.source = source || null;
         if (source === "roaming" || source === "heartmode") settings.loadMore = sdk.player.recommendationLoader(source);
@@ -109,6 +110,7 @@
           await player.stop({ switching: true });
           await finishBeforeExit("media", player.clearSystemMedia(), 350);
           ns._mini?.close?.();
+          ns._together?.closeWindow?.();
           await finishBeforeExit("hotkeys", ns._globalHotkeys?.stop?.(null, { wait: true }), 400);
           await finishBeforeExit("corners", sdk.window?.setWindowCorners?.(false), 300);
         } else {

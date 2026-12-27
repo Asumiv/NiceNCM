@@ -623,6 +623,20 @@
     }
   }
 
+  async function playTrack(track, opts) {
+    const active = app.sdk?.player?.getActiveSession?.();
+    if (active && typeof active.play === 'function') {
+      return active.play(track, opts);
+    }
+    if (boundMusic && typeof boundMusic.play === 'function') {
+      return boundMusic.play(track, opts);
+    }
+    if (boundPlayer && typeof boundPlayer.play === 'function') {
+      return boundPlayer.play(track, opts);
+    }
+    throw new Error('播放器尚未就绪，无法切歌');
+  }
+
   async function applyRemoteTrackPlay(track, queue, positionSec, shouldPlay) {
     if (!boundPlayer || !track) return;
     applyingRemote += 1;
@@ -633,7 +647,7 @@
         opts.queue = queue;
         opts.source = 'listen-together';
       }
-      await boundPlayer.play(track, opts);
+      await playTrack(track, opts);
       lastObservedSongId = String(track.id);
       if (Array.isArray(queue) && queue.length) {
         lastObservedQueueSig = queue.map(s => String(s.id)).join(',');
@@ -1277,7 +1291,7 @@
           track = fetched[0];
         }
         if (!track) return reply(false, '未找到歌曲信息');
-        await boundPlayer.play(track, list.length ? { queue: list, source: 'listen-together' } : undefined);
+        await playTrack(track, list.length ? { queue: list, source: 'listen-together' } : undefined);
         return reply(true, { songId: sid });
       }
       if (action === 'prev' && boundPlayer) return await boundPlayer.previous();

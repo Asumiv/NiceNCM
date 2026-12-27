@@ -1,5 +1,18 @@
 # 更新日志
 
+## [v1.1.1](https://github.com/Asumiv/NiceNCM/releases/tag/v1.1.1)
+
+### 一起听修复
+
+- 修复一起听独立窗口内点击同步队列切歌及接收对方切歌指令时报错 `boundPlayer.play is not a function` 的问题，统一通过活跃播放会话 / 音乐视图触发播放并透传起始进度 `startPosition`。
+- 切换主题界面离开当前会话时自动关闭一起听独立窗口，避免残留孤儿窗口。
+
+### 安装与更新
+
+保存播放进度并退出网易云音乐，运行 [NiceNCM-v1.1.1-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v1.1.1/NiceNCM-v1.1.1-Installer.exe)（Windows x64）。如有其他插件使用安装目录中的同名 `msimg32.dll`，请先自行备份。
+
+[查看自 v1.1.0 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v1.1.0...v1.1.1)
+
 ## [v1.1.0](https://github.com/Asumiv/NiceNCM/releases/tag/v1.1.0)
 
 ### 一起听（独立窗口）

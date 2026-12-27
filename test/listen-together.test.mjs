@@ -62,17 +62,6 @@ function createHarness(apiHandler) {
       playerState = { ...playerState, ...next, playback: { ...playerState.playback, ...(next.playback || {}) } };
       for (const fn of playerListeners) fn(playerState);
     },
-    async play(song, opts) {
-      playerActions.push({ type: 'play', songId: String(song.id), opts });
-      playerState = {
-        ...playerState,
-        song,
-        queue: opts?.queue || playerState.queue,
-        source: opts?.source || playerState.source,
-        playback: { ...playerState.playback, status: 'playing', current: opts?.startPosition || 0 }
-      };
-      for (const fn of playerListeners) fn(playerState);
-    },
     async toggle() {
       playerActions.push({ type: 'toggle' });
       const nextStatus = playerState.playback.status === 'playing' ? 'paused' : 'playing';
@@ -89,6 +78,21 @@ function createHarness(apiHandler) {
     },
     async previous() { playerActions.push({ type: 'prev' }); },
     async next() { playerActions.push({ type: 'next' }); }
+  };
+
+  // Match real session.view: play() lives on music view, NOT on view.player.
+  const music = {
+    async play(song, opts) {
+      playerActions.push({ type: 'play', songId: String(song.id), opts });
+      playerState = {
+        ...playerState,
+        song,
+        queue: opts?.queue || playerState.queue,
+        source: opts?.source || playerState.source,
+        playback: { ...playerState.playback, status: 'playing', current: opts?.startPosition || 0 }
+      };
+      for (const fn of playerListeners) fn(playerState);
+    }
   };
 
   const apiCalls = [];
@@ -190,7 +194,7 @@ function createHarness(apiHandler) {
   };
   sandbox.window = sandbox;
   vm.runInNewContext(sdkSource, sandbox, { filename: 'src/sdk/listen-together.js' });
-  NiceNCM._together.attachTheme(player, {});
+  NiceNCM._together.attachTheme(player, music);
 
   function emitNative(event, payload) {
     for (const fn of nativeSubs.get(event) || []) fn(payload);
@@ -310,6 +314,12 @@ test('粘贴邀请链接加入房间、拉取同步队列并支持本地播控�
     );
     assert.ok(playReport, '本地继续播放应上报 PLAY 播放指令');
     assert.ok(pauseReport, '本地暂停应上报 PAUSE 播放指令');
+
+    // 在独立窗口中点击同步队列曲目切歌（调用 playQueueSong）
+    popupBus.postMessage({ action: 'playQueueSong', value: { songId: '3002' }, requestId: 'r-qplay' });
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(replies.get('r-qplay')?.ok, true);
+    assert.ok(h.playerActions.some(a => a.type === 'play' && a.songId === '3002'));
   } finally {
     h.cleanup();
   }
