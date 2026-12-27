@@ -43,9 +43,9 @@
         removeItem: key => data.delete(key)
       };
     } });
-    await new Promise((resolve, reject) => {
+    for (const module of ['control-center', 'recognition']) await new Promise((resolve, reject) => {
       const center = doc.createElement('script');
-      center.src = new URL('../../src/ui/control-center.js', location.href);
+      center.src = new URL('../../src/ui/'+module+'.js', location.href);
       center.onload = resolve;
       center.onerror = reject;
       doc.body.append(center);
@@ -93,7 +93,9 @@
     a.trigger.click();
     check(a.panel.activeElement === a.find('#center-open'), '键盘打开后聚焦控制中心');
     a.open('options');
-    check(Array.from(a.panel.querySelectorAll('[role=switch]'), el => el.id).sort().join(',') === 'highlight,mini-compact,mini-pinned', '只保留图标高亮和迷你播放器开关');
+    check(Array.from(a.panel.querySelectorAll('#cc-page-options [role=switch]'), el => el.id).sort().join(',') ===
+      'highlight,mini-compact,mini-lyrics,mini-pinned',
+      '原版偏好设置包含图标高亮和迷你播放器开关');
     a.click('[value=dark]');
     check(a.find('section.dark'), '深色立即生效');
     a.click('#highlight');
@@ -158,8 +160,8 @@
         throw new Error('browser unavailable');
       }
     }, undefined, 'spotify');
-    check(!spotify.find('#spotify') && spotify.find('#mini-open') && spotify.find('#desktop-lyrics-toggle'),
-      'Spotify 快捷面板没有切换按钮，提供迷你播放器与桌面歌词入口');
+    check(!spotify.find('#spotify') && spotify.find('#mini-open') && spotify.find('#desktop-lyrics-toggle') && spotify.find('#recognize-open'),
+      'Spotify 快捷面板提供迷你播放器、桌面歌词和听歌识曲入口');
     spotify.open('updates');
     spotify.click('#check-update');
     await new Promise(resolve => setTimeout(resolve, 0));

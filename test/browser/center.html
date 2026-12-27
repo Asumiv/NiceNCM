@@ -24,9 +24,19 @@ button { background:none; color:inherit; border:0 }
   const framework=app;
   const spotifySettings={appearance:{label:"主题",type:"select",default:"dark",options:{dark:"深色",light:"浅色"}}};
   window.APP_CONF={appver:'3.1.44.205670'};
-  const appleMode=location.hash==='#apple';
+  const appleMode=location.hash.startsWith('#apple');
   app._entry={active:!original,mode:appleMode?'apple':'spotify'};
   app._native={ready:()=>false};
+  let onMatch, played;
+  const commands=[];
+  if(location.hash.endsWith('-recognition')){
+    app._native.subscribe=(name,fn)=>{
+      if(name!=='app.onRecognizeMusic')throw new Error(name);
+      onMatch=fn;
+      return ()=>onMatch=null;
+    };
+    app._native.call=async(name,guid)=>{commands.push([name,guid]);};
+  }
   const toolbar=document.getElementById('nicencm-spotify').attachShadow({mode:'open'});
   if(appleMode) toolbar.host.id='nicencm-apple';
   toolbar.innerHTML='<button style="color:white" id="plugin-entry"></button>';
@@ -53,10 +63,12 @@ button { background:none; color:inherit; border:0 }
 </script>
 <script src="../../src/sdk/mini-player.js"></script>
 <script src="../../src/sdk/desktop-lyrics.js"></script>
+<script src="../../src/sdk/presentation.js"></script>
 <script src="../../src/ui/frontend.js"></script>
 <script src="../../src/sdk/plugin-market.js"></script>
 <script src="../../src/ui/plugin-market.js"></script>
 <script src="../../src/ui/control-center.js"></script>
+<script src="../../src/ui/recognition.js"></script>
 <script src="../../plugins/NiceNCM/main.js"></script>
 <script>
   // This fixture loads the control center without the full theme bundles.
@@ -65,6 +77,7 @@ button { background:none; color:inherit; border:0 }
   let attemptedMode, modeCalls = 0, resolveSwitch;
   const pendingSwitch = new Promise(resolve => { resolveSwitch = resolve; });
   app.ui = {
+    music:{play:async song=>{played=song.id;}},
     get mode() { return originalUi.mode; },
     get lastError() { return originalUi.lastError; },
     openSettings: originalUi.openSettings,
@@ -100,12 +113,42 @@ button { background:none; color:inherit; border:0 }
       $('#mini-open') && !$('#mini-open').hidden && !$('#center-open').hidden &&
       (original ? !$('#desktop-lyrics-toggle') : $('#desktop-lyrics-toggle') && !$('#desktop-lyrics-toggle').hidden),
       '快捷面板保留插件状态、版本、迷你播放器与控制中心入口，在自定义主题下额外显示桌面歌词开关');
+    if(original)check(!$('#recognize-open'),'原版保留客户端自带识曲');
+    if(location.hash.endsWith('-recognition')){
+      app.sdk.presentation=app._presentation;
+      check(!commands.length && $('#recognize-open').textContent.trim()==='听歌识曲','打开插件不启动识曲');
+      click('#recognize-open');
+      const [cmd, guid]=commands[0], first=onMatch;
+      check(cmd==='app.recognizeMusic' && guid.length===8 && !$('#recognition').hidden,'启动原生识曲');
+      click('#recognize-open');
+      check(!onMatch && commands[1][0]==='app.stopRecognizeMusic' && commands[1][1]===guid,'按任务取消');
+      click('#recognize-open');
+      first({code:200});
+      onMatch({guid,code:200});
+      check(onMatch && $('#recognize-open').getAttribute('aria-pressed')==='true','忽略已取消任务');
+      onMatch({code:0,httpmsg:'{"data":{"result":[]}}'});
+      check($('#recognition-status').textContent.includes('未识别'),'空结果');
+      click('#recognize-open');
+      const song={id:48,name:'歌名 <b>',ar:[{name:'歌手'}]};
+      onMatch({code:200,httpmsg:JSON.stringify({data:{result:[{song},{song}]}})});
+      check(!played && $('#recognition-results b').textContent===song.name &&
+        $('#recognition-results small').textContent==='歌手' && $('#recognition-results').childElementCount===1,'识曲结果去重且不会自动播放');
+      click('#recognition-results button');
+      await settle();
+      check(played===48 && !panel.host.isConnected,'点击播放');
+      entry.click();
+      click('#recognize-open');
+      click('#center-open');
+      check(!onMatch && $('#recognition').hidden && commands.at(-2)[0]==='app.stopRecognizeMusic','打开控制中心时停止识曲');
+      result.textContent='PASS'; return;
+    }
     if(appleMode){
       let toggles=0, dlToggles=0;
       app._mini.toggle=()=>toggles++;
       app._desktopLyrics={...app._desktopLyrics,toggle:async()=>{dlToggles++;return true;}};
       check($('#mini-open').nextElementSibling===$('#desktop-lyrics-toggle') &&
-        $('#desktop-lyrics-toggle').nextElementSibling===$('#center-open'),'迷你播放器与桌面歌词位于第一行，控制中心在下方');
+        $('#desktop-lyrics-toggle').nextElementSibling===$('#recognize-open') &&
+        $('#recognize-open').nextElementSibling===$('#center-open'),'第二行显示听歌识曲和控制中心');
       click('#desktop-lyrics-toggle');
       check(dlToggles===1,'Apple Music 插件页调用桌面歌词开关');
       click('#mini-open');

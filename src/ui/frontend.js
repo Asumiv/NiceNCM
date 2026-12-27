@@ -172,7 +172,7 @@
     const shadow = host.attachShadow({ mode: 'open' });
     const groups = [
       ['visual','外观','M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1-3.7c-1.3-1-.8-3.3 1-3.3h3a3 3 0 0 0 3-3 9 9 0 0 0-9-8ZM7 11h.4M10 7.5h.4M15 8h.4'],
-      ['library', mode() === 'apple' ? '音乐库' : '音乐库与主页','M4 4v16M9 4v16M14 5l6 14'],
+      ['library','音乐库与主页','M4 4v16M9 4v16M14 5l6 14'],
       ['lyrics','播放页与歌词','M3 12v1m4-6v10m5-14v18m5-14v10m4-6v2'],
       ['service','NowPlaying','M3 16V5h18v11H3Zm5 4h8m-4-4v4']
     ];

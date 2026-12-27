@@ -63,6 +63,11 @@ powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
 | 页面 | 检查内容 |
 | --- | --- |
 | [spotify.html](../test/browser/spotify.html) | 主题、搜索、歌手与专辑跳转、队列和歌词 |
+| [Apple Music 艺人主页](../test/browser/spotify.html#apple-artist) | 热门歌曲、简介、关注、全部歌曲与专辑分页、合唱艺人、播放栏与歌词页跳转 |
+| [Apple Music 评论](../test/browser/spotify.html#apple-comments) | 热门和最新、楼中楼、点赞、回复、删除、切歌固定、队列与歌词页切换，使用模拟账号 |
+| [听歌识曲 · Apple Music](../test/browser/center.html#apple-recognition) / [Spotify](../test/browser/center.html#spotify-recognition) | 以模拟原生事件验证声波面板入口、取消、旧任务回调、空结果、歌曲去重、点击播放和关闭清理。不会实际采集声音。 |
+| [Apple Music 主页](../test/browser/spotify.html#apple-home) | 检查横幅与推荐网格、个人歌单排序、隐藏模块和新发现独立展示。 |
+| [Apple Music 资料库操作](../test/browser/spotify.html#apple-library-tools) / [浅色](../test/browser/spotify.html#apple-library-tools-light) | 搜索建议与历史、列表筛选、最近播放清空确认、暂停后主页无续播卡片、网盘跨页查找与排序、分类歌单、快捷入口及账号切换。窄窗口测试紧凑搜索与网盘筛选。 |
 | [Apple Music 主题切换](../test/browser/spotify.html#apple) | 从控制中心切换到内置主题，再重新打开并选择动态注册的 Minimal Studio，检查面板关闭和切换目标 |
 | [Spotify 歌词分享](../test/browser/spotify.html#lyric-card) / [Apple Music 歌词分享](../test/browser/spotify.html#apple-lyric-card) | 多选、三种比例、透明背景、切歌后保留选句、模拟导出请求和内容过长提示 |
 | [center.html](../test/browser/center.html) | 控制中心 |

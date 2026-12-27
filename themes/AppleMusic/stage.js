@@ -29,7 +29,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     clearTimeout(idle);
     app.classList.remove('quiet');
     if(fullscreen())idle=setTimeout(()=>{
-      if(app.classList.contains('with-queue')||$('.tools').matches(':hover')||$('.stage-tools').matches(':hover'))return;
+      if(app.classList.contains('with-panel')||$('.tools').matches(':hover')||$('.stage-tools').matches(':hover'))return;
       app.classList.add('quiet');
     },2800);
   }

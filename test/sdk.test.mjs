@@ -1749,8 +1749,11 @@ test('读取喜欢歌曲 ID 绕过短期索引缓存，能及时同步其他主�
   assert.deepEqual(Array.from(await app.sdk.songs.getLikedIds()), ['101', '102', '103']);
 });
 
+function appleThemeSource() {
+  return ['library.js', 'theme.js'].map(file => readFileSync(new URL('../themes/AppleMusic/' + file, import.meta.url), 'utf8')).join('\n');
+}
 test('Apple Music 主题在已有喜欢快照时启动即同步，进入喜欢页时也会触发刷新', async () => {
-  const source = readFileSync(new URL('../themes/AppleMusic/theme.js', import.meta.url), 'utf8');
+  const source = appleThemeSource();
   const loaded = [];
   const makeEl = () => {
     const listeners = new Map(), attrs = new Map(), classes = new Set();
@@ -1861,7 +1864,7 @@ test('Apple Music 主题在已有喜欢快照时启动即同步，进入喜欢�
 test('Apple Music 主题支持外观细项设置与侧栏听歌报告视图', async () => {
   const listeningSrc = readFileSync(new URL('../src/sdk/listening.js', import.meta.url), 'utf8');
   const reportSrc = readFileSync(new URL('../themes/AppleMusic/report.js', import.meta.url), 'utf8');
-  const themeSrc = readFileSync(new URL('../themes/AppleMusic/theme.js', import.meta.url), 'utf8');
+  const themeSrc = appleThemeSource();
   const storageMap = new Map();
   const storage = {
     get length() { return storageMap.size; },

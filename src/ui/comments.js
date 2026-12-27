@@ -1,6 +1,6 @@
 (function (ns) {
   "use strict";
-  ns._mountComments = function ({shadow, api, current, verified, account, toggleQueue, cover, artists, escape, icon}) {
+  ns._mountComments = function ({shadow, api, current, verified, account, toggleQueue, cover, artists, escape, icon, onVisibility, onResize}) {
     const $ = selector => shadow.querySelector(selector);
     const panel = $("#comments-panel");
     const triggers = [$("#comments-toggle"),$("#lyrics-comments")];
@@ -23,7 +23,7 @@
       </div>
       <dialog id="comment-confirm" aria-labelledby="delete-title">
         <h2 id="delete-title">确定删除这条评论？</h2><p id="delete-preview"></p>
-        <footer><button id="cancel-delete" autofocus>取消</button><button id="confirm-delete">确认删除</button></footer>
+        <div class="comment-actions"><button id="cancel-delete" autofocus>取消</button><button id="confirm-delete">确认删除</button></div>
       </dialog>`;
     const scroll = $("#comment-scroll"), pin = $("#comment-pin"), alert = $("#comment-alert");
     let song, fixed = false, sort = "hot", pages = {}, view, origin, disposed = false;
@@ -289,6 +289,7 @@
       if (!$("#queue-panel").hidden) toggleQueue(false);
       origin=button || triggers[0];
       panel.hidden=false;
+      onVisibility?.(true);
       triggers.forEach(el=>el.setAttribute("aria-expanded","true"));
       show(next,lock);
       $("#comment-close").focus({preventScroll:true});
@@ -296,6 +297,7 @@
     function close(restore=false) {
       remember();
       panel.hidden=true;
+      onVisibility?.(false);
       triggers.forEach(el=>el.setAttribute("aria-expanded","false"));
       song=null; pages={}; view=null;
       scroll.textContent=""; $("#comment-song").textContent="";
@@ -361,8 +363,10 @@
     const handle=$(".comment-resize");
     handle.onpointerdown=event=>{ if (event.button===0) handle.setPointerCapture(event.pointerId); };
     handle.onpointermove=event=>{
-      if (handle.hasPointerCapture(event.pointerId))
-        panel.style.width=Math.max(320,Math.min(560,panel.getBoundingClientRect().right-event.clientX))+"px";
+      if (!handle.hasPointerCapture(event.pointerId)) return;
+      const width=Math.max(320,Math.min(560,panel.getBoundingClientRect().right-event.clientX))+"px";
+      if (onResize) onResize(width);
+      else panel.style.width=width;
     };
     function reset() {
       close(); fixed=false; pinnedSong=null; sort="hot";

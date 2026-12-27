@@ -39,6 +39,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
   const host = createEntry();
   const trigger = inTheme ? host : host.shadowRoot.querySelector('button');
+  if (inTheme) trigger.title = 'NiceNCM · 迷你播放器、桌面歌词、听歌识曲、控制中心';
 
   // Keep the popover outside the title bar's drag region and clipping containers.
   const popup = document.createElement('div');
@@ -77,10 +78,18 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     footer button { justify-content:center; gap:6px; white-space:nowrap; padding:8px 10px;
       border-radius:9px; font-weight:600; transition:background .15s ease, color .15s ease }
     footer button:only-child { grid-column:1 / -1; justify-content:flex-start; gap:9px; margin:0 -8px }
-    footer.three #center-open { grid-column:1 / -1; background:var(--track) }
+    #recognize-open[aria-pressed=true] { color:var(--accent); background:var(--track) }
+    #recognition { margin-top:10px; padding:10px; border-radius:12px; background:var(--track) }
+    #recognition-status { display:block; line-height:1.6; overflow-wrap:anywhere }
+    #recognition-results button { display:flex; gap:9px; width:100%; box-sizing:border-box; padding:8px 4px }
+    #recognition-results button:hover, #recognition-results button:focus-visible { background:var(--active) }
+    #recognition-results span { flex:1; min-width:0 }
+    #recognition-results b, #recognition-results small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    #recognition-results svg { color:var(--accent); flex:none }
+    #recognition-results img { width:36px; height:36px; border-radius:6px; object-fit:cover }
+    #recognition-results button:disabled { opacity:.5 }
     footer button:hover, footer button:focus-visible,
     #mini-open[aria-pressed=true], #desktop-lyrics-toggle[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
-    footer.three #center-open:hover, footer.three #center-open:focus-visible { background:#9198a51f; color:var(--accent) }
     .themes { display:flex; padding:3px; margin:9px 0 12px; border-radius:10px; background:var(--track) }
     .themes label { flex:1; position:relative; cursor:pointer }
     .themes input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
@@ -124,21 +133,26 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
       <div class="row" id="client">网易云音乐<span id="version"></span></div>
       <button type="button" id="update-available" hidden></button>
       <small id="music-error" role="alert" hidden></small>
-      <footer${inTheme ? ' class="three"' : ''}>
+      <footer>
         <button id="mini-open" type="button" title="迷你播放器 (Ctrl+Shift+M)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M12 11h7v6h-7z"/></svg>迷你播放器
         </button>
         ${inTheme ? `<button id="desktop-lyrics-toggle" type="button" aria-pressed="false" title="桌面歌词 (Ctrl+Shift+L)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5h13a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4 3v-3h-.5A2.5 2.5 0 0 1 3 15V7a2.5 2.5 0 0 1 2.5-2.5Z"/><path d="M7.5 9.5h9M7.5 13h5.5"/></svg>桌面歌词
         </button>` : ''}
+        ${inTheme ? `<button id="recognize-open" type="button" aria-pressed="false" aria-controls="recognition" title="使用网易云识别电脑正在播放的声音">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 8V6q0-3 3-3h2m8 0h2q3 0 3 3v2m0 8v2q0 3-3 3h-2m-8 0H6q-3 0-3-3v-2M6 11v2m4-6v10m4-8v6m4-4v2"/></svg><span>听歌识曲</span>
+        </button>` : ''}
         <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="12" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/></svg>控制中心
         </button>
       </footer>
+      ${inTheme ? '<div id="recognition" hidden><small id="recognition-status" role="status"></small><div id="recognition-results"></div></div>' : ''}
     </div>
   </section>`;
   shadow.querySelector('#brand small').textContent = 'v' + manifest.version;
   const panel = shadow.querySelector('section');
+  const recognition = inTheme && window.NiceNCM._mountRecognition({shadow, ui, close});
 
   let modeSwitching = false;
   function showError(message) {
@@ -479,6 +493,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   });
 
   function openCenter(page) {
+    recognition?.cancel?.();
     if (!popup.isConnected) trigger.click();
     if (!popup.isConnected) return;
     try {
@@ -543,6 +558,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }, true);
   function resized() { if (!center.visible()) close(); }
   function close() {
+    recognition?.cancel?.();
     center.hide();
     popup.remove();
     trigger.setAttribute('aria-expanded', 'false');
