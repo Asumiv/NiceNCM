@@ -1,4 +1,4 @@
-# NiceNCM 1.0.0 交付验证
+# NiceNCM 1.2.0 交付验证
 
 目标客户端：网易云音乐 `3.1.44.205670`（CEF 91，Windows x64）
 
@@ -11,7 +11,7 @@ npm run build:js
 npm test
 ```
 
-覆盖 10 个测试套件：
+覆盖 11 个测试套件：
 
 - `test/framework.test.mjs`：DOM 就绪顺序、插件失败隔离与重试、停用开关与生命周期事件；
 - `test/runtime.test.mjs`：插件清单校验、本地插件加载/隔离、目标页过滤与 `build/runtime.js` 一致性；
@@ -22,6 +22,7 @@ npm test
 - `test/lyrics-fallback.test.mjs`：原版在线/网盘缺失歌词与主题歌词的 LRCLIB 补全、404 负缓存与 429 退避；
 - `test/update-check.test.mjs`：GitHub Release API、SemVer 比较、Atom 回退、限流冷却与安全打开链接；
 - `test/now-playing.test.mjs` 覆盖断线重试、最新状态补发、歌词降级和关闭服务后的迟到响应。
+- `test/listen-together.test.mjs`：邀请链接解析、独立窗口、实时同步队列和播控、出站上报及防回环；
 - `test/native.test.mjs`：`msimg32.dll` 导出名与序号与系统 DLL 完全一致。
 
 ### 官方插件示例
@@ -43,7 +44,7 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 
 - 以 `/W3` 零警告编译 MinHook 1.3.4、以 `/W4 /WX` 严格零警告编译 `native/*.cpp` 并链接 `build/msimg32.dll`；
 - 运行 `test/native/now-playing-native.cpp`、`test/native/plugins-native.cpp`、`test/native/update-check-native.cpp`、`test/native/window-frame-native.cpp`、`test/native/chinese-text-native.cpp`、`test/native/desktop-lyrics-native.cpp` 原生固件测试（可选加 `--check-smtc` 验证 `test/native/smtc.cpp`）；
-- 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v1.0.0-Installer.exe`）。
+- 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v1.2.0-Installer.exe`）。
 
 ### 安全模式恢复入口
 
