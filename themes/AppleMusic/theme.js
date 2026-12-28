@@ -103,7 +103,7 @@ const appleMusicTheme = (() => {
           ${control('lyrics-comments','歌曲评论','comments')}
           ${control('stage-min','最小化','min','win')}${control('stage-max','最大化','max','win')}${control('stage-quit','关闭','close','win')}
         </div>
-        <div class="sleeve" title="双击切换全屏"></div>
+        <div class="sleeve"></div>
         <div class="verses" tabindex="0" aria-label="歌词"></div>
       </div>
       <div class="sheet" id="queue-panel" hidden>
