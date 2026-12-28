@@ -1,95 +1,110 @@
 (function (root) {
   "use strict";
 
-  var namespace = root.NiceNCM;
-  if (namespace._playHistory) return;
-  var bridge = namespace._native;
-  var apiPath = "/api/feedback/weblog";
-  var endpoint = "https://clientlog.music.163.com/eapi/feedback/weblog";
-  var cookieOrigin = "https://music.163.com";
-  var cipher;
+  const ns = root.NiceNCM;
+  if (ns._playHistory) return;
+  let ready, owner, channel;
 
-  function fail(code) {
-    var error = new Error(code);
-    error.code = code;
-    return error;
+  function enabled(play) {
+    return play.accountId && ns._currentMusicAccountId() === play.accountId &&
+      ns._settings.playback().reportPlayback !== false;
   }
 
-  function native(command, args, timeout, code) {
-    var timer;
-    return Promise.race([
-      bridge.callArgs(command, args),
-      new Promise(function (_, reject) { timer = setTimeout(function () { reject(fail(code)); }, timeout); })
-    ]).catch(function () { throw fail(code); }).finally(function () { clearTimeout(timer); });
-  }
-
-  function cookieValue(cookies, name) {
-    var value = cookies && cookies[name];
-    return typeof value === "string" && /^[\x21-\x3a\x3c-\x7e]{1,2048}$/.test(value) ? value : "";
-  }
-
-  function encode(data) {
-    if (!cipher) cipher = createClientLogCrypto();
-    var json = JSON.stringify(data);
-    var digest = cipher.MD5("nobody" + apiPath + "use" + json + "md5forencrypt").toString();
-    var plain = [apiPath, json, digest].join("-36cd479b6b5-");
-    var encrypted = cipher.AES.encrypt(plain, cipher.enc.Utf8.parse("e82ckenh8dichen8"),
-      { mode: cipher.mode.ECB, padding: cipher.pad.Pkcs7 });
-    return "params=" + encrypted.ciphertext.toString(cipher.enc.Hex).toUpperCase();
-  }
-
-  function enabled() {
+  async function native(command, args) {
+    let timer;
     try {
-      return !namespace._settings || !namespace._settings.playback ||
-        namespace._settings.playback().reportPlayback !== false;
-    } catch (_) { return true; }
+      const result = await Promise.race([
+        ns._native.callArgs(command, args),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject({ code: "HISTORY_TIMEOUT" }), 1500);
+        })
+      ]);
+      if (result === false || result?.error || (result?.code != null && Number(result.code) !== 0))
+        throw new Error("Native history command failed");
+      return result;
+    } finally { clearTimeout(timer); }
   }
 
-  async function submit(play, end) {
-    if (!enabled() || namespace._currentMusicAccountId() !== play.accountId) return;
-    // The original frontend exposes this cookie bridge. Keep the session scoped
-    // to this request and send it only to the fixed NetEase endpoint above.
-    var cookies = await native("browser.getCookies", [cookieOrigin], 1500, "SESSION_READ_FAILED");
-    if (!enabled() || namespace._currentMusicAccountId() !== play.accountId) return;
-    var token = cookieValue(cookies, "MUSIC_U");
-    if (!token) throw fail("LOGIN_REQUIRED");
+  // The replacement page skips the stock frontend's startup. Only initialize
+  // the desktop log service here. The native client owns the session and upload.
+  async function initialize(play) {
+    if (!channel) {
+      await native("app.initUrls", [{
+        statis: "https://clientlog.music.163.com/api/feedback/client/log",
+        dawn: "https://clientlog3.music.163.com/api/clientlog/encrypt/upload?multiupload=true",
+        monitor: "https://clientlogdep.music.163.com/api/clientlog/encrypt/upload/monitor"
+      }]);
+      const info = await native("app.getCooperation", []).catch(() => null);
+      channel = (info?.main || "").trim() + (info?.sub || "").trim() || "netease";
+    }
+    if (!enabled(play)) return false;
+    const user = { userid: play.accountId };
+    await native("app.login", [user]);
+    if (!enabled(play)) return false;
+    await native("app.setCustomInfo", [user]);
+    if (!enabled(play)) return false;
+    native("app.sendStatis", []).catch(ns._playReport.reportError);
+    return true;
+  }
 
-    var appVersion = cookieValue(cookies, "appver") || "3.1.44.205670";
-    var header = {
-      os: "osx", appver: appVersion, requestId: String(Math.floor(Math.random() * 90000000) + 10000000),
-      deviceId: cookieValue(cookies, "deviceId"), clientSign: cookieValue(cookies, "clientSign"),
-      osver: cookieValue(cookies, "osver"), "Nm-GCore-Status": "1", MUSIC_U: token
+  function sourceInfo(source) {
+    // Queue keys may include search text. Only pass known scenes and numeric IDs.
+    if (typeof source !== "string") source = "";
+    const match = /^(playlist|album|artistSongs|artist):([1-9]\d*)$/.exec(source);
+    if (match) {
+      const scene = match[1] === "artistSongs" ? "artist" : match[1];
+      return { source: scene, sourcetype: scene === "playlist" ? "list" : scene, sourceId: match[2] };
+    }
+    if (source === "daily") return { source: "dailySongRecommend", sourcetype: "dailyRecommend" };
+    if (source === "roaming") return { source: "userfm", sourcetype: "fmTrack" };
+    if (source === "cloud") return { source: "cloud", sourcetype: "cloudTrack" };
+    if (/^search:/.test(source)) return { source: "searchSongTab", sourcetype: "track" };
+    return { source: "unknown", sourcetype: "track" };
+  }
+
+  function details(songId, audio, duration, options) {
+    return {
+      id: songId, type: "song", file: 4, download: 0,
+      mode: options.repeatOne ? "single" : options.shuffle ? "random" : "order",
+      sourceId: "", ...sourceInfo(options.source),
+      is_heart: options.source === "heartmode" ? 1 : 0,
+      resource_time: Math.floor(Number(audio.time) / 1000 || duration),
+      resource_ratio: "", bitrate: Number(audio.br) / 1000 || 0,
+      bitrate_level: audio.level, fee: audio.fee, rightSource: audio.rightSource
     };
-    var csrf = cookieValue(cookies, "__csrf");
-    if (csrf) header.__csrf = csrf;
-    var sessionCookies = ["MUSIC_U=" + token, "os=osx", "appver=" + appVersion];
-    ["__csrf", "NMTID", "WEVNSM", "WNMCID", "channel", "deviceId", "clientSign", "osver"].forEach(function (name) {
-      var value = cookieValue(cookies, name);
-      if (value) sessionCookies.push(name + "=" + value);
-    });
-    var id = Number(play.songId);
-    var details = { id: Number.isSafeInteger(id) ? id : play.songId,
-      type: "song", mainsite: "1", mainsiteWeb: "1", content: "" };
-    if (end) Object.assign(details, {
-      time: end.seconds, end: end.reason, download: 0, wifi: 0, source: "list", sourceId: ""
-    });
-    var response = await native("network.fetch", [{
-      url: endpoint, method: "POST", retryCount: 0, isXeapi: false, isDecrypt: false,
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded", "User-Agent": root.navigator && root.navigator.userAgent || "NeteaseMusicDesktop/" + appVersion,
-        Origin: "orpheus://orpheus", "Nm-GCore-Status": "1", "MG-Product-Name": "music",
-        "MConfig-Info": JSON.stringify({ IuRPVVmc3WWul9fT: { version: 401408, appver: appVersion } }),
-        Cookie: sessionCookies.join("; ")
-      },
-      body: encode({ logs: JSON.stringify([{ action: end ? "play" : "startplay", json: details }]),
-        e_r: false, https: "true", header: header })
-    }], 6000, "HISTORY_NETWORK_FAILED");
-    if (!response || response.code !== 0 || response.status !== 200) throw fail("HISTORY_NETWORK_FAILED");
-    var body;
-    try { body = JSON.parse(response.blob); }
-    catch (_) { throw fail("HISTORY_INVALID_RESPONSE"); }
-    if (!body || Number(body.code) !== 200) throw fail("HISTORY_REJECTED");
   }
 
-  namespace._playHistory = Object.freeze({ submit: submit });
+  function emit(play, end) {
+    if (!enabled(play)) return;
+    const event = {
+      action: end ? "_pld" : "_plv",
+      time: String(Math.floor(Date.now() / 1000)),
+      data: JSON.stringify({
+        ...play.details, ...end, channel: channel || root.APP_CONF?.channel,
+        app_mode: ns._mini?.active ? 2 : 1,
+        status: root.document.hasFocus?.() === false ? "back" : "front",
+        is_listentogether: ns._together?.inRoom ? 1 : 0
+      })
+    };
+    // app.statisV2 queues locally. Never resend on a missing acknowledgement.
+    native("app.statisV2", ["dawn", [event]]).catch(ns._playReport.reportError);
+    return true;
+  }
+
+  async function start(play) {
+    if (ns._entry?.active) {
+      if (!ready || owner !== play.accountId) {
+        owner = play.accountId;
+        ready = initialize(play).catch(ns._playReport.reportError);
+      }
+      const job = ready;
+      if (!await job) {
+        if (ready === job) ready = null;
+        return;
+      }
+    }
+    play.started = emit(play);
+  }
+
+  ns._playHistory = Object.freeze({ enabled, details, start, emit });
 })(window);

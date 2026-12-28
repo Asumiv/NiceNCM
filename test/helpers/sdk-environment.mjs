@@ -56,6 +56,7 @@ function eventHub() {
 
 export function createSdkEnvironment({
   api,
+  playbackClock,
   fetchNowPlaying,
   smtcToken,
   windowPage,
@@ -109,7 +110,7 @@ export function createSdkEnvironment({
     dispatchEvent: events.dispatchEvent.bind(events),
     localStorage: storageMap, console: { log() {}, warn() {}, error() {} },
     setTimeout: backgroundTimeout, clearTimeout, setInterval: backgroundInterval, clearInterval,
-    URL, URLSearchParams, TextEncoder, AbortController, performance,
+    URL, URLSearchParams, TextEncoder, AbortController, performance: playbackClock || performance,
     btoa(value) { return Buffer.from(String(value), 'binary').toString('base64'); },
     atob(value) { return Buffer.from(String(value), 'base64').toString('binary'); },
     navigator: { userAgent: 'NiceNCM-Test/1.0' }, Event, CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } }
@@ -134,9 +135,6 @@ export function createSdkEnvironment({
         return { errorCode: 0, encryptedBody: Buffer.from(args[0].body, 'utf8').toString('base64') };
       case 'network.fetch': {
         const options = args[0] || {};
-        if (options.url && options.url.includes('clientlog.music.163.com')) {
-          return { code: 0, status: 200, blob: JSON.stringify({ code: 200 }) };
-        }
         if (options.url && options.url.includes('127.0.0.1:9863')) return undefined;
         const envelope = JSON.parse(Buffer.from(options.body || '', 'base64').toString('utf8'));
         const body = Buffer.from(envelope.body || '', 'base64').toString('utf8');

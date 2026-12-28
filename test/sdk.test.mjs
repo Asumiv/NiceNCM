@@ -868,27 +868,153 @@ test('已启用 NowPlaying 时向本机服务推送播放器、歌曲、进度�
   assert.equal(sdk.nowPlaying.getState().transport.enabled, false);
 });
 
-test('在线非试听歌曲会上报开始播放事件', async () => {
-  const env = await boot({
-    settings: { playback: { reportPlayback: true } },
-    cookies: { MUSIC_U: 'test-session-token', appver: '3.1.44.205670', __csrf: 'csrf-token' }
+function historyEvents(env) {
+  return env.calls.filter(call => call.name === 'app.statisV2').map(({ args }) => {
+    assert.equal(args[0], 'dawn');
+    assert.equal(args[1].length, 1);
+    const [event] = args[1];
+    assert.match(event.time, /^\d{10}$/);
+    return { action: event.action, ...JSON.parse(event.data) };
   });
-  const sdk = env.window.NiceNCM.sdk;
-  const session = sdk.music.createSession({ whenReady: () => {}, persist: false });
-  await session.initialized;
+}
+
+test('独立主题按客户端协议初始化并提交每次播放的开始、实际时长和结束原因', async () => {
+  const env = await boot({ settings: {} });
+  const app = env.window.NiceNCM;
+  app._entry = { active: true, storage: { downloadDir: 'D:/Music', cacheDir: 'D:/Cache', capacity: 1024 } };
+  const session = app.sdk.player.createSession();
+  const channel = env.window.channel, call = channel.call;
+  channel.call = (name, callback, args) => {
+    if (name === 'audioplayer.getPlayedTime') {
+      callback({ result: true, playedTime: 21.7, playedAudioTime: 23.8 });
+      return;
+    }
+    return call(name, callback, args);
+  };
   try {
-    await session.view.play(songCopy(101));
-    await waitFor(() => env.calls.some(call => call.name === 'network.fetch' &&
-      call.args[0].url === 'https://clientlog.music.163.com/eapi/feedback/weblog'), { message: 'play history report' });
-    const report = env.calls.find(call => call.name === 'network.fetch' &&
-      call.args[0].url === 'https://clientlog.music.163.com/eapi/feedback/weblog').args[0];
-    assert.match(report.body, /^params=[0-9A-F]+$/);
-    assert.match(report.headers.Cookie, /MUSIC_U=test-session-token/);
-    const cookiesCall = env.calls.find(call => call.name === 'browser.getCookies');
-    assert.equal(JSON.stringify(cookiesCall.args), JSON.stringify(['https://music.163.com']));
+    await session.play(songCopy(101), { queue: [songCopy(101), songCopy(102)], source: 'playlist:9001' });
+    await waitFor(() => historyEvents(env).length === 1);
+    const first = historyEvents(env)[0];
+    assert.equal(first.action, '_plv');
+    assert.equal(first.id, '101');
+    assert.equal(first.resource_time, 180);
+    assert.equal(first.bitrate, 320);
+    assert.equal(first.sourcetype, 'list');
+    assert.equal(first.sourceId, '9001');
+    await session.pause();
+    await session.resume();
+    await session.next();
+    const id = app.sdk.playback.getState().playId;
+    env.emit('audioplayer.onEnd', id, { code: '0' });
+    env.emit('audioplayer.onEnd', id, { code: '0' });
+    await session.stop();
+    const events = historyEvents(env);
+    assert.deepEqual(events.map(e => [e.action, e.id, e.end, e.time, e.realtime]), [
+      ['_plv', '101', undefined, undefined, undefined], ['_pld', '101', 'ui', 24, 22],
+      ['_plv', '102', undefined, undefined, undefined], ['_pld', '102', 'playend', 24, 22]
+    ]);
+    assert.deepEqual(env.calls.filter(c => ['app.initUrls', 'app.login', 'app.setCustomInfo', 'app.statisV2'].includes(c.name))
+      .map(c => c.name), ['app.initUrls', 'app.login', 'app.setCustomInfo', ...Array(4).fill('app.statisV2')]);
+    assert.equal(env.calls.find(c => c.name === 'app.login').args[0].userid, '42');
+    assert.ok(!env.calls.some(c => c.name === 'browser.getCookies' || c.args[0]?.url?.includes('/feedback/weblog')));
   } finally {
     await session.dispose();
   }
+});
+
+test('播放句柄已释放或页面卸载时只累计有效收听，暂停、缓冲和拖动不虚增时长', async () => {
+  let now = 0;
+  const env = await boot({ settings: {}, playbackClock: { now: () => now } });
+  const player = env.window.NiceNCM.sdk.playback;
+  const { playId } = await player.play(101, { source: 'search:private keyword', startPosition: 30 });
+  now += 5000;
+  await player.pause();
+  now += 30000;
+  await player.resume();
+  env.emit('audioplayer.onBuffering', playId, 1);
+  now += 15000;
+  env.emit('audioplayer.onBuffering', playId, 0);
+  env.emit('audioplayer.onSeek', playId, '', 0, 175);
+  now += 4000;
+  env.emit('audioplayer.onEnd', playId, { code: 0 });
+  await player.stop();
+  const events = historyEvents(env);
+  assert.equal(events.length, 2);
+  assert.equal(events[1].time, 9);
+  assert.equal(events[1].realtime, 9);
+  assert.ok(!JSON.stringify(events).includes('private keyword'));
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  await session.view.initialized;
+  await session.view.play(songCopy(102));
+  now += 41000;
+  const calls = [], channel = env.window.channel, call = channel.call;
+  channel.call = (name, callback, args) => {
+    calls.push(name);
+    return call(name, callback, args);
+  };
+  env.window.dispatchEvent({ type: 'pagehide' });
+  assert.ok(calls.includes('app.statisV2'));
+  await session.dispose();
+  assert.equal(historyEvents(env).at(-1).time, 41);
+  assert.ok(!calls.includes('audioplayer.getPlayedTime'));
+});
+
+test('关闭上报、匿名会话和试听不提交历史，切换账号后不结算旧账号时长', async () => {
+  const fallback = createApi();
+  let user = null, trial = false;
+  const env = await boot({ settings: {}, api: async (path, params) => {
+    if (path === '/api/w/nuser/account/get')
+      return { code: 200, profile: user ? { userId: user } : null, account: { id: user || 900 } };
+    const result = await fallback(path, params);
+    if (trial && result.data?.[0]?.url) result.data[0].freeTrialInfo = { start: 0, end: 30 };
+    return result;
+  } });
+  const sdk = env.window.NiceNCM.sdk;
+  async function play() {
+    const { playId } = await sdk.playback.play(101);
+    env.emit('audioplayer.onEnd', playId, { code: 0, playedTime: 60 });
+    await sdk.playback.stop();
+  }
+  await play();
+  user = 42;
+  trial = true;
+  await play();
+  trial = false;
+  sdk.settings.setPlayback({ reportPlayback: false });
+  await play();
+  assert.deepEqual(historyEvents(env), []);
+  sdk.settings.setPlayback({ reportPlayback: true });
+  const { playId } = await sdk.playback.play(101);
+  user = 43;
+  await sdk.account.getCurrent();
+  env.emit('audioplayer.onEnd', playId, { code: 0, playedTime: 60 });
+  await sdk.playback.stop();
+  assert.deepEqual(historyEvents(env).map(e => e.action), ['_plv']);
+});
+
+test('原生统计初始化失败不影响播放，下一首重试，关闭上报可阻止迟到的结束事件', async () => {
+  const env = await boot({ settings: {} });
+  const app = env.window.NiceNCM;
+  app._entry = { active: true, storage: { downloadDir: 'D:/Music', cacheDir: 'D:/Cache', capacity: 1024 } };
+  const channel = env.window.channel, call = channel.call;
+  let initializations = 0, finish;
+  channel.call = (name, callback, args) => {
+    if (name === 'app.initUrls' && ++initializations === 1) return callback(false);
+    if (name === 'audioplayer.getPlayedTime') { finish = callback; return; }
+    return call(name, callback, args);
+  };
+  const { playback, settings } = app.sdk;
+  assert.equal((await playback.play(101)).status, 'playing');
+  await env.settle();
+  assert.deepEqual(historyEvents(env), []);
+  const { playId } = await playback.play(102);
+  await waitFor(() => historyEvents(env).length);
+  assert.equal(initializations, 2);
+  env.emit('audioplayer.onEnd', playId, { code: 0 });
+  settings.setPlayback({ reportPlayback: false });
+  finish({ result: true, playedTime: 45 });
+  await playback.stop();
+  assert.deepEqual(historyEvents(env).map(e => [e.id, e.action]), [['102', '_plv']]);
 });
 
 test('返回原版时慢存储和系统媒体不阻塞重载，迟到回调不会再次切换', async () => {

@@ -169,7 +169,10 @@
       try {
         if (options.preparePlayback) await options.preparePlayback();
         if (disposed || current !== version) throw new Error("Playback was cancelled");
-        await playback.play(song.localPath ? song : song.id, { level: settings.level || options.defaultLevel || "standard", startPosition: resumeAt });
+        await playback.play(song.localPath ? song : song.id, {
+          level: settings.level || options.defaultLevel || "standard", startPosition: resumeAt,
+          source, repeatOne, shuffle
+        });
       } catch (cause) {
         if (!disposed && current === version && previousSelection &&
             playback.getState().playId === previousSelection.handle) {
@@ -335,7 +338,7 @@
           if (namespace.log) namespace.log("Now-playing service: " + cause.message);
         }
       }
-      var stopTask = options && options.unloading && !playback.getState().playId ? Promise.resolve() : playback.stop();
+      var stopTask = options && options.unloading && !playback.getState().playId ? Promise.resolve() : playback.stop(options);
       disposeJob = Promise.all([stopTask, media ? media.dispose(options) : Promise.resolve()])
         .catch(function (cause) { disposeJob = null; throw cause; })
         .finally(function () { if (activeSession === api) activeSession = null; });

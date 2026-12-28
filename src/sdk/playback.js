@@ -68,12 +68,14 @@
       throw error("Native audio stop failed", "STOP_FAILED");
     return result;
   }
-  function finishReport(report, reason) {
+  function finishReport(report, reason, info, options) {
     if (!report || report.finished) return;
     report.finished = true;
-    var job = namespace._playReport.send(report, reason, function (playId) {
-      return command("audioplayer.getPlayedTime", [{ playId: playId }], 1500);
-    }).catch(namespace._playReport.reportError).finally(function () { pendingReports.delete(job); });
+    var read = options?.unloading ? null : function (playId) {
+      return command("audioplayer.getPlayedTime", [{ playId: playId }], options?.switching ? 120 : 1500);
+    };
+    var job = namespace._playReport.send(report, reason, read, info)
+      .catch(namespace._playReport.reportError).finally(function () { pendingReports.delete(job); });
     pendingReports.add(job);
   }
   function disposeEvents() {
@@ -142,9 +144,9 @@
       releaseEvents.push(bridge.subscribe("audioplayer.onEnd", function (id, info) {
           if (id === playId) {
             if (activeReport && activeReport.playId === playId) {
-              var code = info && info.code;
+              var code = Number(info?.code ?? 0);
               var reason = !code || code === -2 ? "playend" : code === -1 ? "ui" : "exception";
-              finishReport(activeReport, reason);
+              finishReport(activeReport, reason, info);
             }
             cancelControl();
             update({ status: "ended", buffering: false, pendingStatus: null });
@@ -276,7 +278,8 @@
       if (startPosition > 0) await seek(Math.min(startPosition, Math.max(0, state.duration - 0.25)));
       if (currentGeneration !== generation) throw error("playback was superseded", "CANCELLED");
       if (audio && resolved.accountId && namespace._playReport && !namespace._audioSource.isTrial(audio)) {
-        activeReport = { playId: playId, songId: songId, accountId: resolved.accountId,
+        activeReport = { playId: playId, accountId: resolved.accountId,
+          details: namespace._playHistory.details(songId, audio, duration, options),
           startReport: null, playingSince: null, elapsed: 0 };
       }
       await control("playing");
@@ -326,6 +329,7 @@
     var playId = state.playId;
     var report = activeReport;
     activeReport = null;
+    if (options?.unloading) finishReport(report, "ui", null, options);
     disposeEvents();
     update({ songId: null, playId: null, status: "idle", current: 0,
       duration: 0, buffering: false, pendingStatus: null, audioCache: null, localSong: null, error: null });
@@ -346,7 +350,7 @@
         }
         throw cause;
       }
-      finishReport(report, "ui");
+      finishReport(report, "ui", null, options);
     }
     if (pendingReports.size) {
       const reports = Promise.all(pendingReports);

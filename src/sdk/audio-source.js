@@ -82,7 +82,8 @@
       var account = await namespace.sdk.account.getCurrent();
       accountKey = JSON.stringify([account.userId, account.profile && account.profile.vipType,
         account.profile && account.profile.vipRights, account.account]);
-      accountId = account.userId;
+      // An anonymous session can have an account ID without a signed-in profile.
+      if (String(account.profile?.userId) === account.userId) accountId = account.userId;
     } catch (_) { /* Fresh URL authorization still supports anonymous free songs. */ }
     current(check);
     if (accountKey !== owner) { memory.clear(); owner = accountKey; }

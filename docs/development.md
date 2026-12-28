@@ -111,9 +111,14 @@ SDK 的内部入口包括 `_native`、`_transport`、`_libraryCache` 和 `_lyric
 
 ### 播放历史
 
-NiceNCM 仅在播放在线非试听歌曲且 `browser.getCookies` 能提供当前登录会话时，
-才会用登录账号上报 `startplay/play` 事件。Cookie 不会写入页面存储或日志。
-可在播放设置中关闭上报。
+登录后播放在线非试听歌曲时，NiceNCM 通过桌面客户端的 `app.statisV2` 向原生队列提交
+`_plv`（开始播放）和 `_pld`（结束播放）事件。独立主题会初始化客户端统计服务并关联已验证的账号。
+播放历史模块不读取 Cookie，也不另发网页播放记录。
+
+结束或切歌时优先使用 `audioplayer.getPlayedTime` 返回的实际收听秒数和音频播放秒数。
+句柄失效时使用结束通知中的时长或本次播放的累计计时，暂停和缓冲期间停止计时，拖动进度不增加时长。
+每个播放句柄只结算一次。客户端负责上传，统计结果和更新时间以网易云为准。
+上报默认开启，可通过 SDK 关闭，不影响本机听歌报告。
 
 ```js
 sdk.settings.setPlayback({ reportPlayback: false });

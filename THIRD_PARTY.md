@@ -8,11 +8,6 @@ NiceNCM 在 CEF 页面加载时注入插件框架的方式，参考了 [BetterNC
 
 本地插件压缩包使用 [fflate 0.8.2](https://www.npmjs.com/package/fflate/v/0.8.2) 在内存中解压。仓库包含 npm 发行包的 `umd/index.js` 和 [MIT 许可证](third_party/fflate/LICENSE)，版权归 Arjun Barrett 所有。
 
-## CryptoJS
-
-`src/sdk/client-log-crypto.js` 使用 CryptoJS 处理网易云 `feedback/weblog` 的加密。
-文件顶部包含 Jeff Mott 和 Evan Vosberg 的版权声明及 [MIT 许可证全文](https://github.com/brix/crypto-js/blob/develop/LICENSE)。
-
 ## Apple Music Like Lyrics TTML
 
 `third_party/amll/ttml.js` 是 `@applemusic-like-lyrics/ttml` 的解析/转换代码，采用

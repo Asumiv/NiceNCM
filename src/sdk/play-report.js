@@ -3,6 +3,7 @@
 
   var namespace = root.NiceNCM;
   if (namespace._playReport) return;
+  var history = namespace._playHistory;
   var clock = root.performance && typeof root.performance.now === "function"
     ? root.performance.now.bind(root.performance) : Date.now;
 
@@ -27,26 +28,31 @@
   function update(play, status, buffering) {
     if (play.finished) return;
     if (status !== "playing" || buffering) { stopClock(play); return; }
-    if (!play.startReport && namespace._currentMusicAccountId() === play.accountId) {
-      play.startReport = namespace._playHistory.submit(play).catch(reportError);
+    if (!play.startReport) {
+      if (!history.enabled(play)) { play.finished = true; return; }
+      play.startReport = history.start(play).catch(reportError);
+      play.startReport.then(function () { if (!play.started) play.finished = true; });
     }
     if (play.playingSince === null) play.playingSince = clock();
   }
 
-  async function send(play, reason, readPlayedTime) {
+  async function send(play, reason, readPlayedTime, info) {
     stopClock(play);
-    if (!play.startReport || (reason !== "playend" && reason !== "ui") || namespace._currentMusicAccountId() !== play.accountId) return;
-    var measured = await readPlayedTime(play.playId).catch(reportError);
+    if (!play.startReport || !history.enabled(play)) return;
+    // pagehide must enqueue synchronously, before CEF drops pending callbacks.
+    if (readPlayedTime) {
+      var measured = await readPlayedTime(play.playId).catch(reportError);
+      await play.startReport;
+    }
+    if (!play.started) return;
 
     // Some Native versions release the handle at the end. Use the accumulated
     // playing time in that case, which excludes pauses and buffering.
     var elapsed = seconds(play.elapsed / 1000);
-    var realtime = measured && measured.result ? seconds(measured.playedTime) : 0;
-    var playedAudio = measured && measured.result ? seconds(measured.playedAudioTime) : 0;
-    var time = playedAudio || realtime || elapsed;
-    if (time < (reason === "playend" ? 10 : 30)) return;
-    await play.startReport;
-    await namespace._playHistory.submit(play, { seconds: time, reason: reason });
+    var nativeTime = measured?.result ? measured : null;
+    var realtime = seconds(nativeTime?.playedTime) || seconds(info?.playedTime) || elapsed;
+    var time = seconds(nativeTime?.playedAudioTime) || seconds(info?.playedAudioTime) || realtime;
+    if (time) history.emit(play, { time, realtime: realtime || time, end: reason });
   }
 
   namespace._playReport = Object.freeze({ update: update, send: send, reportError: reportError });
