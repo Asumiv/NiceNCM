@@ -63,6 +63,7 @@ powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
 | 页面 | 检查内容 |
 | --- | --- |
 | [spotify.html](../test/browser/spotify.html) | 主题、搜索、歌手与专辑跳转、队列和歌词 |
+| [Apple Music 液态歌词背景](../test/browser/spotify.html#apple-liquid) | 使用合成封面检查背景铺满歌词舞台；内部画布长边不超过 144 像素，侧栏纹理不重复显示。单测另覆盖暂停、缓冲、隐藏、减少动态与退出舞台时停止绘制。 |
 | [Apple Music 艺人主页](../test/browser/spotify.html#apple-artist) | 热门歌曲、简介、关注、全部歌曲与专辑分页、合唱艺人、播放栏与歌词页跳转 |
 | [Apple Music 评论](../test/browser/spotify.html#apple-comments) | 热门和最新、楼中楼、点赞、回复、删除、切歌固定、队列与歌词页切换，使用模拟账号 |
 | [听歌识曲 · Apple Music](../test/browser/center.html#apple-recognition) / [Spotify](../test/browser/center.html#spotify-recognition) | 以模拟原生事件验证声波面板入口、取消、旧任务回调、空结果、歌曲去重、点击播放和关闭清理。不会实际采集声音。 |

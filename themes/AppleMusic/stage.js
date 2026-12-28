@@ -24,6 +24,27 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   const wordMap=new WeakMap();
   const fullscreen=()=>root.fullscreenElement===app;
   const motion=()=>!reduced.matches&&prefs.motion!==false;
+  let textures=null, liquid=null;
+  function syncLiquid(resize=false){
+    if(!textures||!visible||!expanded||doc.hidden||disposed){
+      liquid?.run(false);
+      return;
+    }
+    if(!liquid){
+      liquid=createAppleLiquid(doc,textures.fog,textures.layers,ambientBlurLevel());
+      resize=true;
+    }
+    if(resize)liquid?.resize(stage.clientWidth||1280,stage.clientHeight||720);
+    liquid?.run(playing&&motion());
+  }
+  function releaseLiquid(){
+    liquid?.run(false);
+    liquid=null; textures=null;
+  }
+  function motionChanged(){
+    stage.classList.toggle('still',!motion());
+    syncLiquid();
+  }
   function reveal(){
     if(!visible)return;
     clearTimeout(idle);
@@ -176,6 +197,9 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
         }
       }
     });
+    releaseLiquid();
+    textures={fog,layers};
+    syncLiquid();
     fog.classList.add('ready');
     clearTimeout(pulse);
     pulse=setTimeout(()=>{if(!disposed&&fog.previousElementSibling)fog.previousElementSibling.remove();},1200);
@@ -196,11 +220,12 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     return off;
   }
   function updateAmbient(backdrop){
-    const version=++fogVersion;
     const background=$('.ambient');
     const blurLevel=ambientBlurLevel();
     lastBackdrop=backdrop||'';
     if(!backdrop||blurLevel<=0||prefs.haze===0){
+      fogVersion++;
+      releaseLiquid();
       lastBlurKey='';
       clearTimeout(pulse);
       while(background.firstElementChild)background.firstElementChild.remove();
@@ -209,10 +234,14 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     const blurPx=Math.round(4+(blurLevel/100)*20);
     const cacheKey=backdrop+'@'+blurPx;
     if(lastBlurKey===cacheKey&&background.children.length)return;
+    const version=++fogVersion;
     lastBlurKey=cacheKey;
     const fog=doc.createElement('div');
     fog.className='fog';
-    while(background.children.length>1)background.firstElementChild.remove();
+    // Keep the last painted artwork until the newest cover has decoded.
+    for(const previous of Array.from(background.children)){
+      if(previous!==textures?.fog)previous.remove();
+    }
     background.append(fog);
     const probe=doc.createElement('canvas');
     const canCanvas=typeof probe.getContext==='function'&&!!probe.getContext('2d');
@@ -241,15 +270,15 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     loader.onload=()=>{
       if(disposed||version!==fogVersion)return;
       const baked=bakeAmbient(loader,blurPx);
-      if(!baked){fog.classList.add('ready');return;}
+      if(!baked){loader.onerror();return;}
       cachedKey=cacheKey;cachedCanvas=baked;
       paintFogLayers(fog,baked);
     };
     loader.onerror=()=>{
       if(disposed||version!==fogVersion)return;
-      fog.classList.add('ready');
-      clearTimeout(pulse);
-      pulse=setTimeout(()=>{if(!disposed&&fog.previousElementSibling)fog.previousElementSibling.remove();},1200);
+      releaseLiquid();
+      while(background.firstElementChild)background.firstElementChild.remove();
+      lastBlurKey='';
     };
     loader.src=backdrop;
   }
@@ -268,19 +297,20 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     if(!visible)return;
     const audio=state.playback;
     const next=audio.current||0;
-    const running=audio.status==='playing';
+    const running=audio.status==='playing'&&!audio.buffering;
     if(next!==position||playing!==running||lastSong!==state.song){stamp=performance.now();position=next;}
     playing=running;
     stage.classList.toggle('paused',!running);
     if(lastSong!==state.song||!art.firstElementChild){
       lastSong=state.song;
       const url=lastSong?presentation.songInfo(lastSong,1024).coverUrl:'';
-      // Pre-blur the low-resolution cover once on an offscreen canvas so the compositor only transforms small static textures.
+      // Both the sidebar and the immersive renderer share the small cover textures.
       const backdrop=lastSong?presentation.songInfo(lastSong,128).coverUrl:'';
       art.innerHTML=cover(url);
       updateAmbient(backdrop);
       manual=false;scroll.classList.remove('browsing');
     }
+    syncLiquid();
     cancelAnimationFrame(frame);tick(true);
   }
   function render(value){
@@ -297,6 +327,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     if(!lines.length){
       const label=!music.player.getState().song?'选择一首歌曲':value?.status==='loading'?'正在载入歌词…':value?.status==='error'?'歌词加载失败':value?.instrumental?'纯音乐':'暂无歌词';
       scroll.innerHTML='<div class="blank">'+label+(value?.status==='error'?'<button data-reload>重新载入</button>':'')+'</div>';
+      sync(music.player.getState());
       return;
     }
     const latinJoin=/[A-Za-z0-9\u00C0-\u024F'’\-]$/;
@@ -373,8 +404,9 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
       render(source);
     }
   }
-  function resized(){if(visible)align(false);}
+  function resized(){if(visible){align(false);syncLiquid(true);}}
   function visibilityChanged(){
+    syncLiquid(true);
     cancelAnimationFrame(frame);
     tick(true);
   }
@@ -401,9 +433,12 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     clearTimeout(resume);
     if(open){
       render(source);reveal();
+      if(lastBackdrop)updateAmbient(lastBackdrop);
+      syncLiquid(true);
       music.lyrics.setVisible(true);
       scroll.focus({preventScroll:true});
     }else{
+      syncLiquid();
       if(fullscreen())doc.exitFullscreen().catch(notice);
       app.classList.remove('quiet');
       clearTimeout(idle);cancelAnimationFrame(frame);clearAnimations();
@@ -446,6 +481,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   configure();
   doc.addEventListener('fullscreenchange',changed);
   doc.addEventListener('visibilitychange',visibilityChanged);
+  reduced.addEventListener?.('change',motionChanged);
   function preview(seconds){
     if(!visible||!data?.synced||!Number.isFinite(seconds))return;
     position=seconds;stamp=performance.now();playing=false;
@@ -455,6 +491,8 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   for(const key of revealEvents)app.addEventListener(key,reveal);
   return {show,sync,preview,fullscreen,toggleFullscreen,get visible(){return visible;},dispose(){
     disposed=true;visible=false;fogVersion++;cachedCanvas=null;cachedKey='';lastBackdrop='';lastBlurKey='';
+    releaseLiquid();
+    reduced.removeEventListener?.('change',motionChanged);
     share.dispose();unsubscribe();unpref();observer.disconnect();
     clearTimeout(idle);clearTimeout(resume);clearTimeout(pulse);cancelAnimationFrame(frame);clearAnimations();
     doc.removeEventListener('fullscreenchange',changed);

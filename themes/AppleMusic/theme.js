@@ -17,7 +17,7 @@ const appleMusicTheme = (() => {
     showSubscribed: {type:'boolean',label:'显示收藏的歌单',default:false},
     showQuick: {type:'boolean',label:'显示快捷播放',default:true},
     motion: {type:'boolean',label:'流动封面背景与滚动动效',default:true},
-    ambientBlur: {"type": "range", "label": "背景高斯模糊", "description": "调整预模糊流动封面背景的模糊程度，0% 为关闭（最低显卡占用）", "default": 35, "min": 0, "max": 100, "step": 5, "unit": "%"},
+    ambientBlur: {"type": "range", "label": "背景高斯模糊", "description": "调整歌词页封面色彩的柔和程度。设为 0% 可关闭封面背景和液态动效。", "default": 35, "min": 0, "max": 100, "step": 5, "unit": "%"},
     haze: {"type": "range", "label": "封面背景强度", "default": 42, "min": 0, "max": 100, "step": 4, "unit": "%"},
     wordGlow: {type:'boolean',label:'逐词高亮',default:true},
     lyricsDisplay: {type:'select',label:'辅助歌词',default:'translation',options:{translation:'翻译',romanization:'音译',both:'翻译和音译',original:'仅原文'}},

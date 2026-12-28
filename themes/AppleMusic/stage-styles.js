@@ -106,6 +106,10 @@ const appleStageStyles = `
 }
 .immersive .stage{display:block;animation:none}
 .immersive .stage .fog{opacity:clamp(0,calc(var(--haze,.42) * 2.38),1)}
+.fog canvas.liquid,.immersive .fog.liquid-ready canvas:not(.liquid){display:none;animation:none;will-change:auto}
+.immersive .fog.liquid-ready{transform:none}
+.immersive .fog.liquid-ready canvas.liquid{display:block;inset:0;width:100%;height:100%;object-fit:fill;animation:none}
+.immersive .ambient:after{background:linear-gradient(105deg,rgba(13,9,19,.08) 12%,rgba(12,10,18,.36) 64%,rgba(12,10,18,.23)),linear-gradient(0deg,rgba(8,7,14,.32),transparent 45%)}
 .immersive .verses{position:absolute;inset:0 auto 0 calc(var(--space)*.502);width:calc(var(--space)*.395);padding:40vh 0 60vh;font-size:calc(clamp(22px,min(2.85vw,5.6vh),76px)*var(--scale));font-weight:800;line-height:1.2;-webkit-mask-image:linear-gradient(transparent,black 24%,black 68%,transparent)}
 .immersive .verse{padding-block:.34em}
 .immersive .verse.near:not(.singing){opacity:.44}

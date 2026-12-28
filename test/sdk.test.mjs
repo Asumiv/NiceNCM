@@ -2951,8 +2951,9 @@ test('只读接口 /xeapi/ 请求失败时回退 /eapi/，写操作接口不触�
   assert.equal(seen.filter(item => item.url.includes('/eapi/search/hot/detail')).length, 1);
 });
 
-test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销滤镜并节流逐词重绘', async () => {
+test('Apple Music 侧栏预烘焙封面，沉浸歌词独立限帧渲染液态背景并节流逐词重绘', async () => {
   const stylesSrc = readFileSync(new URL('../themes/AppleMusic/stage-styles.js', import.meta.url), 'utf8');
+  const liquidSrc = readFileSync(new URL('../themes/AppleMusic/liquid.js', import.meta.url), 'utf8');
   const stageSrc = readFileSync(new URL('../themes/AppleMusic/stage.js', import.meta.url), 'utf8');
   const styleCtx = {};
   vm.runInNewContext(stylesSrc + '\nthis.css = appleStageStyles;', styleCtx);
@@ -2996,7 +2997,7 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
       _map: map
     };
   }
-  const drawCalls = [], filterHistory = [], loadedUrls = [], compositeHistory = [];
+  const drawCalls = [], filterHistory = [], loadedUrls = [], compositeHistory = [], angles = [];
   function makeElement(tag) {
     const el = {
       tagName: tag.toUpperCase(),
@@ -3051,6 +3052,8 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
     if (tag === 'canvas') {
       el.width = 0; el.height = 0;
       const ctx = {
+        canvas: el, save() {}, restore() {}, setTransform() {}, translate() {},
+        beginPath() {}, arc() {}, clip() {}, rotate(angle) { angles.push(angle); },
         _filter: 'none',
         _gco: 'source-over',
         fillStyle: '',
@@ -3079,11 +3082,19 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
     }
     get src() { return this._src; }
   }
-  let fullscreenChanged;
+  let fullscreenChanged, visibilityChanged, motionChanged;
+  const media = {
+    matches: false,
+    addEventListener(key, fn) { if (key === 'change') motionChanged = fn; },
+    removeEventListener(key, fn) { if (fn === motionChanged) motionChanged = null; }
+  };
   const doc = {
     hidden: false,
     createElement: makeElement,
-    addEventListener(key, fn) { if (key === 'fullscreenchange') fullscreenChanged = fn; },
+    addEventListener(key, fn) {
+      if (key === 'fullscreenchange') fullscreenChanged = fn;
+      if (key === 'visibilitychange') visibilityChanged = fn;
+    },
     removeEventListener() {},
     async exitFullscreen() { root.fullscreenElement = null; fullscreenChanged(); }
   };
@@ -3111,7 +3122,7 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
     playback: { status: 'playing', current: 0.2 }
   };
   const stageCtx = {
-    window: { matchMedia: () => ({ matches: false }), NiceNCM: { _lyricCard: { mount: () => ({update() {}, dispose() {}}) } } },
+    window: { matchMedia: () => media, NiceNCM: { _lyricCard: { mount: () => ({update() {}, dispose() {}}) } } },
     performance: { now: () => now },
     requestAnimationFrame: fn => { const id = ++rafId; rafQueue.set(id, fn); return id; },
     cancelAnimationFrame: id => { rafQueue.delete(id); },
@@ -3119,7 +3130,7 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
     Image: FakeImage,
     setTimeout, clearTimeout, Math, Number, String, Array, WeakMap, Object
   };
-  vm.runInNewContext(stageSrc, stageCtx);
+  vm.runInNewContext(liquidSrc + '\n' + stageSrc, stageCtx);
 
   const stage = stageCtx.createAppleStage({
     app, root,
@@ -3192,11 +3203,57 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
   stage.preview(2.1);
   assert.equal(line1.classList.contains('singing'), true, 'preview 应正确切换到目标歌词行');
 
+  // The immersive surface runs without timed words and never scales with display DPI.
+  playerState.playback.current = 2.1;
+  stageEl.clientWidth = 3840;
+  stageEl.clientHeight = 2160;
+  stage.show(true, true);
+  const surface = ambientEl.children.at(-1).children.at(-1);
+  assert.equal(surface.className, 'liquid');
+  assert.deepEqual([surface.width, surface.height], [144, 81]);
+  assert.ok(angles.some(v => v < 0) && angles.some(v => v > 0), '两个方向的局部扭曲');
+  const firstAngles = angles.splice(0);
+  function step(delta) {
+    now += delta;
+    assert.equal(rafQueue.size, 1);
+    const [callback] = rafQueue.values();
+    rafQueue.clear();
+    callback(now);
+  }
+  step(16);
+  step(16);
+  assert.equal(angles.length, 0, '高刷屏上不应随每个刷新周期绘制');
+  step(18);
+  assert.notDeepEqual(angles, firstAngles);
+  assert.equal(angles.length, firstAngles.length);
+  assert.equal(loadedUrls.length, 2, '展开舞台和动画帧复用侧栏纹理');
+  for (const change of [{status:'paused'}, {status:'playing',buffering:true}, {buffering:false}]) {
+    Object.assign(playerState.playback, change);
+    stage.sync(playerState);
+    assert.equal(rafQueue.size, change.buffering === false ? 1 : 0);
+  }
+  doc.hidden = true; visibilityChanged();
+  assert.equal(rafQueue.size, 0);
+  doc.hidden = false; visibilityChanged();
+  assert.equal(rafQueue.size, 1);
+  media.matches = true; motionChanged();
+  assert.equal(rafQueue.size, 0);
+  media.matches = false; motionChanged();
+  currentPrefs.motion = false; settingsListener();
+  assert.equal(rafQueue.size, 0);
+  currentPrefs.motion = true; settingsListener();
+  assert.equal(rafQueue.size, 1);
+  stage.show(true, false);
+  assert.equal(rafQueue.size, 0, '侧栏不运行液态渲染循环');
+  stage.show(true, true);
+  assert.equal(rafQueue.size, 1);
+
   // Turn ambientBlur back to 0 -> clears .fog layers cleanly
   currentPrefs = { ...currentPrefs, ambientBlur: 0 };
   settingsListener();
   assert.equal(stageEl.classList.contains('no-blur'), true, '关闭背景高斯模糊时应重新标记 no-blur');
   assert.equal(ambientEl.children.length, 0, '关闭背景高斯模糊后应清空 .fog 节点');
+  assert.equal(rafQueue.size, 0);
 
   // haze=0 pauses ambient animation via .no-haze
   currentPrefs = { ...currentPrefs, ambientBlur: 50, haze: 0 };
@@ -3218,5 +3275,10 @@ test('Apple Music 全屏歌词舞台采用预烘焙画布背景、无高开销�
   assert.equal(sectionEl.inert, false);
   assert.equal(app.classList.contains('immersive'), false);
 
+  currentPrefs.haze = 42; settingsListener();
+  stage.show(true, true);
+  assert.equal(rafQueue.size, 1);
   stage.dispose();
+  assert.equal(rafQueue.size, 0);
+  assert.equal(motionChanged, null);
 });

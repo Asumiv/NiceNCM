@@ -26,6 +26,7 @@
 <script src="../../themes/AppleMusic/styles.js"></script>
 <script src="../../themes/AppleMusic/stage-styles.js"></script>
 <script src="../../themes/AppleMusic/report-styles.js"></script>
+<script src="../../themes/AppleMusic/liquid.js"></script>
 <script src="../../themes/AppleMusic/stage.js"></script>
 <script src="../../themes/AppleMusic/report.js"></script>
 <script src="../../themes/AppleMusic/library.js"></script>
@@ -54,7 +55,7 @@
   const other = { id: 2, name: "歌手乙" };
   const album = { id: 3, name: "专辑甲", artists: [artist], description: "专辑说明", publishTime: 1600000000000 };
   const tracks = Array.from({ length: 55 }, (_, i) => ({ id: i + 10, name: "合唱 " + i, ar: [artist, other], al: album, dt: 150000 }));
-  const current = { song: tracks[0], queue: tracks.slice(0, 2), playback: { volume: .7, status: "paused" } };
+  let current = { song: tracks[0], queue: tracks.slice(0, 2), playback: { volume: .7, status: "paused" } };
   let onPlayer;
   const player = { getState: () => current, subscribe: fn => { onPlayer = fn; return noop; } };
   let follows = 0, plays = [], onLyrics;
@@ -237,6 +238,38 @@
   }
   async function run() {
     await settle();
+    if(location.hash==="#apple-liquid"){
+      // An offline cover with both saturated and near-black regions.
+      const art=document.createElement("canvas");
+      art.width=art.height=512;
+      const ctx=art.getContext("2d"),sky=ctx.createLinearGradient(100,0,256,475);
+      for(const [at,color] of [[0,"#132249"],[.32,"#6963ae"],[.56,"#ed6482"],[.74,"#ffad61"],[1,"#261b42"]])
+        sky.addColorStop(at,color);
+      ctx.fillStyle=sky;ctx.fillRect(0,0,512,512);
+      ctx.fillStyle="#ffe5a1";ctx.beginPath();ctx.arc(324,244,88,0,Math.PI*2);ctx.fill();
+      for(let n=0;n<4;n++){
+        ctx.fillStyle=["#b35369","#733967","#35224a","#171831"][n];
+        ctx.beginPath();ctx.moveTo(0,512);
+        for(let x=0;x<=512;x++)ctx.lineTo(x,300+n*44+28*Math.sin(x*.014+n)+7*Math.sin(x*.043+n*2));
+        ctx.lineTo(512,512);ctx.fill();
+      }
+      const url=art.toDataURL();
+      sdk.artwork.getUrl=()=>url;
+      current={...current,song:{...tracks[0],name:"暮色山谷",ar:[{name:"岛屿来信"}],al:{picUrl:url}},
+        playback:{...current.playback,status:"playing",current:68,duration:214}};
+      onPlayer(current);
+      await click("#cover-full");
+      const lines=["沿着旧站台","列车穿过山谷","远山还留着一束光","傍晚在车窗里流淌","慢慢漫过你的肩膀","风把影子吹得很长","回声落进海中央"];
+      onLyrics({synced:true,lines:lines.map((text,i)=>({time:i*20,text}))});
+      for(let i=0;i<100&&!$(".fog .liquid");i++)await settle();
+      const surface=$(".fog .liquid");
+      check(surface&&Math.max(surface.width,surface.height)<=144,"低分辨率液态背景");
+      check($(".fog canvas:first-child").offsetWidth===0,"隐藏原始纹理");
+      check(surface.offsetWidth===innerWidth,"液态背景铺满舞台");
+      $(".am").classList.add("quiet");
+      result.textContent="PASS";
+      return;
+    }
     if(location.hash.startsWith("#apple-library-tools")){
       const filter=async value=>{
         const input=$("#list-filter input");
