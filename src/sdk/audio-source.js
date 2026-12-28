@@ -47,6 +47,7 @@
     return !!audio && (audio.code == null || Number(audio.code) === 200) &&
       typeof audio.url === "string" && /^https?:\/\//.test(audio.url);
   }
+  const qualityOrder = ["hires", "lossless", "exhigh", "standard"];
   async function requestAudio(songId, level, check) {
     async function request(quality) {
       current(check);
@@ -55,26 +56,30 @@
       finally { current(check); }
     }
     if (level !== "hires") return request(level);
-    let first;
-    try { first = await request("hires"); }
-    catch (cause) {
-      if (![403, 404].includes(Number(cause.code)) && cause.code !== "PLAY_UNAVAILABLE") throw cause;
-    }
-    // The service may already have returned lossless for the Hi-Res request.
-    const available = playable(first);
-    if (available && !trial(first) && ["hires", "lossless"].includes(first.level)) return first;
-    try {
-      const fallback = await request("lossless");
-      if (playable(fallback)) {
-        if (!available || trial(first)) return fallback;
-        if (!trial(fallback) && (fallback.level === "lossless" || fallback.level === "hires" ||
-            !(Number(first.br) > Number(fallback.br)))) return fallback;
+    let best = null, preview = null, bestRank = qualityOrder.length;
+    // A higher-tier request may already supply a lower tier. Try only the tiers above it.
+    for (let i = 0; i < bestRank; i++) {
+      let audio;
+      try { audio = await request(qualityOrder[i]); }
+      catch (cause) {
+        if ([403, 404].includes(Number(cause.code)) || cause.code === "PLAY_UNAVAILABLE") continue;
+        if (cause.code === "CANCELLED" || Number(cause.code) === 301 || (!best && !preview)) throw cause;
+        break;
       }
-    } catch (cause) {
-      if (!available || cause.code === "CANCELLED" || Number(cause.code) === 301) throw cause;
+      if (!playable(audio)) continue;
+      if (trial(audio)) {
+        if (!preview) preview = audio;
+        continue;
+      }
+      const rank = qualityOrder.indexOf(audio.level);
+      if (rank >= 0 && rank < bestRank) {
+        best = audio;
+        bestRank = rank;
+      } else if (rank < 0 && bestRank === qualityOrder.length && (!best || Number(audio.br) > Number(best.br))) {
+        best = audio;
+      }
     }
-    // Keep a playable server downgrade if neither tier is available.
-    return available ? first : null;
+    return best || preview;
   }
   async function resolve(songId, level, check) {
     var accountKey = null, accountId = null;

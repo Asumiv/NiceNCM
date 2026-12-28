@@ -1594,7 +1594,7 @@ test('首页续播使用上次的暂停位置和队列，播放结束后不再�
   } finally { player.dispose(); }
 });
 
-test('Spotify 点歌、切歌与续播优先 Hi-Res，缺失时取无损并复用实际音源', async () => {
+test('Spotify 和 Apple Music 共享会话点歌、切歌与续播优先 Hi-Res，缺失时取无损并复用实际音源', async () => {
   const fallback = createApi(), requests = [];
   const env = await boot({ async api(path, params) {
     const response = await fallback(path, params);
@@ -1636,7 +1636,7 @@ test('Spotify 点歌、切歌与续播优先 Hi-Res，缺失时取无损并复�
   } finally { await session.dispose(); }
 });
 
-test('Spotify 对服务端降级重试无损，保留实际音质，登录失效不重试', async () => {
+test('服务端直接返回标准时仍尝试无损和极高，保留可播地址，登录失效不重试', async () => {
   const fallback = createApi(), levels = [];
   const env = await boot({ async api(path, params) {
     if (path !== '/api/song/enhance/player/url/v1') return fallback(path, params);
@@ -1657,8 +1657,105 @@ test('Spotify 对服务端降级重试无损，保留实际音质，登录失效
     await play(songCopy(102));
     assert.equal(env.audio.loaded.get(player.getState().playback.playId).level,'standard');
     await assert.rejects(play(songCopy(103)),err=>err.code===301);
-    assert.deepEqual(levels,['hires','lossless','hires','lossless','hires']);
+    assert.deepEqual(levels,['hires','lossless','hires','lossless','exhigh','hires']);
   } finally { await session.dispose(); }
+});
+
+test('双主题共享会话按 Hi-Res → 无损 → 极高 → 标准逐档取流，四档均不可用时停止', async () => {
+  const api = createApi(), requests = [];
+  const env = await boot({ async api(path, params) {
+    if (path !== '/api/song/enhance/player/url/v1') return api(path, params);
+    const { level } = params, id = Number(JSON.parse(params.ids)[0]);
+    requests.push([id, level]);
+    if (level === 'hires') return { code: 403 };
+    if (level === 'lossless') return { code: 200, data: [{ code: 404, url: null }] };
+    if (id === 103 || (id === 102 && level === 'exhigh')) return { code: 200, data: [] };
+    const response = await api(path, params);
+    Object.assign(response.data[0], { level, url: 'https://cdn.example.test/' + level + '/' + id });
+    return response;
+  } });
+  const session = env.window.NiceNCM.sdk.music.createSession({ persist: false });
+  try {
+    await session.view.initialized;
+    const { play, player } = session.view, queue = [101,102,103].map(songCopy);
+    const loaded = () => env.audio.loaded.get(player.getState().playback.playId);
+    await play(queue[0], { queue });
+    assert.equal(loaded().level, 'exhigh');
+    assert.match(loaded().musicurl, /exhigh\/101$/);
+    await player.next();
+    assert.equal(loaded().level, 'standard');
+    assert.match(loaded().musicurl, /standard\/102$/);
+    await player.previous({ restartCurrent: false });
+    assert.equal(loaded().level, 'exhigh');
+    assert.equal(player.getState().playback.audioCache.urlSource, 'memory');
+    await assert.rejects(play(queue[2]), { code: 'PLAY_UNAVAILABLE' });
+    assert.equal(env.audio.plays.length, 3);
+    assert.deepEqual(requests, [
+      [101,'hires'], [101,'lossless'], [101,'exhigh'],
+      [102,'hires'], [102,'lossless'], [102,'exhigh'], [102,'standard'],
+      [103,'hires'], [103,'lossless'], [103,'exhigh'], [103,'standard']
+    ]);
+  } finally { await session.dispose(); }
+});
+
+test('提前返回极高时只补查无损，全部为试听时保留试听，服务故障不逐档重试', async () => {
+  const api = createApi(), levels = [];
+  const env = await boot({ async api(path, params) {
+    const response = await api(path, params);
+    if (path !== '/api/song/enhance/player/url/v1') return response;
+    const audio = response.data[0];
+    levels.push(params.level);
+    if (audio.id === 103) return { code: 500 };
+    if (audio.id === 102) {
+      audio.level = params.level;
+      audio.freeTrialInfo = { start: 0, end: 30 };
+    } else audio.level = params.level === 'hires' ? 'exhigh' : 'standard';
+    return response;
+  } });
+  const { playback } = env.window.NiceNCM.sdk;
+  const play = id => playback.play(id, { level: 'hires' });
+  const first = await play(101);
+  assert.equal(env.audio.loaded.get(first.playId).level, 'exhigh');
+  assert.deepEqual(levels.splice(0), ['hires', 'lossless']);
+  const second = await play(102);
+  assert.equal(env.audio.loaded.get(second.playId).freeTrialInfo.end, 30);
+  assert.deepEqual(levels.splice(0), ['hires', 'lossless', 'exhigh', 'standard']);
+  await assert.rejects(play(103), { code: 500 });
+  assert.deepEqual(levels, ['hires']);
+});
+
+test('试听继续降级寻找完整音源，降级途中登录失效或切歌立即停止', async () => {
+  const api = createApi(), requests = [];
+  let release;
+  const env = await boot({ async api(path, params) {
+    const response = await api(path, params);
+    if (path !== '/api/song/enhance/player/url/v1') return response;
+    const { level } = params, audio = response.data[0];
+    requests.push([audio.id, level]);
+    if (audio.id === 102 && level === 'exhigh') return { code: 301 };
+    if (audio.id === 103 && level === 'lossless') await new Promise(resolve => { release = resolve; });
+    audio.level = level;
+    if (level !== 'standard') audio.freeTrialInfo = { start: 0, end: 30 };
+    return response;
+  } });
+  const { playback } = env.window.NiceNCM.sdk;
+  const play = id => playback.play(id, { level: 'hires' });
+  const first = await play(101);
+  assert.equal(env.audio.loaded.get(first.playId).level, 'standard');
+  assert.equal(env.audio.loaded.get(first.playId).freeTrialInfo, null);
+  await assert.rejects(play(102), { code: 301 });
+  const cancelled = assert.rejects(play(103), { code: 'CANCELLED' });
+  await waitFor(() => release);
+  const next = await play(101);
+  release();
+  await cancelled;
+  assert.equal(playback.getState().playId, next.playId);
+  assert.deepEqual(requests, [
+    [101,'hires'], [101,'lossless'], [101,'exhigh'], [101,'standard'],
+    [102,'hires'], [102,'lossless'], [102,'exhigh'],
+    [103,'hires'], [103,'lossless']
+  ]);
+  await playback.stop();
 });
 
 async function openMini(env) {
