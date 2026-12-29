@@ -1,6 +1,25 @@
 (function (root) {
   "use strict";
   var namespace = root.NiceNCM;
+  // Shared by the built-in themes. Keep native error text out of the controls.
+  namespace._playbackMessage = function (error) {
+    const code = error?.code ?? error?.error;
+    switch (code) {
+      case "PLAY_UNAVAILABLE": return "这首歌暂时无法播放，可能需要登录或会员权限。";
+      case "LOCAL_FILE_MISSING": return "找不到本地歌曲，请把文件重新拖入窗口。";
+      case "LOAD_FAILED": return "原生音频加载失败" + (Number.isInteger(error?.nativeCode) ? "（" + error.nativeCode + "）" : "") + "，请重试或选择其他歌曲。";
+      case "STOP_FAILED": return "上一首歌还没有停止，请再试一次。";
+      case "NO_PLAYBACK": return "请先播放一首歌。";
+      case "NO_RECOMMENDATIONS": return "暂时没有新的推荐，请稍后点击下一首重试。";
+      case "BRIDGE_UNAVAILABLE": return "播放器还没准备好，请重试或返回原版。";
+      case "NETWORK_INIT_FAILED": case "ENCRYPT_UNAVAILABLE": return "网络服务还没准备好，请稍后重试或切回原版。";
+      case "NETWORK_ERROR": case "INVALID_RESPONSE": return "暂时无法连接网易云音乐，请检查网络后重试。";
+      case "TIMEOUT": return "等待响应超时，请重试。";
+      case 301: case "301": case "LOGIN_REQUIRED": return "请先在网易云原版登录，再回到这里重试。";
+      case "PLAY_FAILED": return "播放失败，请重试或选择其他歌曲。";
+      default: return "";
+    }
+  };
   function artists(song) { return (song.ar || song.artists || []).map(function (artist) { return artist.name; }).join(" / ") || "未知艺人"; }
   function album(song) { return song.al || song.album || {}; }
   function time(seconds) {

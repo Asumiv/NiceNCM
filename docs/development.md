@@ -29,6 +29,12 @@
 
 这与控制中心选择「原版」不同：后者仍会运行 NiceNCM。页面自身处理启动异常或超时的现有回退逻辑不变；进程崩溃、断电或用户退出不会被自动认定为插件故障。
 
+### 安装前备份和还原
+
+手动安装遇到无法识别为 NiceNCM 的同名文件时，安装器先在客户端目录创建 `msimg32.dll.NiceNCM.bak` 和 `msimg32.dll.NiceNCM.bak.sha256`。替换前再次核对备份和目标内容。有不同的备份、异常路径或内容变化时停止替换。更新已识别的 NiceNCM 不会覆盖这份备份。
+
+普通卸载保留备份与设置。只有备份校验通过，且当前目标属于 NiceNCM 或已不存在时，才显示还原按钮。还原需要用户确认，不会自动启动客户端。本地摘要可检测意外损坏，不能证明文件来源。自动更新仅处理指定目录中已识别的 NiceNCM。
+
 ## 本地插件
 
 [插件自检示例（ApiDemo）](https://github.com/Asumiv/NiceNCM-Plugins/blob/main/examples/ApiDemo/README.md) 包含安装步骤和复测方法，可用于验证文件读写、目录监听、原生调用及热重载。
@@ -108,6 +114,14 @@ SDK 的内部入口包括 `_native`、`_transport`、`_libraryCache` 和 `_lyric
 
 - 写入接口为 `sdk.comments.send(songId, content)`、`sdk.comments.reply(songId, commentId, content)` 和 `sdk.comments.remove(songId, commentId)`。
 - SDK 提供 `sdk.comments.getHot(songId)`、`getLatest(songId)`、`getReplies(songId, commentId)` 和 `setLiked(songId, commentId, liked)`。列表结果含 `items`、`total` 和 `next`，将非空的 `next` 作为原方法最后一个参数继续加载。
+
+### 队列与续播
+
+内置播放器在编辑队列时替换不可变数组。两个主题通过 `src/ui/queue.js` 共用虚拟滚动和搜索，筛选结果保留原始索引。点播队列中的曲目只传歌曲，避免重建队列、丢失动态续接或改变随机顺序。
+
+`nicencm_player_session_v1` 保留旧版按账号保存的完整记录。曲目或进度变化时，内置存储只写 `progress:<账号>` 行。完整记录带有 `queueKey`，读取时只合并同一账号、相同标记且曲目存在的进度。队列、来源或播放模式变化时会重写完整记录并更换标记。旧版程序可读完整记录，但不会读取额外的进度行。自定义存储仍收到完整记录。
+
+随机队列的可选字段 `canonicalOrder` 按原始顺序列出当前队列中的索引。旧记录没有该字段或索引无效时，保留当时可见的歌曲顺序。原生缓存查询与音频加载并行，迟到的结果只可更新同一次加载的缓存信息。
 
 ### 播放历史
 

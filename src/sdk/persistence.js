@@ -19,10 +19,11 @@
   }
   function normalize(value, queueCache) {
     if (!value || value.version !== 1 || !Array.isArray(value.queue) || value.queue.length > 10000) return null;
-    var queue, songs;
+    var queue, songs, order;
     if (queueCache && queueCache.input === value.queue) {
       queue = queueCache.queue;
       songs = queueCache.songs;
+      order = queueCache.order;
     } else {
       queue = [];
       songs = new Map();
@@ -30,15 +31,21 @@
         var song = cleanSong(item);
         if (song && !songs.has(song.id)) { songs.set(song.id, song); queue.push(song); }
       });
-      if (queueCache) { queueCache.input = value.queue; queueCache.queue = queue; queueCache.songs = songs; }
+      if (value.shuffle === true && queue.length === value.queue.length && Array.isArray(value.canonicalOrder) &&
+          value.canonicalOrder.length === queue.length && !value.canonicalOrder.includes(undefined) &&
+          value.canonicalOrder.every(i => Number.isInteger(i) && i >= 0 && i < queue.length) &&
+          new Set(value.canonicalOrder).size === queue.length) order = value.canonicalOrder.slice();
+      if (queueCache) { queueCache.input = value.queue; queueCache.queue = queue; queueCache.songs = songs; queueCache.order = order; }
     }
     var song = songs.get(String(value.songId));
     var songId = song ? song.id : null;
     var position = Number.isFinite(value.position) ? Math.max(0, value.position) : 0;
     if (song && song.dt > 0) position = Math.min(position, Math.max(0, song.dt / 1000 - 0.25));
-    return { version: 1, queue: queue, songId: songId, position: position,
+    const record = { version: 1, queue: queue, songId: songId, position: position,
       source: typeof value.source === "string" ? value.source.slice(0, 100) : null,
       shuffle: value.shuffle === true, repeatOne: value.repeatOne === true };
+    if (order) record.canonicalOrder = order;
+    return record;
   }
   function attach(player, options) {
     options = options || {};
@@ -48,6 +55,7 @@
     var flushJob = null, failedSaves = 0, changeVersion = 0, restoreFailed = false, errorActive = false;
     var timer = null, dirty = false, exiting = false, disposed = false, lastSaved = null;
     var queueCache = !options.store && namespace._player && namespace._player.getActiveSession() === player ? {} : null;
+    var queueKey = null;
     var previousQueue = null, previousSong = null, previousSource = null, previousMode = "", previousSecond = -1;
     var volumeReady = false, volumeJob = null, volumeEpoch = 0, volumeDirty = false;
     var initial = settings.playback(), lastVolume = initial.volume, previousVolume = initial.previousVolume;
@@ -62,13 +70,21 @@
       var record = normalize(player.exportState(), queueCache);
       if (!record) return Promise.reject(new Error("Playback queue cannot be saved"));
       if (!record.queue.length && !record.songId) return Promise.resolve();
-      var text = JSON.stringify(record);
-      if (text === lastSaved) { dirty = false; return Promise.resolve(); }
+      // Only the built-in player guarantees immutable queue references. Custom
+      // players and stores retain their complete, normalized snapshot contract.
+      var sameQueue = queueCache && lastSaved && lastSaved.queue === record.queue &&
+        lastSaved.source === record.source && lastSaved.shuffle === record.shuffle && lastSaved.repeatOne === record.repeatOne;
+      var saved = queueCache ? record : JSON.stringify(record);
+      if (queueCache ? sameQueue && lastSaved.songId === record.songId && lastSaved.position === record.position : saved === lastSaved) {
+        dirty = false;
+        return Promise.resolve();
+      }
       var expected = epoch, savedChange = changeVersion, savedOwner = owner;
+      var base = sameQueue && queueKey;
       flushJob = Promise.resolve().then(function () {
-        return options.store ? store.save(savedOwner, record) : store.save(savedOwner, record, text);
-      }).then(function () {
-        if (expected === epoch) { lastSaved = text; dirty = changeVersion !== savedChange; failedSaves = 0; recovered(); }
+        return options.store ? store.save(savedOwner, record) : store.save(savedOwner, record, base);
+      }).then(function (key) {
+        if (expected === epoch) { queueKey = key; lastSaved = saved; dirty = changeVersion !== savedChange; failedSaves = 0; recovered(); }
       }).catch(function (error) { if (expected === epoch) failedSaves++; throw error; }).finally(function () {
         flushJob = null;
         if (dirty && !disposed && !exiting && !restoring) schedule(false);
@@ -127,7 +143,7 @@
       restoreFailed = false;
       // Keep writes suspended until the old queue has been retired and the
       // new account has finished restoring, including during shutdown.
-      requestedOwner = nextOwner; confirmed = !!isConfirmed; restoring = true; lastSaved = null; cancelTimer();
+      requestedOwner = nextOwner; confirmed = !!isConfirmed; restoring = true; lastSaved = null; queueKey = null; cancelTimer();
       var expected = ++epoch, revision = player.getRevision(), canRestore = !!previousOwner || !player.getState().song;
       restoreJob = (async function () {
         if (previousOwner) {
@@ -136,13 +152,23 @@
           if (exiting) { restoreFailed = true; return; }
           player.restoreState(null); revision = player.getRevision();
         }
-        var saved = initial.restoreQueue ? normalize(await store.read(nextOwner)) : null;
+        var raw = initial.restoreQueue ? await store.read(nextOwner) : null;
         if (expected !== epoch || disposed) return;
         if (exiting) { restoreFailed = true; return; }
-        if (saved && canRestore && player.getRevision() === revision && !player.getState().playback.playId) {
+        const restoredCache = queueCache ? {} : null;
+        const saved = canRestore && player.getRevision() === revision && !player.getState().playback.playId &&
+          normalize(raw, restoredCache);
+        if (saved) {
           if (!initial.restorePosition) saved.position = 0;
           player.restoreState(saved);
-          lastSaved = JSON.stringify(saved);
+          // restoreState clones the sanitized songs. Reuse their metadata
+          // without normalizing every track again on startup.
+          if (restoredCache && player.getRevision() === revision) {
+            restoredCache.input = player.getState().queue;
+            queueCache = restoredCache;
+          }
+          lastSaved = queueCache ? saved : JSON.stringify(saved);
+          queueKey = queueCache && typeof raw.queueKey === "string" ? raw.queueKey : null;
         }
         owner = nextOwner;
         recovered();
@@ -155,6 +181,9 @@
       exiting = true; cancelTimer();
       if (volumeJob) { try { await volumeJob; } catch (_) {} }
       if (restoreJob) { try { await restoreJob; } catch (_) {} }
+      // The periodic timer coalesces changes in the same second. An earlier
+      // in-flight write must not mark a more precise final seek as saved.
+      ++changeVersion;
       dirty = true;
       await flush();
       if (dirty) await flush();

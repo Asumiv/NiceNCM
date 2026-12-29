@@ -9,12 +9,16 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Windows.Interop;
 using Microsoft.Win32;
 
 public static class Installer
 {
     const string Payload = "msimg32.dll";
+    const string Original = "msimg32.dll.NiceNCM.bak";
+    enum Operation { Install, AutoUpdate, Uninstall, Restore }
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
@@ -150,7 +154,7 @@ public static class Installer
         return false;
     }
 
-    public static string Install(string dir) { return Apply(dir, false, null, false); }
+    public static string Install(string dir) { return Apply(dir, Operation.Install, null, false); }
 
     // Only act on the selected installation in the current desktop session.
     static bool ClientRunning(string exe, Action<Process> action = null)
@@ -221,52 +225,133 @@ public static class Installer
         }
     }
 
-    static string Apply(string dir, bool remove, Action<double> progress, bool forceIfStillRunning)
+    static byte[] ReadRegularFile(string path, int limit = 64 * 1024 * 1024)
+    {
+        FileAttributes attrs;
+        try { attrs = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return null; }
+        if ((attrs & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 || new FileInfo(path).Length > limit)
+            throw new IOException("文件异常，已取消操作。请检查 " + Path.GetFileName(path));
+        return File.ReadAllBytes(path);
+    }
+
+    static byte[] Fingerprint(byte[] bytes)
+    {
+        using (var hash = SHA256.Create())
+            return Encoding.ASCII.GetBytes(BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", ""));
+    }
+
+    // Keep the original file directly usable outside the installer. Never
+    // replace a pre-existing backup, even if its checksum is missing or broken.
+    static void SaveNew(string path, byte[] data)
+    {
+        using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            file.Write(data, 0, data.Length);
+            file.Flush(true);
+        }
+    }
+
+    static byte[] ReadOriginal(string dir)
+    {
+        string path = Path.Combine(dir, Original);
+        byte[] bytes = ReadRegularFile(path), digest = ReadRegularFile(path + ".sha256", 64);
+        if (bytes == null && digest == null) return null;
+        if (bytes == null || digest == null || !Fingerprint(bytes).SequenceEqual(digest))
+            throw new IOException("安装前的备份不完整或已被修改，无法还原。");
+        return bytes;
+    }
+
+    static void BackupOriginal(string dir, byte[] existing)
+    {
+        string path = Path.Combine(dir, Original);
+        byte[] saved = ReadRegularFile(path), digest = ReadRegularFile(path + ".sha256", 64);
+        if ((saved != null && !saved.SequenceEqual(existing)) ||
+            (digest != null && !digest.SequenceEqual(Fingerprint(existing))))
+            throw new IOException("已有不同的备份，未替换原文件。请先将 " + Original + " 和对应的 .sha256 文件移到其他目录。");
+        if (saved == null) SaveNew(path, existing);
+        if (digest == null) SaveNew(path + ".sha256", Fingerprint(existing));
+        if (!existing.SequenceEqual(ReadOriginal(dir)))
+            throw new IOException("备份校验失败，未替换原文件。");
+    }
+
+    static void CheckUnchanged(string dir, byte[] expected)
+    {
+        if (!Valid(dir)) throw new IOException("客户端目录已变化，请重新选择。");
+        byte[] current = ReadRegularFile(Path.Combine(dir, Payload));
+        if (expected == null ? current != null : current == null || !expected.SequenceEqual(current))
+            throw new IOException("目标文件已变化，请重新选择客户端目录后重试。");
+    }
+
+    static string ApplyFiles(string dir, Operation operation, Action<double> progress, bool forceIfStillRunning)
     {
         if (!Valid(dir)) throw new IOException("请选择有效的 64 位网易云音乐目录。");
         string target = Path.Combine(dir, Payload);
-        byte[] bytes;
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Payload))
-        using (var buffer = new MemoryStream())
+        byte[] existing = ReadRegularFile(target);
+        bool update = existing != null;
+        bool ours = update && VersionOf(existing) != null;
+        bool remove = operation == Operation.Uninstall, restore = operation == Operation.Restore;
+        if (remove && !ours) throw new IOException("无法确认文件属于 NiceNCM，已取消卸载。");
+        if (operation == Operation.AutoUpdate && !ours)
+            throw new IOException("未找到已安装的 NiceNCM，已取消自动更新。");
+        byte[] bytes = null;
+        if (restore)
         {
-            stream.CopyTo(buffer);
-            bytes = buffer.ToArray();
+            if (update && !ours) throw new IOException("发现其他同名文件，已取消还原。");
+            bytes = ReadOriginal(dir);
+            if (bytes == null) throw new IOException("未找到安装前的备份。");
+        }
+        else if (!remove)
+        {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Payload))
+            using (var buffer = new MemoryStream())
+            {
+                stream.CopyTo(buffer);
+                bytes = buffer.ToArray();
+            }
+            if (update && existing.SequenceEqual(bytes)) return "已安装相同版本，无需更新。";
+            if (update && !ours) BackupOriginal(dir, existing);
         }
         if (progress != null) progress(0.35);
-        bool update = File.Exists(target);
-        if (remove && !update) throw new IOException("未找到已安装的文件。");
-        if (update)
-        {
-            if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0 ||
-                new FileInfo(target).Length > 64 * 1024 * 1024)
-                throw new IOException("目标 DLL 异常或为符号链接，已取消操作。");
-            var existing = File.ReadAllBytes(target);
-            if (remove && VersionOf(existing) == null) throw new IOException("无法确认文件属于 NiceNCM，已取消卸载。");
-            if (!remove && existing.SequenceEqual(bytes)) return "已安装相同版本，无需更新。";
-        }
         CloseClient(dir, progress, forceIfStillRunning);
 
         if (progress != null) progress(0.65);
         if (remove)
         {
-            RetryFileOp(() => File.Delete(target));
+            RetryFileOp(() => { CheckUnchanged(dir, existing); File.Delete(target); });
             return "卸载成功，已保留设置。";
         }
-        Directory.CreateDirectory(Path.Combine(dir, "NiceNCM", "Plugins"));
+        if (!restore) Directory.CreateDirectory(Path.Combine(dir, "NiceNCM", "Plugins"));
         string temp = Path.Combine(dir, Path.GetRandomFileName());
-        using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write))
-        {
-            try { file.Write(bytes, 0, bytes.Length); }
-            catch { file.Dispose(); File.Delete(temp); throw; }
-        }
+        bool created = false;
         try
         {
-            if (!X64(temp) || !File.ReadAllBytes(temp).SequenceEqual(bytes))
+            using (var file = File.Open(temp, FileMode.CreateNew, FileAccess.Write))
+            {
+                created = true;
+                file.Write(bytes, 0, bytes.Length);
+            }
+            if ((!restore && !X64(temp)) || !File.ReadAllBytes(temp).SequenceEqual(bytes))
                 throw new IOException("安装文件校验失败。");
-            RetryFileOp(() => { if (update) File.Replace(temp, target, null); else File.Move(temp, target); });
+            RetryFileOp(() => {
+                CheckUnchanged(dir, existing);
+                if (update && !ours)
+                {
+                    byte[] original = ReadOriginal(dir);
+                    if (original == null || !existing.SequenceEqual(original))
+                        throw new IOException("备份已变化，未替换原文件。");
+                }
+                if (update) File.Replace(temp, target, null); else File.Move(temp, target);
+            });
         }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        finally { if (created && File.Exists(temp)) File.Delete(temp); }
+        return restore ? "已还原安装前的文件，备份和设置已保留。请手动启动网易云音乐。" : null;
+    }
 
+    static string Apply(string dir, Operation operation, Action<double> progress, bool forceIfStillRunning)
+    {
+        string result = ApplyFiles(dir, operation, progress, forceIfStillRunning);
+        if (result != null) return result;
         try
         {
             string exe = Path.GetFullPath(Path.Combine(dir, "cloudmusic.exe"));
@@ -334,14 +419,17 @@ public static class Installer
         var install = (Button)window.FindName("Install");
         var remove = (Button)window.FindName("Remove");
         var safe = (Button)window.FindName("SafeMode");
+        var restore = (Button)window.FindName("RestoreOriginal");
         bool nextSafe = true, currentSupportsSafeMode = false;
         var bar = (Border)window.FindName("Bar");
         Action<double> progress = value => bar.RenderTransform = new ScaleTransform(value, 1);
-        string dir = (!string.IsNullOrEmpty(initialDir) && Valid(initialDir)) ? Path.GetFullPath(initialDir) : Detect();
+        bool validInitial = Valid(initialDir);
+        string dir = validInitial ? Path.GetFullPath(initialDir) : autoUpdate ? "" : Detect();
         Action refresh = delegate {
             progress(0);
             currentSupportsSafeMode = false;
-            install.IsEnabled = remove.IsEnabled = safe.IsEnabled = false;
+            install.IsEnabled = remove.IsEnabled = safe.IsEnabled = restore.IsEnabled = false;
+            restore.Visibility = Visibility.Collapsed;
             safe.Content = "进入安全模式（下次启动原版）";
             install.Content = "安装";
             installed.Text = client.Text = "—";
@@ -357,21 +445,19 @@ public static class Installer
             {
                 client.Text = FileVersionInfo.GetVersionInfo(Path.Combine(dir,"cloudmusic.exe")).FileVersion ?? "未知";
                 string target = Path.Combine(dir, Payload);
-                bool found = File.Exists(target);
-                if (found && ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0 ||
-                    new FileInfo(target).Length > 64 * 1024 * 1024))
-                    throw new IOException("目标 DLL 异常，已暂停安装。");
-                var current = found ? File.ReadAllBytes(target) : new byte[0];
+                byte[] contents = ReadRegularFile(target);
+                bool found = contents != null;
+                var current = contents ?? new byte[0];
                 string old = VersionOf(current);
-                installed.Text = old ?? (found ? "未知 DLL" : "未安装");
+                installed.Text = old ?? (found ? "已有同名文件" : "未安装");
                 bool same = package.SequenceEqual(current);
                 remove.IsEnabled = old != null;
                 install.IsEnabled = !same;
-                install.Content = same ? "已安装" : old == null ? "安装" : old == version ? "重装" :
+                install.Content = same ? "已安装" : old == null ? (found ? "备份并安装" : "安装") : old == version ? "重装" :
                     version == null ? "安装" : new Version(old) > new Version(version) ? "回退版本" : "更新";
                 status.Text = same ? "当前文件与安装包一致。" :
                     !found ? "安装时将关闭网易云音乐，成功后自动启动。" :
-                    old == null ? "发现其他同名 DLL，安装会直接覆盖，无法撤销。" :
+                    old == null ? "发现其他插件的同名文件。安装前会自动备份，可在此还原。" :
                     old == version ? "版本号相同，文件内容不同。重装将直接替换原文件。" :
                     "将自动关闭网易云音乐并替换原文件。";
                 if (same) progress(1);
@@ -392,6 +478,19 @@ public static class Installer
                     }
                 }
                 catch (Exception ex) { safe.IsEnabled = false; status.Text = ex.Message; }
+                if (!found || old != null)
+                {
+                    try
+                    {
+                        if (ReadOriginal(dir) != null)
+                        {
+                            restore.Content = found ? "卸载并还原安装前的文件" : "还原安装前的文件";
+                            restore.Visibility = Visibility.Visible;
+                            restore.IsEnabled = true;
+                        }
+                    }
+                    catch (Exception) { status.Text += " 安装前的备份无法核对，已停用还原。"; }
+                }
             }
             catch (Exception ex) { status.Text = ex.Message; install.IsEnabled = remove.IsEnabled = false; }
         };
@@ -421,21 +520,29 @@ public static class Installer
         window.Closing += (sender, e) => e.Cancel = busy;
         bool autoCloseOnSuccess = false;
         RoutedEventHandler run = async delegate(object sender, RoutedEventArgs args) {
+            if (busy || !((Button)sender).IsEnabled) return;
             bool uninstall = sender == remove;
-            if (uninstall && MessageBox.Show(window, "确定删除 NiceNCM DLL 并卸载？设置将保留。",
+            bool restoring = sender == restore;
+            if (uninstall && MessageBox.Show(window, "确定卸载 NiceNCM？设置和已有备份会保留。",
                 window.Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            if (restoring && MessageBox.Show(window,
+                "确定还原安装前的 msimg32.dll？这会关闭网易云音乐并移除当前的 NiceNCM，保留备份和设置。请只还原你信任的文件。",
+                window.Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            Operation operation = restoring ? Operation.Restore : uninstall ? Operation.Uninstall :
+                autoCloseOnSuccess ? Operation.AutoUpdate : Operation.Install;
             busy = true;
-            browse.IsEnabled = install.IsEnabled = remove.IsEnabled = safe.IsEnabled = false;
-            status.Text = uninstall ? "正在卸载…" : "正在安装…";
+            browse.IsEnabled = install.IsEnabled = remove.IsEnabled = safe.IsEnabled = restore.IsEnabled = false;
+            string message = restoring ? "正在还原…" : uninstall ? "正在卸载…" : "正在安装…";
+            status.Text = message;
             progress(0.1);
             bool succeeded = false;
             try
             {
                 string result = await System.Threading.Tasks.Task.Run(() =>
-                    Apply(dir, uninstall, value => window.Dispatcher.Invoke(() => {
+                    Apply(dir, operation, value => window.Dispatcher.Invoke(() => {
                         progress(value);
                         if (value == 0.5) status.Text = "检测到网易云音乐正在运行，正在关闭…";
-                        if (value == 0.65) status.Text = uninstall ? "正在卸载…" : "正在安装…";
+                        if (value == 0.65) status.Text = message;
                     }), forceIfStillRunning: true));
                 refresh();
                 progress(1);
@@ -448,10 +555,9 @@ public static class Installer
                 status.Text = ex is UnauthorizedAccessException ? "无法写入，请确认网易云音乐已完全退出，并检查安装目录权限或杀软拦截。" : ex.Message;
                 progress(0);
             }
-            finally { busy = false; browse.IsEnabled = true; }
-            if (succeeded && !uninstall && autoCloseOnSuccess)
+            finally { busy = false; browse.IsEnabled = true; autoCloseOnSuccess = false; }
+            if (succeeded && operation == Operation.AutoUpdate)
             {
-                autoCloseOnSuccess = false;
                 await System.Threading.Tasks.Task.Delay(1500);
                 if (!busy && window.IsVisible) window.Close();
             }
@@ -462,7 +568,7 @@ public static class Installer
         if (autoUpdate)
         {
             window.ContentRendered += delegate {
-                if (!busy && install.IsEnabled)
+                if (!busy && validInitial && install.IsEnabled && remove.IsEnabled)
                 {
                     autoCloseOnSuccess = true;
                     run(install, new RoutedEventArgs());

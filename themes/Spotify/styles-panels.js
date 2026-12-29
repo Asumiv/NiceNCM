@@ -43,7 +43,7 @@
     #queue-scroll {
       flex: 1;
       min-height: 0;
-      margin-top: 12px;
+      margin-top: 6px;
       overflow: auto;
       overflow-anchor: none;
       scrollbar-width: thin;
@@ -52,7 +52,7 @@
     #queue-scroll::-webkit-scrollbar { width: 5px; }
     #queue-scroll::-webkit-scrollbar-thumb { background: rgba(160, 160, 160, 0.4); border-radius: 999px; }
     #queue-tracks { position: relative; }
-    #queue-tracks .queue-track { position: absolute; height: var(--queue-row); left: 0; }
+    #queue-tracks .queue-track { position: absolute; height: 58px; left: 0; }
     .queue-track {
       position: relative;
       display: flex;
@@ -64,12 +64,10 @@
       border-radius: 6px;
     }
     .queue-track:hover { background: var(--wash); }
-    .queue-track.current { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+    .queue-track.current { background: var(--wash); background: color-mix(in srgb, var(--accent) 12%, transparent); }
     .queue-track > .track-copy { flex: 1; }
     .queue-track > svg { width: 15px; height: 15px; }
     .queue-track:not(.current) > svg { display: none; }
-    .queue-track[draggable="true"] { cursor: grab; }
-    .queue-track.drop { box-shadow: inset 0 0 0 2px var(--accent); }
 
     /* ========================================================================
        Comments Panel (Overlay Drawer in Workspace & Fullscreen Lyrics)

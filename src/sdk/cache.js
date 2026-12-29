@@ -250,17 +250,38 @@
   async function readSession(owner) {
     if (!sessionOwner(owner)) throw new TypeError("invalid session owner");
     await sessionReady();
-    var rows = await sql("SELECT jsonStr FROM nicencm_player_session_v1 WHERE owner=" + quote(owner) + " LIMIT 1;");
+    // Read both rows in one SQLite snapshot. Older sessions have only the base row.
+    var rows = await sql("SELECT s.jsonStr,p.jsonStr AS progress FROM nicencm_player_session_v1 s " +
+      "LEFT JOIN nicencm_player_session_v1 p ON p.owner=" + quote("progress:" + owner) +
+      " WHERE s.owner=" + quote(owner) + " LIMIT 1;");
     if (!rows[0]) return null;
-    try { return JSON.parse(rows[0].jsonStr); } catch (_) { return null; }
+    var value;
+    try { value = JSON.parse(rows[0].jsonStr); } catch (_) { return null; }
+    if (value?.queueKey && rows[0].progress) {
+      try {
+        var progress = JSON.parse(rows[0].progress);
+        if (progress.queueKey === value.queueKey && Number.isFinite(progress.position) &&
+            value.queue.some(item => String(item.id) === progress.songId)) {
+          value.songId = progress.songId;
+          value.position = progress.position;
+        }
+      } catch (_) { /* A damaged checkpoint must not discard a usable queue. */ }
+    }
+    return value;
   }
-  function saveSession(owner, value, serialized) {
+  function saveSession(owner, value, queueKey) {
     if (!sessionOwner(owner)) return Promise.reject(new TypeError("invalid session owner"));
-    var json = serialized === undefined ? JSON.stringify(value) : serialized;
+    // A new base atomically invalidates the previous checkpoint, even when
+    // queues share the same song or two replacements happen in one millisecond.
+    var key = queueKey || Date.now().toString(36) + "-" + (++serial) + "-" + Math.random().toString(36).slice(2);
+    var row = queueKey ? "progress:" + owner : owner;
+    var json = JSON.stringify(queueKey ? { queueKey: key, songId: value.songId, position: value.position }
+      : Object.assign({}, value, { queueKey: key }));
     if (json.length > 8 * 1024 * 1024) return Promise.reject(new Error("Playback session is too large"));
     return write(async function () {
       await sessionReady();
-      await sql("INSERT OR REPLACE INTO nicencm_player_session_v1 (owner,jsonStr,updatedAt) VALUES (" + quote(owner) + "," + quote(json) + "," + Date.now() + ");");
+      await sql("INSERT OR REPLACE INTO nicencm_player_session_v1 (owner,jsonStr,updatedAt) VALUES (" + quote(row) + "," + quote(json) + "," + Date.now() + ");");
+      return key;
     });
   }
   Object.defineProperty(namespace, "_libraryCache", { value: Object.freeze({ load: load, clear: clear,

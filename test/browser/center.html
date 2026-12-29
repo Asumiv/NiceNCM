@@ -143,12 +143,17 @@ button { background:none; color:inherit; border:0 }
       result.textContent='PASS'; return;
     }
     if(appleMode){
-      let toggles=0, dlToggles=0;
+      let toggles=0, dlToggles=0, togetherToggles=0;
       app._mini.toggle=()=>toggles++;
+      app._together={toggle:()=>togetherToggles++};
       app._desktopLyrics={...app._desktopLyrics,toggle:async()=>{dlToggles++;return true;}};
       check($('#mini-open').nextElementSibling===$('#desktop-lyrics-toggle') &&
         $('#desktop-lyrics-toggle').nextElementSibling===$('#recognize-open') &&
-        $('#recognize-open').nextElementSibling===$('#center-open'),'第二行显示听歌识曲和控制中心');
+        $('#recognize-open').nextElementSibling===$('#together-open') &&
+        $('#together-open').nextElementSibling===$('#center-open'),'第二行显示听歌识曲和一起听，下方是控制中心');
+      click('#together-open');
+      check(togetherToggles===1 && !panel.host.isConnected,'一起听入口打开独立窗口并收起面板');
+      entry.click();
       click('#desktop-lyrics-toggle');
       check(dlToggles===1,'Apple Music 插件页调用桌面歌词开关');
       click('#mini-open');

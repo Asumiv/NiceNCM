@@ -251,6 +251,13 @@
         playId = songId + "_" + Date.now().toString(36) + "_" + (++sequence);
         update({ playId: playId, audioCache: resolved.cache, localSong: local });
         if (!current()) throw error("playback was superseded", "CANCELLED");
+        // A retry can reuse the song AND generation. Match the exact load
+        // handle so a late cache response cannot overwrite the replacement.
+        const handle = playId;
+        resolved.cacheCheck?.then(details => {
+          if (details && current() && state.playId === handle)
+            update({ audioCache: Object.freeze(Object.assign({}, state.audioCache, details)) });
+        });
         try {
           result = await loadNative(playId, info);
           break;
@@ -271,7 +278,7 @@
       watch(playId);
       var audio = resolved.audio;
       var duration = Number(result.duration) || 0;
-      update({ duration: duration, audioCache: Object.freeze(Object.assign({}, resolved.cache, {
+      update({ duration: duration, audioCache: Object.freeze(Object.assign({}, state.audioCache, {
         openWholeCached: typeof result.openWholeCached === "boolean" ? result.openWholeCached : null,
         preloadWholeCached: typeof result.preloadWholeCached === "boolean" ? result.preloadWholeCached : null
       })) });

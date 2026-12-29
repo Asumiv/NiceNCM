@@ -19,6 +19,7 @@
 <script src="../../src/sdk/daily-plus.js"></script>
 <script src="../../src/sdk/library.js"></script>
 <script src="../../src/ui/control-center.js"></script>
+<script src="../../src/ui/queue.js"></script>
 <script src="../../src/ui/recognition.js"></script>
 <script src="../../src/ui/lyric-card.js"></script>
 <script src="../../plugins/NiceNCM/main.js"></script>
@@ -224,8 +225,8 @@
     album.description=("这是一张多首歌曲重新编排录制的专辑。\n\n专辑曲目\n01 第一首\n02 第二首\n"+"长段落".repeat(40)+"\n").repeat(12);
     root.host.id = "nicencm-apple";
     for (const [key, field] of Object.entries(appleMusicTheme.fields)) preferences[key] = field.default;
-    if(location.hash.endsWith("-light"))preferences.appearance="light";
   }
+  if(location.hash.endsWith("-light"))preferences.appearance="light";
   let miniScheme;
   const dispose = (apple ? appleMusicTheme : theme).mount({ root, sdk, music, theme: { settings, setMiniAppearance: scheme=>miniScheme=scheme } });
   const settle = () => new Promise(resolve => setTimeout(resolve, 10));
@@ -238,6 +239,169 @@
   }
   async function run() {
     await settle();
+    if (location.hash === "#apple-playback") {
+      const seek = $("#seek"), play = $("#play"), toast = $("#toast"), seeks = [];
+      const tick = (index, currentTime, patch={}, loading=false) => onPlayer({
+        ...current, song:tracks[index], loading,
+        playback:{volume:.7, status:"playing", current:currentTime, duration:150, playId:"load-"+index, ...patch}
+      });
+      player.seek = async seconds => { seeks.push(seconds); };
+      const drag = seconds => { seek.value=seconds; seek.dispatchEvent(new Event("input")); };
+      const release = () => seek.dispatchEvent(new Event("change"));
+      tick(0, 1);
+      check(!seek.disabled && play.title==="暂停" && $("#volume").getAttribute("aria-valuetext")==="70%","正常播放控件");
+      const observer=new MutationObserver(noop);
+      for(const id of ["#play","#duration","#mute","#volume","#elapsed","#remaining"])
+        observer.observe($(id),{subtree:true,childList:true,attributes:true});
+      for(let i=1;i<=120;i++)tick(0, 1.01+i/200);
+      check(observer.takeRecords().length<=1,"同一秒内不重复改写时间和播放按钮");
+      observer.disconnect();
+      drag(45);
+      tick(0, 10);
+      check($("#elapsed").textContent==="0:45","拖动期间保持预览位置");
+      tick(1, 3);
+      release();
+      await settle();
+      check(seeks.length===0 && $("#elapsed").textContent==="0:03","切歌后旧拖动无效");
+      drag(25);
+      tick(1, 8, {playId:"retry-1"});
+      release();
+      await settle();
+      check(seeks.length===0 && Number(seek.value)===8,"同一首歌重新加载后忽略旧拖动");
+      drag(37);
+      seek.dispatchEvent(new Event("pointercancel"));
+      release();
+      tick(1, 12);
+      await settle();
+      check(!seeks.length && seek.getAttribute("aria-valuetext")==="0:12 / 2:30","取消拖动回到实际进度");
+      drag(46);release();
+      await settle();
+      check(String(seeks)==="46","正常跳转只执行一次");
+      tick(0, 0,{status:"loading"},true);
+      check(seek.disabled && play.title==="取消播放" && play.getAttribute("aria-busy")==="true","加载时允许取消");
+      onPlaybackError({code:"CANCELLED",message:"playback was superseded"});
+      check(toast.hidden,"主动切歌不报错");
+      onPlaybackError({code:"PLAY_UNAVAILABLE",message:"unavailable"});
+      check(!toast.hidden && toast.textContent.includes("会员权限"),"播放错误显示中文原因");
+      onPlaybackError({code:"LOCAL_FILE_MISSING"});
+      check(toast.textContent.includes("拖入"),"本地文件提示说明恢复方法");
+      tick(0, 1,{status:"error"});
+      check(seek.disabled && play.title==="播放","失败时禁用进度条");
+      music.volume=()=>0;
+      tick(0, 10,{volume:0,status:"paused"});
+      check(!seek.disabled && $("#mute").title==="取消静音" && $("#mute").getAttribute("aria-pressed")==="true","暂停和静音状态");
+      result.textContent="PASS";
+      return;
+    }
+    if (location.hash.includes("queue-search")) {
+      const queue = Array.from({length:5000}, (_,i) => ({
+        ...tracks[0], id:i+100, name:"曲目 "+(i+1),
+        ar:[{name:"歌手甲"}], al:{name:"草原"}
+      }));
+      const titles = ["第一束光", "雨后晴空", "海边日记", "漫长夏日", "飞鸟", "远方来信", "海风", "晴朗", "Blue Sky"];
+      titles.forEach((name,i) => Object.assign(queue[4991+i], {
+        name, ar:[{name:"白昼航线"}], al:{name:i===8 ? "夏日专辑" : "原野"}
+      }));
+      const tick = (songs, i) => onPlayer({...current, queue:songs, song:songs[i] || null, shuffle:true});
+      const press = (el,key,opts) => el.dispatchEvent(new KeyboardEvent("keydown",
+        {key,bubbles:true,composed:true,cancelable:true,...opts}));
+      const search = $("#queue-search"), panel = $("#queue-panel"), list = $("#queue-tracks");
+      const toggle = apple ? "#queue" : "#queue-toggle";
+      const enter = text => {
+        search.focus();
+        search.value=text;
+        search.dispatchEvent(new Event("input",{bubbles:true}));
+      };
+      tick(queue,4994);
+      await click(apple ? 'aside [data-page="queue"]' : '[data-view="songs"]');
+      const firstRow = $(apple ? "main .row" : "#tracks tr[data-song]");
+      tick(queue,0);
+      check(firstRow.isConnected && firstRow.classList.contains("current"), "切歌只更新当前行，不重建列表");
+      tick(queue,4994);
+      check(!firstRow.classList.contains("current") && firstRow.firstElementChild.textContent.trim().endsWith("1"),"离开当前行后恢复序号");
+      const mainFilter = $(apple ? "#list-filter input" : "#search");
+      mainFilter.value="Blue Sky";
+      mainFilter.dispatchEvent(new Event("input",{bubbles:true}));
+      await click(apple ? "main .song-play" : "#tracks [data-play]");
+      check(plays.length===1 && plays[0].song===queue[4999] && !plays[0].queue && plays[0].shuffle===undefined,"主页面队列筛选点歌不覆盖原顺序");
+      plays.length=0;
+      mainFilter.value="";
+      mainFilter.dispatchEvent(new Event("input",{bubbles:true}));
+      await click(toggle);
+      check(list.childElementCount<100 && $("#queue-tracks [aria-current]").dataset.index==="4994","长队列定位");
+      check(panel.scrollWidth<=panel.clientWidth+1 && $("#queue-scroll").clientHeight>65,"队列没有溢出，歌曲可见");
+      if(apple) check($("#quit").getBoundingClientRect().bottom<=panel.getBoundingClientRect().top,"待播清单不遮挡窗口按钮");
+      if(apple && innerWidth>=1100) {
+        const main=$("main");
+        check(main.scrollWidth<=main.clientWidth+1 && main.getBoundingClientRect().right<=panel.getBoundingClientRect().left+1,
+          "宽窗口待播清单与主列表并排，不遮挡歌曲菜单");
+      }
+      search.focus();
+      search.value="尚未选字";
+      search.dispatchEvent(new InputEvent("input",{isComposing:true}));
+      press(search,"Enter",{isComposing:true});
+      check(!plays.length && list.children.length,"输入法选字不触发点播");
+      enter("ＢＬＵＥ  白昼  专辑");
+      check(list.children.length===1 && list.firstChild.dataset.index==="4999","多词匹配、全角和大小写");
+      check(!list.firstChild.draggable,"搜索时禁用拖动");
+      press(search,"Enter");
+      await settle();
+      check(plays.length===1 && plays[0].song===queue[4999] && !plays[0].queue,"回车播放原曲且保留完整队列");
+      enter("没有这首歌");
+      press(search,"Enter");
+      check(!list.children.length && $("#queue-detail").textContent.includes("没有找到") && plays.length===1,"空结果不会误播");
+      press(search,"Escape");
+      check(!panel.hidden && !search.value && list.children.length,"Esc 先清空搜索");
+      enter("白昼");
+      const row = list.querySelector('[data-index="4995"]');
+      const play = apple ? row : row.querySelector("[data-queue-play]");
+      play.click();
+      await settle();
+      check(plays.at(-1).song===queue[4995] && !plays.at(-1).queue,"筛选后点歌使用原队列索引");
+      tick(queue, 4995);
+      check(list.querySelector("[aria-current]")===row && search.value==="白昼","切歌保留结果与行节点");
+      press(search,"ArrowDown");
+      press(root.activeElement,"End");
+      check(root.activeElement.closest("[data-index]").dataset.index==="4999","键盘定位最后一首");
+      await click("#queue-clear");
+      check(root.activeElement===search && !search.value,"清空后继续输入");
+      enter("白昼");
+      const updated=queue.slice().reverse();
+      tick(updated,4);
+      check(list.firstChild.dataset.index==="0" && list.firstChild.textContent.includes("Blue Sky"),"队列更改后搜索结果同步");
+      tick(queue,2500);
+      await click("#queue-locate");
+      check(!search.value && root.activeElement.closest("[data-index]").dataset.index==="2500","定位按钮清空搜索并聚焦当前歌曲");
+      check($("#queue-tracks [aria-current]").draggable,"恢复拖动");
+      press(root.activeElement,"End");
+      const tail=root.activeElement.closest("[data-index]");
+      check(tail.dataset.index==="4999" && list.children.length<100,"键盘跨越长列表，节点数受限");
+      check(tail.getBoundingClientRect().bottom<=$("#queue-scroll").getBoundingClientRect().bottom+1,"末行完整可见");
+      let move;
+      player.moveQueue=(from,to)=>{move=[from,to];};
+      const dataTransfer=new DataTransfer();
+      tail.dispatchEvent(new DragEvent("dragstart",{bubbles:true,dataTransfer}));
+      check(dataTransfer.getData("text/plain")==="4999","拖动只传序号，不传歌曲或路径");
+      list.querySelector('[data-index="4998"]').dispatchEvent(new DragEvent("drop",{bubbles:true,dataTransfer}));
+      await settle();
+      check(String(move)==="4999,4998","拖动使用队列原始索引");
+      tick([],0);
+      check(!list.children.length && $("#queue-locate").disabled,"空队列禁用定位");
+      tick(queue,4994);
+      enter("白昼");
+      await click(apple?"[data-dismiss]":"#close-queue");
+      check(!list.children.length && !search.value,"关闭队列清空搜索并释放节点");
+      await click(toggle);
+      enter("白昼");
+      sdk.account.getCurrent=async()=>({userId:77, profile:{nickname:"新账号"}});
+      await library.refresh();
+      check(panel.hidden && !search.value && !list.children.length,"切换账号清空队列搜索");
+      await click(toggle);
+      enter("白昼");
+      check(list.children.length===9,"搜索歌手");
+      if(!result.textContent.startsWith("FAIL")) result.textContent="PASS";
+      return;
+    }
     if(location.hash==="#apple-liquid"){
       // An offline cover with both saturated and near-black regions.
       const art=document.createElement("canvas");
@@ -562,13 +726,14 @@
       probe.textContent = $("style").textContent.replace(/:hover\b/g, "[data-test-hover]") +
         "\n*,*::before,*::after{transition:none!important;animation:none!important}";
       root.append(probe);
-      const cards = [...root.querySelectorAll(".shelves button")];
-      check(cards.map(x=>x.dataset.page).join() === "daily,dailyPlus,radar,heartmode", "推荐卡片齐全");
       const plain = document.createElement("button");
       $(".am").append(plain);
       for (const appearance of ["light","dark"]) {
         settings.set("appearance", appearance);
         check(miniScheme===appearance,"迷你播放器同步外观");
+        // Applying appearance re-renders the home page. Inspect the new cards.
+        const cards = [...root.querySelectorAll(".shelves button")];
+        check(cards.map(x=>x.dataset.page).join() === "daily,dailyPlus,radar,heartmode", "推荐卡片齐全");
         for (const card of cards) {
           const gradient = getComputedStyle(card).backgroundImage;
           const color = getComputedStyle(card).color;
@@ -771,6 +936,8 @@
       onPlaybackError({ code: "PLAY_UNAVAILABLE" });
       await wait(3100);
       check(!$("#notice").hidden && $("#notice-text").textContent.includes("会员权限"), "旧计时器不清除其他提示");
+      onPlayer({...current,playback:{...current.playback,status:"playing",playId:"good"}});
+      check($("#notice").hidden,"新歌正常播放后清除旧错误提示");
       dispose();
       library.dispose();
       result.textContent = "PASS";
@@ -990,8 +1157,9 @@
         control.focus();
         check(root.activeElement === control && getComputedStyle(control).outlineStyle === "none","保留键盘焦点并隐藏外框 "+selector);
       }
-      const shortcut = ".quick-grid > .quick-card:nth-child(6)[data-view=cloud]";
-      check($(shortcut)?.textContent === "音乐网盘", "音乐网盘位于第六格");
+      const shortcut = ".quick-grid > .quick-card[data-view=cloud]:last-child";
+      check($(shortcut)?.textContent === "音乐网盘" && $(shortcut).previousElementSibling.dataset.view==="heartmode",
+        "音乐网盘紧跟心动模式，位于快捷播放末尾");
       await click(shortcut);
       check($(".sidebar [data-view=cloud]").getAttribute("aria-current")==="page" && !plays.length,"打开网盘并同步侧栏，不打断播放");
       check($("#tracks").dataset.total==="100" && $("#list-detail").textContent.includes("108 首歌曲 · 已用") && $("#list-heading").textContent==="我的音乐网盘" && !$("#reload-cloud").hidden,"网盘首屏");

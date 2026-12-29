@@ -48,6 +48,34 @@
       typeof audio.url === "string" && /^https?:\/\//.test(audio.url);
   }
   const qualityOrder = ["hires", "lossless", "exhigh", "standard"];
+  // Cache metadata is diagnostic. Native can load the authorized URL without
+  // waiting for storage, which may respond late or not at all.
+  async function queryCache(songId, audio, check) {
+    var timer;
+    try {
+      stats.cacheChecks++;
+      const bitrate = Number(audio.br) / 1000;
+      const cached = await Promise.race([
+        bridge.callArgs("storage.queryNewCacheTrack", [{ songId: String(songId), bitrate, md5: audio.md5 }]),
+        new Promise(function (_, reject) { timer = setTimeout(function () { reject(new Error("Native cache query timed out")); }, 1500); })
+      ]);
+      if ((check && !check()) || !cached || String(cached.songId) !== String(songId) ||
+          cached.md5 !== audio.md5 || Number(cached.bitrate) !== bitrate) return null;
+      const cachePercent = Number.isFinite(Number(cached.cached)) ? Number(cached.cached) : null;
+      let hasNativePlayInfo = false;
+      if (cached.playInfoStr) {
+        try {
+          const info = JSON.parse(cached.playInfoStr);
+          hasNativePlayInfo = full(info) && info.md5 === audio.md5 && info.br === audio.br && info.resourceType === "track";
+        } catch (_) {}
+      }
+      if (cachePercent === 100) stats.completeHits++;
+      return { cachePercent, cacheComplete: cachePercent === 100, hasNativePlayInfo };
+    } catch (_) {
+      stats.cacheErrors++;
+      return null;
+    } finally { clearTimeout(timer); }
+  }
   async function requestAudio(songId, level, check) {
     async function request(quality) {
       current(check);
@@ -110,33 +138,8 @@
     }
     var status = { urlSource: reuse ? "memory" : "network", cachePercent: null, cacheComplete: false,
       hasNativePlayInfo: false, openWholeCached: null, preloadWholeCached: null };
-    if (full(audio)) {
-      var timer;
-      try {
-        stats.cacheChecks++;
-        var cached = await Promise.race([
-          bridge.callArgs("storage.queryNewCacheTrack", [{ songId: String(songId), bitrate: Number(audio.br) / 1000, md5: audio.md5 }]),
-          new Promise(function (_, reject) { timer = setTimeout(function () { reject(new Error("Native cache query timed out")); }, 1500); })
-        ]);
-        current(check);
-        if (cached && String(cached.songId) === String(songId) && cached.md5 === audio.md5 && Number(cached.bitrate) === Number(audio.br) / 1000) {
-          status.cachePercent = Number.isFinite(Number(cached.cached)) ? Number(cached.cached) : null;
-          status.cacheComplete = cached.cached === 100;
-          if (cached.playInfoStr) {
-            try {
-              var info = JSON.parse(cached.playInfoStr);
-              status.hasNativePlayInfo = full(info) && info.md5 === audio.md5 && info.br === audio.br && info.resourceType === "track";
-            } catch (_) {}
-          }
-          if (status.cacheComplete) stats.completeHits++;
-        }
-      } catch (cause) {
-        if (cause.code === "CANCELLED") throw cause;
-        stats.cacheErrors++;
-      } finally { clearTimeout(timer); }
-    }
     current(check);
-    return { audio: audio, cache: Object.freeze(status), accountId: accountId };
+    return { audio, cache: Object.freeze(status), accountId, cacheCheck: full(audio) ? queryCache(songId, audio, check) : null };
   }
   Object.defineProperty(namespace, "_audioSource", { value: Object.freeze({ resolve: resolve, metadata: metadata, createPlayInfo: playInfo, isTrial: trial,
     invalidate: function (id, level) { memory.delete(id + ":" + level); },

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>一起听小窗交互测试</title>
+<style>body{margin:0;background:#141414;color:white}iframe{border:0;margin:16px}output{display:block}</style>
+<body>
+<output>运行中</output>
+<script>
+  window.NiceNCM = { _together: {
+    settings: () => ({compact:false, pinned:true}), saveSettings() {},
+    placement: async (prefs, duo) => ({x:0,y:0,width:duo&&prefs.compact?344:360,height:duo&&prefs.compact?82:504}),
+    call: async (cmd, arg) => {
+      if (cmd === "setWindowPosition") {
+        frameElement.width = arg.width;
+        frameElement.height = arg.height;
+      }
+      if (cmd === "getWindowInfo") return {visible:true};
+    }
+  }};
+  window.messages = [];
+  window.BroadcastChannel = class {
+    constructor() { window.bus = this; }
+    postMessage(message) {
+      window.messages.push(message);
+      if (message.action === "hello") this.onmessage({data:{action:"show"}});
+      if (message.action === "ping") this.onmessage({data:{action:"pong"}});
+    }
+    close() { window.finished = true; }
+  };
+</script>
+<script src="../../src/ui/listen-together.js"></script>
+<script>
+  const check = (condition, text) => { if (!condition) throw new Error(text); };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 15));
+  async function run() {
+    const frame = document.createElement("iframe");
+    frame.src = "?popup";
+    const loaded = new Promise(resolve => { frame.onload = resolve; });
+    document.body.appendChild(frame);
+    await loaded;
+    const win = frame.contentWindow;
+    await win.started;
+    const $ = sel => win.document.querySelector(sel);
+    const send = data => win.bus.onmessage({data:structuredClone(data)});
+    const queue = Array.from({length:300},(_,i)=>({id:String(i+1),name:"曲目 "+(i+1),artist:"歌手甲",duration:210}));
+    const publish = (id, status="paused", buffering=false) => send({action:"state",state:{
+      status:"together", inRoom:true, queue, playback:{
+        id, title:"曲目 "+id, artist:"歌手甲", current:12, duration:210, status, buffering
+      }
+    }});
+    const progress = (id, current) => send({action:"progress",id,current,duration:210});
+    const seek = $("#seek"), list = $("#queue-list");
+    check(win.messages.some(message=>message.action==="ready"),"小窗握手");
+    publish("1");
+    const row = list.children[46];
+    row.focus();
+    const top = list.scrollTop;
+    for (let i=1;i<=120;i++) progress("1",i);
+    check(list.children.length===300 && row===list.children[46] && win.document.activeElement===row &&
+      list.scrollTop===top,"进度不替换队列节点、不丢焦点或滚动位置");
+    check($("#time-elapsed").textContent==="2:00" && $("#c-seek").value==="120","两种模式同步进度");
+    publish("1","playing",true);
+    check(row===list.children[46] && $("#btn-toggle").title==="暂停","缓冲时保留队列");
+    const input = seconds => { seek.value=seconds; seek.dispatchEvent(new win.Event("input")); };
+    input(60);
+    progress("1",35);
+    check($("#time-elapsed").textContent==="1:00","拖动不被主窗口进度打断");
+    seek.dispatchEvent(new win.Event("pointercancel"));
+    check(Number(seek.value)===35,"取消拖动后恢复实际位置");
+    input(67);
+    publish("47");
+    seek.dispatchEvent(new win.Event("change"));
+    progress("1",42);
+    check(!win.messages.some(message=>message.action==="seek") && Number(seek.value)===12,"切歌后忽略旧拖动和旧进度");
+    check(list.querySelector(".active")===row && list.firstChild.firstChild.textContent==="1","切歌时高亮正确");
+    input(101);
+    seek.dispatchEvent(new win.Event("change"));
+    check(win.messages.at(-1).action==="seek" && win.messages.at(-1).value===101,"正常松手跳转");
+    $("#mode").click();
+    await settle();
+    progress("47",99);
+    check(win.document.body.classList.contains("is-compact") && $("#c-seek").value==="99","简洁模式下独立同步");
+    $("#c-close").click();
+    check(win.finished,"关闭窗口时断开通信");
+    document.querySelector("output").textContent="PASS";
+  }
+  if (location.search) window.started=NiceNCM._startListenTogether("test");
+  else run().catch(error=>document.querySelector("output").textContent="FAIL "+error.stack);
+</script>
+</body></html>

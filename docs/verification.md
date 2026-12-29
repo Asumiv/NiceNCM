@@ -11,13 +11,14 @@ npm run build:js
 npm test
 ```
 
-覆盖 11 个测试套件：
+覆盖 12 个测试套件。
 
 - `test/framework.test.mjs`：DOM 就绪顺序、插件失败隔离与重试、停用开关与生命周期事件；
 - `test/runtime.test.mjs`：插件清单校验、本地插件加载/隔离、目标页过滤与 `build/runtime.js` 一致性；
 - `test/plugin-api.test.mjs`：压缩包内存解压热重载、目录穿越拒绝、插件包导入/卸载、`min_nicencm_version` 版本校验、第三方主题注册/自动注销、自定义 CSS、权限校验、文件读写与目录监听、诊断历史上限/合并/清空，以及清单和主题 SDK 不兼容时的明确提示；
 - `test/plugin-market.test.mjs`：市场缓存与离线浏览、官方索引来源、安装与更新、摘要冲突和回滚；
 - `test/daily-plus.test.mjs`：每日推荐快照、换批去重和慢来源降级；
+- `test/player-session.test.mjs` 使用 Node.js 内置 SQLite 在内存中检查万首队列、进度写入量、保存重试、账号隔离、旧版记录和随机顺序恢复。
 - `test/sdk.test.mjs`：SDK v1.0 公开契约（含只读 `sdk.listening` 与 `sdk.recentTracks`）、加密接口、歌单新建/删除/收藏闭环、歌词与逐字解析、播放会话状态机、SMTC、动态内部桥接端口与可配置 NowPlaying 端口、自定义快捷键录制与防冲突、托盘菜单、迷你播放器、窗口圆角/8 向缩放、可交互听歌报告、评论、音乐网盘、Apple Music 听歌报告与外观细项设置及 Spotify 主题同步；
 - `test/lyrics-fallback.test.mjs`：原版在线/网盘缺失歌词与主题歌词的 LRCLIB 补全、404 负缓存与 429 退避；
 - `test/update-check.test.mjs`：GitHub Release API、SemVer 比较、Atom 回退、限流冷却与安全打开链接；
@@ -53,17 +54,30 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 ```powershell
 .\build.ps1 --check-safe-mode
 powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
+powershell.exe -NoProfile -STA -File .\test\installer.ps1
 ```
 
 验证开关跨启动保留、仅影响指定安装、正常模式可恢复，以及设置、插件文件和已安装 DLL 均未变化；冲突文件与非空标记目录不会被删除。真机验收需完全退出客户端再重开，确认安全模式下显示原版、没有 NiceNCM 控制中心，恢复后原配置仍在。
 
+安装器文件测试使用临时目录和自建模拟进程，覆盖首次安装、同名文件备份、更新、卸载、还原、备份冲突及等待 4 秒后自动强制关闭。测试还会检查其他目录的模拟进程是否仍在运行。测试不会启动实际客户端。
+
 ## 浏览器交互测试
+
+Windows 上可用 Microsoft Edge 一次运行整套测试。每个场景使用独立临时配置，测试页面只访问本机回环服务。非默认安装路径可通过 `EDGE_PATH` 指定。传入名称片段可仅运行相关场景。
+
+```powershell
+npm run test:browser
+npm run test:browser -- queue-search apple-playback together
+```
 
 用浏览器打开 [test/browser](../test/browser/) 中的页面。页面使用模拟数据，无需登录真实账号。
 
 | 页面 | 检查内容 |
 | --- | --- |
 | [spotify.html](../test/browser/spotify.html) | 主题、搜索、歌手与专辑跳转、队列和歌词 |
+| [Spotify 待播清单](../test/browser/spotify.html#queue-search) / [Apple Music 待播清单](../test/browser/spotify.html#apple-queue-search) | 5000 首歌曲下的搜索、中文输入、键盘选歌、定位、拖动、队列替换、节点复用和账号切换。自动测试另含 640 × 560 浅色窗口。 |
+| [Apple Music 播放栏](../test/browser/spotify.html#apple-playback) | 播放、加载、静音、取消拖动、切歌、错误提示和同一秒内的重复渲染 |
+| [一起听小窗](../test/browser/together.html) | 通过模拟消息检查 300 首队列的滚动位置、焦点、进度、缓冲、切歌和简洁模式 |
 | [Apple Music 液态歌词背景](../test/browser/spotify.html#apple-liquid) | 使用合成封面检查背景铺满歌词舞台；内部画布长边不超过 144 像素，侧栏纹理不重复显示。单测另覆盖暂停、缓冲、隐藏、减少动态与退出舞台时停止绘制。 |
 | [Apple Music 艺人主页](../test/browser/spotify.html#apple-artist) | 热门歌曲、简介、关注、全部歌曲与专辑分页、合唱艺人、播放栏与歌词页跳转 |
 | [Apple Music 评论](../test/browser/spotify.html#apple-comments) | 热门和最新、楼中楼、点赞、回复、删除、切歌固定、队列与歌词页切换，使用模拟账号 |

@@ -65,7 +65,7 @@
   let lastObservedSongId = null;
   let lastObservedStatus = null;
   let lastObservedSeekVersion = 0;
-  let lastObservedQueueSig = '';
+  let lastObservedQueue = null;
   let lastNotice = null;
   let friendsCache = { status: 'idle', items: [], error: '' };
   let lastPublishedPlayback = null;
@@ -224,10 +224,23 @@
     };
   }
 
-  function buildWindowPayload() {
-    const playback = readPlaybackSnapshot();
-    const localQueue = boundPlayer ? (boundPlayer.getState().queue || []).filter(s => onlineId(s?.id)) : [];
-    const activeQueue = roomQueue.length ? roomQueue : localQueue;
+  function onlineTracks(queue) {
+    const tracks = [];
+    for (const song of queue || []) {
+      if (!onlineId(song?.id)) continue;
+      tracks.push(song);
+      if (tracks.length === MAX_SYNC_TRACKS) break;
+    }
+    return tracks;
+  }
+
+  function queueSignature(queue) {
+    return onlineTracks(queue).map(song => String(song.id)).join(',');
+  }
+
+  function buildWindowPayload(playback = readPlaybackSnapshot()) {
+    const localQueue = boundPlayer?.getState().queue || [];
+    const activeQueue = roomQueue.length ? roomQueue.slice(0, MAX_SYNC_TRACKS) : onlineTracks(localQueue);
     return {
       status: roomStatus,
       inRoom: roomStatus !== 'alone',
@@ -243,26 +256,27 @@
       shareLink,
       stats: { ...stats },
       playback,
-      queue: activeQueue.slice(0, MAX_SYNC_TRACKS).map(serializeTrack).filter(Boolean),
-      hasLocalQueue: localQueue.length > 0,
+      queue: activeQueue.map(serializeTrack).filter(Boolean),
+      hasLocalQueue: roomQueue.length ? localQueue.some(song => onlineId(song?.id)) : activeQueue.length > 0,
       friends: friendsCache,
       notice: lastNotice
     };
   }
 
-  function publishWindowState(force = false) {
+  function publishWindowState(force = false, seeked = false) {
     if (!windowSession?.ready) return;
-    const payload = buildWindowPayload();
-    if (!force && lastPublishedPlayback) {
-      const pb = payload.playback;
-      const samePb = pb.id === lastPublishedPlayback.id &&
-        pb.status === lastPublishedPlayback.status &&
-        Math.floor(pb.current) === Math.floor(lastPublishedPlayback.current) &&
-        Math.floor(pb.duration) === Math.floor(lastPublishedPlayback.duration);
-      if (samePb) return;
+    const pb = readPlaybackSnapshot(), last = lastPublishedPlayback;
+    // A clock tick shouldn't serialize the queue and friend list, or cause
+    // the popup to rebuild the button the user is currently pressing.
+    if (!force && last && pb.id === last.id && pb.status === last.status && pb.buffering === last.buffering &&
+        pb.title === last.title && pb.artist === last.artist && pb.cover === last.cover && pb.isLocal === last.isLocal) {
+      if (!seeked && Math.floor(pb.current) === Math.floor(last.current) && pb.duration === last.duration) return;
+      lastPublishedPlayback = pb;
+      windowSession.bus.postMessage({ action: 'progress', id: pb.id, current: pb.current, duration: pb.duration });
+      return;
     }
-    lastPublishedPlayback = payload.playback;
-    windowSession.bus.postMessage({ action: 'state', state: payload });
+    lastPublishedPlayback = pb;
+    windowSession.bus.postMessage({ action: 'state', state: buildWindowPayload(pb) });
   }
 
   function parseInviteInput(raw) {
@@ -471,7 +485,10 @@
       }
     };
     if (st.song) pushIfValid(st.song);
-    for (const item of st.queue || []) pushIfValid(item);
+    for (const item of st.queue || []) {
+      pushIfValid(item);
+      if (ids.length === MAX_SYNC_TRACKS) break;
+    }
     return ids;
   }
 
@@ -649,9 +666,7 @@
       }
       await playTrack(track, opts);
       lastObservedSongId = String(track.id);
-      if (Array.isArray(queue) && queue.length) {
-        lastObservedQueueSig = queue.map(s => String(s.id)).join(',');
-      }
+      lastObservedQueue = boundPlayer.getState().queue;
       if (!shouldPlay) {
         const st = boundPlayer.getState().playback;
         if (st?.status === 'playing' || st?.pendingStatus === 'playing') {
@@ -1154,17 +1169,25 @@
     const songId = song ? String(song.id) : null;
     const status = pb.pendingStatus || pb.status || 'idle';
     const seekVersion = Number(pb.seekVersion) || 0;
-    const queueSig = (snapshot.queue || []).map(s => String(s?.id || '')).filter(Boolean).slice(0, MAX_SYNC_TRACKS).join(',');
+    const queueChanged = snapshot.queue !== lastObservedQueue;
+    const seeked = seekVersion !== lastObservedSeekVersion;
 
     const inActiveRoom = roomStatus === 'together' || roomStatus === 'togetherOwner';
     const suppressed = applyingRemote > 0 || Date.now() < suppressOutboundUntil;
 
+    if (seekReportTimer && (suppressed || songId !== lastObservedSongId || status !== lastObservedStatus)) {
+      root.clearTimeout(seekReportTimer);
+      seekReportTimer = null;
+    }
     if (inActiveRoom && !suppressed && onlineId(songId)) {
       if (songId !== lastObservedSongId) {
         const former = onlineId(lastObservedSongId) || songId;
         stats.thisListenCount += 1;
-        if (queueSig && queueSig !== lastObservedQueueSig && snapshot.source !== 'listen-together') {
-          reportPlaylist('REPLACE').catch(() => {});
+        // The player replaces the immutable array on edits. Compare the
+        // shareable portion only when a new selection can require a sync.
+        if (queueChanged && snapshot.source !== 'listen-together') {
+          const signature = queueSignature(snapshot.queue);
+          if (signature && signature !== queueSignature(lastObservedQueue)) reportPlaylist('REPLACE').catch(() => {});
         }
         reportPlayCommand({
           commandType: 'GOTO',
@@ -1181,7 +1204,7 @@
           playStatus: status === 'playing' ? 'PLAY' : 'PAUSE',
           progressMs: Math.round((pb.current || 0) * 1000)
         }).catch(() => {});
-      } else if (seekVersion !== lastObservedSeekVersion) {
+      } else if (seeked) {
         if (seekReportTimer) root.clearTimeout(seekReportTimer);
         const capturedSong = songId;
         const capturedStatus = status === 'playing' ? 'PLAY' : 'PAUSE';
@@ -1202,8 +1225,8 @@
     lastObservedSongId = songId;
     lastObservedStatus = status;
     lastObservedSeekVersion = seekVersion;
-    lastObservedQueueSig = queueSig;
-    publishWindowState(false);
+    lastObservedQueue = snapshot.queue;
+    publishWindowState(queueChanged, seeked);
   }
 
   function closeWindow(error) {
@@ -1354,12 +1377,14 @@
     if (playerUnsub) { playerUnsub(); playerUnsub = null; }
     boundPlayer = player || null;
     boundMusic = music || null;
+    lastObservedQueue = null;
+    lastPublishedPlayback = null;
     if (boundPlayer) {
       const st = boundPlayer.getState();
       lastObservedSongId = st.song ? String(st.song.id) : null;
       lastObservedStatus = st.playback?.status || 'idle';
       lastObservedSeekVersion = Number(st.playback?.seekVersion) || 0;
-      lastObservedQueueSig = (st.queue || []).map(s => String(s?.id || '')).filter(Boolean).join(',');
+      lastObservedQueue = st.queue;
       playerUnsub = boundPlayer.subscribe(handleLocalPlayerUpdate);
     }
     if (!listenersBound) {

@@ -101,7 +101,8 @@
 
     let closed = false;
     let seen = Date.now();
-    let draggingSeek = false;
+    let draggingSeek = null;
+    let renderedQueue = null;
     let searchQuery = '';
     let joinDrawerOpen = false;
     let invitedIds = new Set();
@@ -542,6 +543,8 @@
     const toastEl = $('#toast');
     const seekEl = $('#seek');
     const cSeekEl = $('#c-seek');
+    const seekSliders = [seekEl, cSeekEl];
+    const elapsedLabel = $('#time-elapsed'), durationLabel = $('#time-total');
     const songImg = $('#song-img');
     const cCover = $('#c-cover');
     songImg.onerror = () => { songImg.hidden = true; };
@@ -610,14 +613,27 @@
       const safeDur = Number.isFinite(dur) && dur > 0 ? dur : 0;
       const safePos = Number.isFinite(pos) && pos > 0 ? Math.min(pos, safeDur || pos) : 0;
       const pct = safeDur > 0 ? Math.min(100, Math.max(0, (safePos / safeDur) * 100)) : 0;
-      for (const slider of [seekEl, cSeekEl]) {
-        slider.max = safeDur || 1;
-        slider.disabled = !safeDur;
-        if (!draggingSeek) slider.value = safePos;
-        slider.style.setProperty('--fill', pct.toFixed(2) + '%');
+      const elapsed = formatSec(safePos), total = formatSec(safeDur);
+      const fill = pct.toFixed(2) + '%';
+      for (const slider of seekSliders) {
+        if (Number(slider.max) !== (safeDur || 1)) slider.max = safeDur || 1;
+        if (slider.disabled !== !safeDur) slider.disabled = !safeDur;
+        if (slider !== draggingSeek && Number(slider.value) !== Math.round(safePos * 10) / 10) slider.value = safePos;
+        if (slider.style.getPropertyValue('--fill') !== fill) slider.style.setProperty('--fill', fill);
+        const label = elapsed + ' / ' + total;
+        if (slider.getAttribute('aria-valuetext') !== label) slider.setAttribute('aria-valuetext', label);
       }
-      $('#time-elapsed').textContent = formatSec(safePos);
-      $('#time-total').textContent = formatSec(safeDur);
+      if (elapsedLabel.textContent !== elapsed) elapsedLabel.textContent = elapsed;
+      if (durationLabel.textContent !== total) durationLabel.textContent = total;
+    }
+
+    function syncProgress(pb) {
+      anchorPos = Number(pb.current) || 0;
+      anchorAt = root.performance.now();
+      if (draggingSeek) return;
+      updateSeekVisual(anchorPos, pb.duration);
+      if (pb.status !== 'playing' || pb.buffering) stopRaf();
+      else if (!rafId) rafId = root.requestAnimationFrame(tickPlayback);
     }
 
     function tickPlayback() {
@@ -709,6 +725,21 @@
       const listEl = $('#queue-list');
       const items = state.queue || [];
       const curId = state.playback?.id ? String(state.playback.id) : '';
+      // Pause, buffering and room statistics also deliver full state. Keep
+      // the scroll position and focus of an unchanged queue across them.
+      if (renderedQueue && items.length === renderedQueue.length && items.every((item, i) => {
+        const prev = renderedQueue[i];
+        return item.id === prev.id && item.name === prev.name && item.artist === prev.artist && item.duration === prev.duration;
+      })) {
+        for (const [i, item] of items.entries()) {
+          const row = listEl.children[i], active = String(item.id) === curId;
+          if (row.classList.contains('active') === active) continue;
+          row.classList.toggle('active', active);
+          row.firstElementChild.textContent = active ? '▶' : String(i + 1);
+        }
+        return;
+      }
+      renderedQueue = items;
       $('#queue-title').textContent = items.length ? ('同步队列 · ' + items.length) : '同步队列';
       if (!items.length) {
         listEl.innerHTML = '<div class="empty-state">暂无队列，可点右上角同步主窗口列表</div>';
@@ -742,6 +773,7 @@
       $('#view-room').hidden = !inDuo;
 
       if (!inDuo) {
+        if (renderedQueue) { renderedQueue = null; $('#queue-list').textContent = ''; }
         $('#waiting-bar').hidden = !isWaiting;
         if (isWaiting) {
           $('#wait-title').textContent = state.invitingUser
@@ -802,11 +834,7 @@
         $('#c-toggle').innerHTML = toggleSvg;
         $('#c-toggle').title = playing ? '暂停' : '播放';
 
-        anchorPos = Number(pb.current) || 0;
-        anchorAt = root.performance.now();
-        updateSeekVisual(anchorPos, pb.duration);
-        stopRaf();
-        if (playing && !pb.buffering) rafId = root.requestAnimationFrame(tickPlayback);
+        syncProgress(pb);
         renderQueue();
       }
 
@@ -827,7 +855,14 @@
       }
       if (data.action === 'show') confirmShow(true);
       if (data.action === 'close') return closeWindow();
+      if (data.action === 'progress' && state.playback && data.id === state.playback.id) {
+        state.playback.current = data.current;
+        state.playback.duration = data.duration;
+        if (isDuo()) syncProgress(state.playback);
+        return;
+      }
       if (data.action === 'state' && data.state) {
+        if (data.state.playback?.id !== state.playback?.id || data.state.status !== state.status) draggingSeek = null;
         state = data.state;
         render();
       }
@@ -884,18 +919,22 @@
       }
     }
 
-    for (const slider of [seekEl, cSeekEl]) {
+    for (const slider of seekSliders) {
       slider.oninput = () => {
-        draggingSeek = true;
+        if (slider.disabled || !isDuo()) return;
+        draggingSeek = slider;
+        stopRaf();
         updateSeekVisual(Number(slider.value), state.playback?.duration);
       };
       slider.onchange = () => {
-        draggingSeek = false;
+        if (draggingSeek !== slider) return;
+        draggingSeek = null;
         send('seek', Number(slider.value));
       };
       slider.onpointercancel = () => {
-        draggingSeek = false;
-        updateSeekVisual(state.playback?.current, state.playback?.duration);
+        if (draggingSeek !== slider) return;
+        draggingSeek = null;
+        syncProgress(state.playback);
       };
     }
 

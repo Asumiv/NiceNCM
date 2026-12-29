@@ -430,12 +430,12 @@ header button{flex:none}
 .dark #comments-panel{border-color:rgba(255,255,255,.16);box-shadow:0 14px 42px rgba(0,0,0,.38)}
 .immersive #comments-panel{inset:0 0 0 auto;border-radius:0;border-width:0 0 0 1px}
 @media(min-width:1100px){
-  .am.with-comments:not(.immersive)>section{margin-right:0}
-  .with-comments:not(.immersive) main{margin-right:calc(var(--queue-width) + var(--float))}
-  .with-comments .hero{gap:18px}
-  .with-comments .hero .cover,.with-comments .hero .halo{width:clamp(125px,13vw,190px);height:clamp(125px,13vw,190px)}
-  .with-comments .actions button{min-width:0;padding-inline:14px}
-  .with-comments main .grid{grid-template-columns:repeat(auto-fill,minmax(126px,1fr))}
+  .am.with-panel:not(.immersive)>section{margin-right:0}
+  .with-panel:not(.immersive) main{margin-right:calc(var(--queue-width) + var(--float))}
+  .with-panel .hero{gap:18px}
+  .with-panel .hero .cover,.with-panel .hero .halo{width:clamp(125px,13vw,190px);height:clamp(125px,13vw,190px)}
+  .with-panel .actions button{min-width:0;padding-inline:14px}
+  .with-panel main .grid{grid-template-columns:repeat(auto-fill,minmax(126px,1fr))}
 }
 .comment-resize{position:absolute;z-index:1;inset:0 auto 0 0;width:7px;cursor:ew-resize;touch-action:none}
 .comment-top,#comment-song,.comment-tabs,.comment-tools,#comment-submit,#comment-reply,.comment-actions{display:flex;align-items:center;gap:8px}

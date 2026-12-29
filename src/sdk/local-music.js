@@ -16,7 +16,10 @@
   }
   function key(value) { return "local:" + encodeURIComponent(path(value).toLowerCase()); }
   function isLocal(song) {
-    try { return !!song && song.id === key(song.localPath); } catch (_) { return false; }
+    // Online songs are by far the common case in a playlist. Don't throw a
+    // path validation exception for each row during rendering and saving.
+    if (typeof song?.localPath !== "string") return false;
+    try { return song.id === key(song.localPath); } catch (_) { return false; }
   }
   function create(value, info) {
     value = path(value); info = info || {};

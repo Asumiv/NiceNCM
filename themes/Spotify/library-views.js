@@ -61,7 +61,8 @@
       var songs = view === "songs" ? state.queue : view === "recent" ? getRecentTracks().list() : [];
       if (browse.isBrowse()) songs = $(".track-section").hidden ? [] : browse.pageFor(route.tab).items;
       else if (recommendationModes[view] || ["playlist", "liked"].includes(view)) songs = model[view].items;
-      return options.sdk.presentation.filterSongs(songs, state.view === "search" ? "" : state.query);
+      if (state.view === "search" || !state.query.trim()) return songs;
+      return options.sdk.presentation.filterSongs(songs, state.query);
     }
 
     function renderTrackRows(songs, force) {
@@ -116,6 +117,29 @@
     }, { passive: true });
     root.addEventListener("resize", refreshTrackWindow);
 
+    function syncCurrentControls() {
+      $("#play").disabled = !state.current && !renderedSongs.length;
+      const liked = !!state.current && getModel().likes.ids.has(String(state.current.id));
+      const favorite = $("#now-favorite");
+      favorite.setAttribute("aria-pressed", String(liked));
+      favorite.setAttribute("aria-label", liked ? "取消喜欢当前歌曲" : "喜欢当前歌曲");
+      favorite.disabled = !catalog.canLike(state.current);
+    }
+
+    // A track change alone should not refilter the library or recreate rows
+    // under the pointer. The virtual window already knows its row numbers.
+    function syncSelection() {
+      syncCurrentControls();
+      const id = state.current && String(state.current.id);
+      for (const row of $("#tracks").querySelectorAll("tr[data-song]")) {
+        const active = row.dataset.song === id;
+        if (row.classList.contains("current") === active) continue;
+        row.classList.toggle("current", active);
+        const number = Number(row.getAttribute("aria-rowindex")) - 1;
+        row.firstElementChild.innerHTML = active ? icon("music") : String(number).padStart(2, "0");
+      }
+    }
+
     function drawTracks() {
       const model = getModel(), route = getRoute();
       var songs = visibleSongs();
@@ -135,11 +159,7 @@
       $("#reload-cloud").hidden = $("#cloud-sort").hidden = state.view !== "cloud";
       $("#more-cloud").hidden = true;
       if (state.view === "cloud") drawCloud(songs);
-      $("#play").disabled = !state.current && !songs.length;
-      var liked = !!state.current && model.likes.ids.has(String(state.current.id));
-      $("#now-favorite").setAttribute("aria-pressed", String(liked));
-      $("#now-favorite").setAttribute("aria-label", liked ? "取消喜欢当前歌曲" : "喜欢当前歌曲");
-      $("#now-favorite").disabled = !catalog.canLike(state.current);
+      syncCurrentControls();
       $("#reload-liked").hidden = state.view !== "liked";
       $("#reload-liked").disabled = model.liked.loading;
       $("#liked-status").hidden = state.view !== "liked" || (!model.liked.error && !model.liked.loading && !model.likes.error);
@@ -159,9 +179,9 @@
       if (state.view === "songs") {
         $("#list-heading").textContent = "当前歌曲列表";
         $("#list-eyebrow").textContent = "播放队列";
-        $("#list-detail").textContent = state.queue.length + " 首歌曲";
+        $("#list-detail").textContent = state.query.trim() ? "找到 " + songs.length + " 首 · 共 " + state.queue.length + " 首" : state.queue.length + " 首歌曲";
         $("#empty").hidden = !!songs.length;
-        $("#empty-copy").textContent = "播放一份歌单或搜索歌曲后，这里会显示当前播放列表。";
+        if (!state.query.trim()) $("#empty-copy").textContent = "播放一份歌单或搜索歌曲后，这里会显示当前播放列表。";
       }
       $("#clear-recent").hidden = state.view !== "recent" || !getRecentTracks().list().length;
       if (state.view === "recent") {
@@ -340,6 +360,7 @@
       renderTrackRows,
       refreshTrackWindow,
       drawTracks,
+      syncSelection,
       drawAlbums,
       drawHomeLibrary,
       drawLibrary,

@@ -5,7 +5,7 @@
   var spotify = namespace._spotify || (namespace._spotify = {});
 
   function mountPlayerBar({
-    $, options, music, player, catalog, state,
+    $, options, music, player, state,
     getModel, getRoute, getRecentTracks, isLeaving,
     cover, artistLinks, buttonIcon, report, toggleLiked,
     getBrowse, getLibraryViews, getLyrics, getQueue, getComments, getListeningReport
@@ -16,7 +16,7 @@
     var playVersion = 0;
     var seeking = false, seekVersion = 0;
     var queueSource = null;
-    var playbackNoticeTimer;
+    var playbackNoticeTimer, playbackNotice = false;
 
     const playControl = $("#play"), seekControl = $("#seek");
     const elapsedLabel = $("#elapsed"), durationLabel = $("#duration");
@@ -32,15 +32,10 @@
       if (state.disposed) return;
       var code = error && (error.code || error.error);
       if (code === "CANCELLED") return;
-      var messages = {
-        PLAY_UNAVAILABLE: "这首歌曲暂时无法播放，可能需要登录或会员权限。",
-        BRIDGE_UNAVAILABLE: "原生播放服务不可用，请刷新界面或返回原版。",
-        LOAD_FAILED: "原生音频加载失败" + (Number.isInteger(error?.nativeCode) ? "（" + error.nativeCode + "）" : "") + "，请重试或选择其他歌曲。",
-        NO_RECOMMENDATIONS: "暂时没有新的推荐，请稍后点击下一首重试。",
-        TIMEOUT: "原生播放服务响应超时，请重试。"
-      };
-      report(messages[code] || "播放操作失败，请重试。" + (code ? "（" + code + "）" : ""), true);
-      if (code === "LOAD_FAILED" || !messages[code]) {
+      const message = namespace._playbackMessage(error);
+      report(message || "播放操作失败，请重试。" + (code ? "（" + code + "）" : ""), true);
+      playbackNotice = true;
+      if (code === "LOAD_FAILED" || !message) {
         root.clearTimeout(playbackNoticeTimer);
         playbackNoticeTimer = root.setTimeout(() => report(""), 3000);
       }
@@ -53,7 +48,6 @@
       $("#now-cover").innerHTML = cover(song);
       const lyrics = getLyrics();
       if (lyrics.isOpen()) lyrics.updateColors(song);
-      $("#now-favorite").disabled = !catalog.canLike(song);
     }
 
     function updatePlayback() {
@@ -88,6 +82,7 @@
       $("#volume").value = volume;
       $("#volume").style.setProperty("--fill", volume * 100 + "%");
       buttonIcon("#mute", volume ? "volume" : "mute");
+      $("#volume").setAttribute("aria-valuetext", Math.round(volume * 100) + "%");
       $("#mute").setAttribute("aria-pressed", String(!volume));
       $("#mute").setAttribute("aria-label", volume ? "静音" : "取消静音");
     }
@@ -102,6 +97,7 @@
       if (state.disposed) return;
       var previous = playbackState;
       playbackState = next;
+      if (playbackNotice && next.status === "playing" && previous.status !== "playing") report("");
       updatePlayback();
       updateTime();
       if (renderedVolume === undefined || previous.volume !== next.volume) volumeChanged();
@@ -181,10 +177,10 @@
         const lyrics = getLyrics();
         if (lyrics.isOpen()) lyrics.updateColors(null);
       }
-      if (songChanged || (queueChanged && state.view === "songs")) getLibraryViews().drawTracks();
+      if (queueChanged && state.view === "songs") getLibraryViews().drawTracks();
+      else if (songChanged) getLibraryViews().syncSelection();
       const queue = getQueue();
-      if (queueChanged) queue.draw(songChanged);
-      else if (songChanged && queue.isOpen()) queue.renderRows();
+      if (queueChanged || songChanged) queue.draw(queueChanged && songChanged);
       if (queueChanged || state.dynamic !== value.dynamic) {
         state.dynamic = value.dynamic;
         $("#shuffle").disabled = !!value.dynamic;
@@ -268,9 +264,8 @@
       nextTrack,
       playbackError,
       getPlaybackState() { return playbackState; },
-      getQueueSource() { return queueSource; },
       bumpPlayVersion() { ++playVersion; },
-      clearNoticeTimer() { root.clearTimeout(playbackNoticeTimer); },
+      clearNoticeTimer() { root.clearTimeout(playbackNoticeTimer); playbackNotice = false; },
       dispose() {
         ++playVersion;
         root.clearTimeout(playbackNoticeTimer);

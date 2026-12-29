@@ -159,7 +159,7 @@
   }
 
   function renderShell({ styles, songInfo }) {
-    return '<style>' + styles + '</style>' + `
+    return '<style>' + styles + namespace._queueUI.styles + '</style>' + `
       <div class="app">
         <header class="window-bar" data-window-drag>
           <div class="top-left">
@@ -260,7 +260,11 @@
           <aside id="comments-panel" aria-label="歌曲评论" hidden></aside>
         </div>
         <div class="right-dock is-empty" id="right-dock">
-          <aside class="queue-panel" id="queue-panel" aria-label="待播清单" hidden><div class="section-heading"><h2>待播清单</h2><button class="icon-button" id="close-queue" aria-label="关闭待播清单">${icon("close")}</button></div><p class="section-detail" id="queue-detail">选择一首歌曲开始播放</p><div id="queue-scroll" tabindex="0" aria-label="待播歌曲"><div id="queue-tracks" role="list"></div></div></aside>
+          <aside class="queue-panel" id="queue-panel" aria-label="待播清单" hidden>
+            <div class="section-heading"><h2>待播清单</h2><button class="icon-button" id="close-queue" aria-label="关闭待播清单">${icon("close")}</button></div>
+            ${namespace._queueUI.toolbar}
+            <div id="queue-scroll" tabindex="0" aria-label="待播歌曲"><div id="queue-tracks" role="list"></div></div>
+          </aside>
         </div>
         <footer class="player" aria-label="音乐播放器">
           <div class="now-playing"><button id="cover-toggle" class="cover-toggle" aria-label="打开歌词" aria-expanded="false" aria-controls="lyrics-view" title="打开歌词"><span id="now-cover">${cover(songInfo, {})}</span></button><div class="now-info"><strong id="now-title">让音乐陪着你</strong><span id="now-artist">选择一首喜欢的歌曲</span></div><button id="now-favorite" class="icon-button" aria-label="喜欢当前歌曲" aria-pressed="false" disabled>${icon("heart")}</button></div>

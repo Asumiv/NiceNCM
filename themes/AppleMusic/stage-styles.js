@@ -175,7 +175,7 @@ const appleStageStyles = `
   box-shadow:inset 1px 0 rgba(255,255,255,.08),-12px 0 38px rgba(0,0,0,.28);animation:slide .3s cubic-bezier(.2,.8,.2,1);
   color-scheme:dark;color:#f5f5f7;--sub:rgba(255,255,255,.68);--line:rgba(255,255,255,.12);--soft:rgba(255,255,255,.1);--accent:#fa586a
 }
-.am:not(.immersive)>.sheet{top:var(--float);right:var(--float);border:1px solid rgba(255,255,255,.16);border-radius:18px}
+.am:not(.immersive)>.sheet{top:50px;right:var(--float);border:1px solid rgba(255,255,255,.16);border-radius:18px}
 .am:not(.dark):not(.immersive)>.sheet{color-scheme:light;color:#1d1d1f;--sub:rgba(29,29,31,.62);--line:rgba(0,0,0,.09);--soft:rgba(0,0,0,.06);--accent:#fa233b;background:linear-gradient(150deg,rgba(255,255,255,.62),transparent),rgba(246,246,248,.82);border-color:rgba(0,0,0,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),-10px 0 32px rgba(0,0,0,.1);backdrop-filter:blur(36px) saturate(165%)}
 @keyframes slide{from{opacity:0;transform:translateX(8%)}}
 .queue-tint{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
@@ -187,7 +187,10 @@ const appleStageStyles = `
 @media(max-width:710px){.am:not(.immersive) .sheet .tabs{display:grid}}
 .sheet .tabs button{justify-content:center;font-size:.86em}
 .sheet .tabs .active{color:white;background:var(--accent)}
-.q-list{position:relative;overflow:auto;overflow-anchor:none;flex:1;padding:6px 10px 10px;scrollbar-width:thin}
+.sheet .queue-tools{--queue-radius:9px;margin:10px 16px 6px}
+@media(max-width:710px){.am:not(.immersive) .sheet .queue-tools{margin-top:0}}
+.sheet #queue-detail{padding:0 18px}
+.q-list{position:relative;overflow:auto;overflow-anchor:none;min-height:0;flex:1;padding:6px 10px 10px;scrollbar-width:thin}
 .q-list>div{position:relative}.q-list>div>button{height:4.25em;gap:12px;padding:6px 8px;position:absolute;left:0;font-size:1em;border-radius:9px}
 .q-list>div>button:after{content:"";position:absolute;bottom:0;right:8px;left:58px;height:1px;background:var(--line)}
 .q-list .cover{width:42px;height:42px;border-radius:6px}
@@ -196,6 +199,7 @@ const appleStageStyles = `
 .q-list .active{color:inherit;background:rgba(255,255,255,.08)}
 .am:not(.dark):not(.immersive) .q-list .active{background:rgba(0,0,0,.055)}
 .q-list .active>svg{margin-left:auto;color:var(--accent)}
+.q-list button:not(.active)>svg,.q-list button.active time{display:none}
 .q-list time{margin-left:auto;font-size:.86em;color:var(--sub);font-variant-numeric:tabular-nums}
 .sheet [data-queue]:active{transform:scale(.985)}
 #toast{position:absolute;bottom:calc(var(--height) + 12px)}

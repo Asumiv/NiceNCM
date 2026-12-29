@@ -4,6 +4,7 @@
 #include "cef_hooks.h"
 #include "log.h"
 #include "now_playing.h"
+#include <cstring>
 
 namespace {
 int forwards = 0, extensions = 0, services = 0;
@@ -15,7 +16,13 @@ namespace nicencm::log { void line(const wchar_t*, ...) {} }
 
 BOOL APIENTRY DllMain(HMODULE, DWORD, LPVOID);
 
-int main() {
+int main(int argc, char** argv) {
+    // A windowless client for testing the installer's automatic close timeout.
+    // Exit on our own if the test harness fails.
+    if (argc == 2 && std::strcmp(argv[1], "--wait-installer") == 0) {
+        Sleep(8000);
+        return 0;
+    }
     if (!DllMain(GetModuleHandleW(nullptr), DLL_PROCESS_ATTACH, nullptr) ||
         forwards != 1) return 33;
     if (extensions == 0 && services == 0) return 22; // Stock client.

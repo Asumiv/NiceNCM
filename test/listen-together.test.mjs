@@ -212,6 +212,48 @@ function createHarness(apiHandler) {
   return { together: NiceNCM._together, player, playerActions, apiCalls, nativeCalls, channels, FakeBroadcastChannel, emitNative, cleanup };
 }
 
+test('万首列表的普通进度不扫描队列，小窗只接收时间，换歌和缓冲及时刷新', async t => {
+  const h = createHarness();
+  t.after(h.cleanup);
+  let reads = 0;
+  const queue = Object.freeze(Array.from({ length: 10000 }, (_, i) => Object.freeze({
+    get id() { reads++; return i ? 1000 + i : 'local:private'; },
+    name: '曲目 ' + i
+  })));
+  h.player.emit({queue});
+  reads = 0;
+  for (let i = 0; i < 120; ++i) h.player.emit({playback:{current:i / 10}});
+  assert.equal(reads, 0, '未开小窗时进度更新无需读取任何队列条目');
+  await h.together.toggle();
+  const launch = h.nativeCalls.find(c => c.cmd === 'winhelper.launchWindow');
+  const token = new URL(launch.args[0]).searchParams.get('nicencm-together');
+  const popup = new h.FakeBroadcastChannel('NiceNCM.together.' + token);
+  const messages = [];
+  popup.onmessage = ({data}) => messages.push(data);
+  popup.postMessage({ action: 'ready' });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const initial = messages.filter(m => m.action === 'state').at(-1).state;
+  assert.equal(initial.queue.length, 300);
+  assert.equal(initial.queue[0].id, '1001');
+  assert.equal(initial.queue.at(-1).id, '1300');
+  messages.length = reads = 0;
+  for (let i = 0; i < 120; ++i) h.player.emit({playback:{current:12 + i / 10}});
+  assert.equal(reads, 0, '小窗播放进度不能读取队列文件或元数据');
+  assert.equal(messages.length, 12);
+  assert.ok(messages.every(m => m.action === 'progress' && !m.queue && !m.state));
+  assert.equal(messages.at(-1).current, 23);
+  h.player.emit({ playback:{current:23.5, seekVersion:1} });
+  assert.equal(messages.at(-1).current, 23.5, '同一秒内主动跳转仍立即同步');
+  h.player.emit({ playback:{buffering:true} });
+  assert.equal(messages.at(-1).state.playback.buffering, true);
+  assert.ok(reads < 1000, '小窗只读取需要显示的前 300 首在线歌曲');
+  h.player.emit({ queue:[queue[35], queue[10]] });
+  assert.deepEqual(messages.at(-1).state.queue.map(item => item.id), ['1035', '1010']);
+  h.player.emit({song:queue[35], playback:{current:0,buffering:false}});
+  assert.equal(messages.at(-1).state.playback.id, '1035');
+  popup.close();
+});
+
 test('parseInviteInput 支持分享链接、文案提取、双重编码、键值对与短链识别', () => {
   const h = createHarness();
   try {

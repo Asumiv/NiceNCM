@@ -236,6 +236,57 @@ function failNativeLoads(env, count) {
   return failed;
 }
 
+test('缓存查询不阻塞播放，同曲重试、切歌和停止后忽略旧查询，保留原生加载结果', async () => {
+  const env = await boot();
+  const { playback, audioCache } = env.window.NiceNCM.sdk;
+  const channel = env.window.channel, call = channel.call, probes = [];
+  channel.call = (name, cb, args) => {
+    if (name !== 'storage.queryNewCacheTrack') return call(name, cb, args);
+    probes.push(cached => cb({ ...args[0], cached }));
+  };
+  failNativeLoads(env, 1);
+  const started = await playback.play(101);
+  assert.equal(started.status, 'playing');
+  assert.equal(audioCache.getState().cacheErrors, 0, '开始播放无需等到查询超时');
+  assert.equal(probes.length, 2);
+  probes[1]('100');
+  await env.settle();
+  probes[0](2);
+  await env.settle();
+  const first = playback.getState().audioCache;
+  assert.equal(first.cachePercent, 100);
+  assert.equal(first.cacheComplete, true);
+  assert.equal(first.openWholeCached, false);
+  assert.equal(first.preloadWholeCached, false);
+  assert.ok(Object.isFrozen(first));
+  await playback.play(102);
+  await playback.play(103);
+  probes[2](100);
+  await env.settle();
+  assert.equal(playback.getState().audioCache.cachePercent, null);
+  await playback.stop();
+  probes[3](100);
+  await env.settle();
+  assert.equal(playback.getState().audioCache, null);
+});
+
+test('先到的缓存信息不会被加载回调覆盖，缓存接口异常仍能播放', async () => {
+  const env = await boot();
+  const { playback, audioCache } = env.window.NiceNCM.sdk;
+  const channel = env.window.channel, call = channel.call;
+  channel.call = (name, cb, args) => {
+    if (name !== 'storage.queryNewCacheTrack') return call(name, cb, args);
+    if (args[0].songId === '102') throw new Error('cache unavailable');
+    cb({ ...args[0], cached: 43 });
+  };
+  const first = await playback.play(101);
+  assert.equal(first.audioCache.cachePercent, 43);
+  assert.equal(first.audioCache.openWholeCached, false);
+  assert.equal((await playback.play(102)).status, 'playing');
+  assert.equal(audioCache.getState().cacheErrors, 1);
+  await playback.stop();
+});
+
 test('原生加载失败后刷新在线地址，保留音质和续播位置，不发布中途错误或结束事件', async () => {
   const api = createApi(), levels = [];
   const env = await boot({ async api(path, params) {
@@ -1260,6 +1311,45 @@ test('队列拖动保留正在播放的歌曲，随机模式下只调整临时�
   await session.dispose();
 });
 
+test('错误的播放参数不会打乱原队列、待播歌曲或动态续接', async () => {
+  const env = await boot();
+  const player = env.window.NiceNCM.sdk.player.createSession();
+  await player.play(songCopy(101), { queue: [songCopy(101)], source: 'roaming', loadMore: async () => [songCopy(103)] });
+  player.insertNext(songCopy(102));
+  const before = player.getState(), revision = player.getRevision();
+  for (const options of [
+    {queue:[songCopy(103), {id:0}], source:'other', shuffle:true},
+    {queue:{}, source:'other'},
+    {queue:[songCopy(103)], startPosition:Infinity},
+    {queue:[songCopy(103)], startPosition:-1}
+  ]) await assert.rejects(player.play(songCopy(103), options));
+  assert.equal(player.getState().queue, before.queue);
+  assert.equal(player.getState().source, 'roaming');
+  assert.equal(player.getState().dynamic, true);
+  assert.equal(player.getRevision(), revision);
+  assert.equal((await player.next()).song.id, 102);
+  assert.equal((await player.next()).song.id, 103);
+  await player.dispose();
+});
+
+test('手动点播插入的下一首后继续前进，切歌失败保留下一首优先级', async () => {
+  const env = await boot();
+  const player = env.window.NiceNCM.sdk.player.createSession();
+  await player.play(songCopy(101), { queue: [songCopy(101), songCopy(102)] });
+  player.setRepeatOne(true);
+  player.insertNext(songCopy(103));
+  const channel = env.window.channel, call = channel.call;
+  channel.call = (name, cb, args) => name === 'audioplayer.stop' ? cb({ code: 1 }) : call(name, cb, args);
+  await assert.rejects(player.next(), { code: 'STOP_FAILED' });
+  channel.call = call;
+  assert.equal((await player.next({ ended: true })).song.id, 103);
+  await player.play(songCopy(101));
+  player.insertNext(songCopy(103));
+  await player.play(songCopy(103));
+  assert.equal((await player.next()).song.id, 102);
+  await player.dispose();
+});
+
 test('在线歌单搜索分页独立于歌单内筛选，不把歌单加入播放队列', async () => {
   const fallback = createApi();
   const env = await boot({ api: (path, params) => {
@@ -1973,7 +2063,8 @@ test('读取喜欢歌曲 ID 绕过短期索引缓存，能及时同步其他主�
 });
 
 function appleThemeSource() {
-  return ['library.js', 'theme.js'].map(file => readFileSync(new URL('../themes/AppleMusic/' + file, import.meta.url), 'utf8')).join('\n');
+  return ['src/sdk/presentation.js', 'src/ui/queue.js', 'themes/AppleMusic/library.js', 'themes/AppleMusic/theme.js']
+    .map(file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')).join('\n');
 }
 test('Apple Music 主题在已有喜欢快照时启动即同步，进入喜欢页时也会触发刷新', async () => {
   const source = appleThemeSource();

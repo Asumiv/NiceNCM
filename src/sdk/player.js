@@ -26,6 +26,19 @@
     var previousVolume = Number.isFinite(options.previousVolume) && options.previousVolume > 0 && options.previousVolume <= 1
       ? options.previousVolume : nativeState.volume || 0.7;
     var restoredPosition = null, resumeAt = 0, revision = 0;
+    const queueDetails = new WeakMap();
+    const ownedSongs = new WeakSet();
+    // A queue is immutable. Build its lookup once for repeated next/previous
+    // operations and reuse it for the saved shuffle permutation.
+    function details() {
+      if (!queueDetails.has(queue)) {
+        const indices = new Map();
+        queue.forEach((item, index) => indices.set(String(item.id), index));
+        queueDetails.set(queue, { indices });
+      }
+      return queueDetails.get(queue);
+    }
+    function indexOfId(id) { return details().indices.get(String(id)) ?? -1; }
     function snapshot() {
       var state = restoredPosition !== null && song ? Object.freeze(Object.assign({}, nativeState, {
         songId: String(song.id), playId: null, status: "paused", current: restoredPosition,
@@ -59,6 +72,7 @@
     }
     function check() { if (disposed) throw new Error("Player session is disposed"); }
     function cloneSong(value) {
+      if (ownedSongs.has(value)) return value;
       if (!value || (!/^[1-9]\d*$/.test(String(value.id)) && !(namespace.sdk.localMusic && namespace.sdk.localMusic.isLocal(value)))) throw new TypeError("song requires a positive integer id");
       if (typeof value.id === "number" && !Number.isSafeInteger(value.id)) throw new TypeError("song id must be a safe integer or string");
       // Clone input once; progress snapshots retain stable song/queue references.
@@ -68,7 +82,9 @@
       }
       var result = JSON.parse(JSON.stringify(value));
       if (!result.name) result.name = "歌曲 " + result.id;
-      return freeze(result);
+      freeze(result);
+      ownedSongs.add(result);
+      return result;
     }
     function uniqueSongs(items) {
       if (!Array.isArray(items)) throw new TypeError("queue must be an array");
@@ -84,8 +100,7 @@
       }
       return result;
     }
-    function replaceQueue(items) {
-      var ordered = uniqueSongs(items);
+    function replaceQueue(ordered) {
       canonicalQueue = Object.freeze(ordered);
       queue = Object.freeze(shuffle ? shuffled(ordered) : ordered);
     }
@@ -138,8 +153,10 @@
     async function play(value, settings) {
       check(); settings = settings || {};
       if (options.canPlay && !options.canPlay()) return snapshot();
-      ++revision;
       if (settings.source != null && typeof settings.source !== "string") throw new TypeError("source must be a string");
+      if (settings.startPosition !== undefined && (!Number.isFinite(settings.startPosition) ||
+          settings.startPosition < 0 || settings.startPosition > Number.MAX_SAFE_INTEGER))
+        throw new RangeError("invalid startPosition");
       if (settings.level !== undefined && !/^(standard|exhigh|lossless|hires|jyeffect|vivid|jymaster|sky)$/.test(settings.level))
         throw new TypeError("unsupported audio level");
       var selected = cloneSong(value);
@@ -147,28 +164,33 @@
         throw new TypeError("loadMore must be a function");
       if (settings.shuffle !== undefined && typeof settings.shuffle !== "boolean")
         throw new TypeError("shuffle must be boolean");
+      // Validate the entire incoming queue before mutating the live session.
+      const ordered = settings.queue == null ? null : uniqueSongs(settings.queue);
+      ++revision;
       const oldHandle = playback.getState().playId;
       if (!previousSelection || previousSelection.handle !== oldHandle) {
         previousSelection = oldHandle ? { handle: oldHandle, song, queue, canonicalQueue, source,
           loadMore, shuffle, nextSongId, resumeAt } : null;
       }
-      if (settings.queue) {
-        nextSongId = null;
+      // Clicking the queued "play next" song consumes its one-time override.
+      if (ordered || String(selected.id) === nextSongId) nextSongId = null;
+      if (ordered) {
         source = settings.source || null; loadMore = settings.loadMore || null;
         shuffle = loadMore ? false : (settings.shuffle ?? shuffle);
-        replaceQueue(settings.queue);
+        replaceQueue(ordered);
       } else if (settings.shuffle !== undefined) setShuffle(settings.shuffle);
-      if (!queue.some(function (item) { return String(item.id) === String(selected.id); })) {
+      const queued = queue[indexOfId(selected.id)];
+      if (!queued) {
         canonicalQueue = Object.freeze(canonicalQueue.concat([selected]));
         queue = Object.freeze(queue.concat([selected]));
       }
-      song = queue.find(function (item) { return String(item.id) === String(selected.id); });
+      song = queued || selected;
       var previousRestored = restoredPosition;
       restoredPosition = null; resumeAt = settings.startPosition || 0;
       var current = ++version; loading = true; publish();
       try {
         if (options.preparePlayback) await options.preparePlayback();
-        if (disposed || current !== version) throw new Error("Playback was cancelled");
+        if (disposed || current !== version) throw Object.assign(new Error("Playback was cancelled"), { code: "CANCELLED" });
         await playback.play(song.localPath ? song : song.id, {
           level: settings.level || options.defaultLevel || "standard", startPosition: resumeAt,
           source, repeatOne, shuffle
@@ -202,11 +224,11 @@
       check(); settings = settings || {};
       if (!queue.length) return snapshot();
       if (nextSongId) {
-        var queuedNext = queue.find(function (item) { return String(item.id) === nextSongId; });
-        nextSongId = null;
+        var queuedNext = queue[indexOfId(nextSongId)];
         if (queuedNext) return play(queuedNext);
+        nextSongId = null;
       }
-      var index = queue.findIndex(function (item) { return song && String(item.id) === String(song.id); });
+      var index = indexOfId(song?.id);
       if (settings.ended && repeatOne && song) return play(song);
       if (index === queue.length - 1 && loadMore) {
         if (advancing && advancing.version === version) return advancing.job;
@@ -227,7 +249,7 @@
             items = items.items;
           }
           append(items, expectedSource);
-          var currentIndex = queue.findIndex(function (item) { return song && String(item.id) === String(song.id); });
+          var currentIndex = indexOfId(song?.id);
           if (currentIndex >= 0 && currentIndex + 1 < queue.length) return play(queue[currentIndex + 1]);
           if (currentIndex < 0 && index + 1 < queue.length) return play(queue[index + 1]);
           if (!loadMore) return settings.ended ? snapshot() : play(queue[0]);
@@ -244,8 +266,8 @@
       check();
       if (restartCurrent && snapshot().playback.current > 3) return seek(0);
       if (!queue.length) return snapshot();
-      var index = queue.findIndex(function (item) { return song && String(item.id) === String(song.id); });
-      var previousIndex = (index - 1 + queue.length) % queue.length;
+      var index = indexOfId(song?.id);
+      var previousIndex = index <= 0 ? queue.length - 1 : index - 1;
       return play(queue[previousIndex]);
     }
     function setShuffle(value) {
@@ -273,18 +295,32 @@
       source = typeof saved.source === "string" ? saved.source : null;
       loadMore = ["roaming", "heartmode"].includes(source) ? recommendationLoader(source) : null;
       shuffle = !loadMore && saved.shuffle === true; repeatOne = saved.repeatOne === true;
-      canonicalQueue = Object.freeze(uniqueSongs(saved.queue || []));
-      // Persisted queues already contain the order that was active when they were saved.
-      // Keep it intact so restoring shuffle does not silently generate a new sequence.
-      queue = Object.freeze(Array.from(canonicalQueue));
-      song = queue.find(function (item) { return String(item.id) === String(saved.songId); }) || null;
+      queue = Object.freeze(uniqueSongs(saved.queue || []));
+      canonicalQueue = queue;
+      // Never reshuffle on restore. The optional permutation also lets users
+      // turn shuffle off after restarting and recover the original order.
+      const order = saved.canonicalOrder;
+      if (shuffle && Array.isArray(order) && order.length === queue.length &&
+          !order.includes(undefined) && order.every(i => Number.isInteger(i) && i >= 0 && i < queue.length) &&
+          new Set(order).size === queue.length) {
+        canonicalQueue = Object.freeze(order.map(i => queue[i]));
+      }
+      song = queue[indexOfId(saved.songId)] || null;
       restoredPosition = song ? Math.max(0, Number(saved.position) || 0) : null;
       resumeAt = restoredPosition || 0;
       publish(); return snapshot();
     }
-    function exportState() { return { version: 1, queue: queue, songId: song ? String(song.id) : null,
-      source: source, shuffle: shuffle, repeatOne: repeatOne,
-      position: restoredPosition !== null ? restoredPosition : resumeAt }; }
+    function exportState() {
+      const saved = { version: 1, queue: queue, songId: song ? String(song.id) : null,
+        source: source, shuffle: shuffle, repeatOne: repeatOne,
+        position: restoredPosition !== null ? restoredPosition : resumeAt };
+      if (shuffle) {
+        const info = details();
+        if (!info.order) info.order = Object.freeze(canonicalQueue.map(item => info.indices.get(String(item.id))));
+        saved.canonicalOrder = info.order;
+      }
+      return saved;
+    }
     async function setVolume(value) { check(); await playback.setVolume(value); if (value > 0) previousVolume = value; return snapshot(); }
     function toggleMute() { check(); return setVolume(nativeState.volume ? 0 : previousVolume); }
     async function systemAction(action, position) {

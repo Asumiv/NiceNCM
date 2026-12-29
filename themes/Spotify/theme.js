@@ -167,7 +167,7 @@
     });
 
     playerBar = spotify.mountPlayerBar({
-      $, options, music, player, catalog, state,
+      $, options, music, player, state,
       getModel: () => model,
       getRoute: () => route,
       getRecentTracks: () => recentTracks,
@@ -199,7 +199,7 @@
     });
 
     queue = spotify.mountQueue({
-      shadow, $, doc, state, player, trackCopy, selected, comments,
+      shadow, $, doc, state, player, trackCopy, comments,
       isLyricsOpen: () => lyrics.isOpen(),
       closeLyrics: () => lyrics.toggle(false)
     });
@@ -261,6 +261,7 @@
       const owner = String(model.account?.userId || "guest");
       if (recentOwner === owner) return;
       if ($("#recent-dialog").open) $("#recent-dialog").close();
+      if (queue.isOpen()) queue.toggle(false);
       comments.reset();
       recentOwner = owner;
       listeningReport.setOwner(owner);
@@ -431,7 +432,7 @@
       if (data.moreAlbums !== undefined) return catalog.load("artistAlbums", route.id, true);
       if (data.follow) return browse.toggleFollow(data.follow, button.getAttribute("aria-pressed") !== "true");
       if (data.view) return visit(data.view);
-      if (data.play) playerBar.playSong(libraryViews.findSong(data.play), libraryViews.visibleSongs());
+      if (data.play) playerBar.playSong(libraryViews.findSong(data.play), state.view === "songs" ? undefined : libraryViews.visibleSongs());
       if (data.queuePlay) playerBar.playSong(state.queue.find(item => String(item.id) === data.queuePlay));
       if (data.like) toggleLiked(libraryViews.findSong(data.like));
       if (data.playlist) visit("playlist", data.playlist, "playlist", data.playlistName);
