@@ -9,9 +9,65 @@
     getPrefs, getRecentTracks, catalog, browse, searchPagination, createdPagination,
     subscribedPagination, cover, trackCopy, playlistCard, selected, readList, refreshData
   }) {
-    const { recommendationModes, icon, escape, entityLink, libraryMessage, cloudBytes } = spotify;
-    const { album, time } = options.sdk.presentation;
+    const { recommendationModes, icon, escape, entityLink, libraryMessage, cloudBytes, year } = spotify;
+    const { album, artists, time } = options.sdk.presentation;
     var renderedSongs = [], trackWindow = "", trackFrame = null;
+    let batchMode = false;
+    const selectedIds = new Set();
+
+    function syncBatchBar() {
+      const bar = $("#batch-bar"), toggleBtn = $("#batch-toggle");
+      const songs = renderedSongs;
+      const showToggle = songs.length > 0 && !$(".track-section").hidden;
+      if (toggleBtn) {
+        toggleBtn.hidden = !showToggle;
+        toggleBtn.setAttribute("aria-pressed", String(batchMode));
+        toggleBtn.textContent = batchMode ? "完成多选" : "多选";
+      }
+      if (!bar) return;
+      bar.hidden = !batchMode || !showToggle;
+      if (bar.hidden) return;
+      const model = getModel();
+      const count = selectedIds.size;
+      $("#batch-count").textContent = "已选 " + count + " / " + songs.length + " 首";
+      $("#batch-all").textContent = count > 0 && count === songs.length ? "取消全选" : "全选";
+      $("#batch-next").disabled = !count;
+      const verified = model.verified && typeof catalog.editTracks === "function";
+      $("#batch-add").hidden = !verified;
+      $("#batch-add").disabled = !count;
+      const plMeta = state.view === "playlist" && model.playlist.key === String(state.playlistId) ? model.playlist.meta : null;
+      const ownsPl = !!plMeta && catalog.owns(plMeta) && Number(plMeta.specialType) !== 5;
+      $("#batch-remove").hidden = !(verified && ownsPl);
+      $("#batch-remove").disabled = !count;
+      $("#batch-delete-cloud").hidden = !(state.view === "cloud" && model.verified && typeof catalog.deleteCloudSongs === "function");
+      $("#batch-delete-cloud").disabled = !count;
+    }
+
+    function setBatchMode(next) {
+      batchMode = !!next;
+      selectedIds.clear();
+      renderTrackRows(renderedSongs, true);
+      syncBatchBar();
+    }
+
+    function toggleSelect(songId) {
+      const id = String(songId);
+      if (selectedIds.has(id)) selectedIds.delete(id);
+      else selectedIds.add(id);
+      renderTrackRows(renderedSongs, true);
+      syncBatchBar();
+    }
+
+    function toggleSelectAll() {
+      if (selectedIds.size === renderedSongs.length) selectedIds.clear();
+      else for (const s of renderedSongs) selectedIds.add(String(s.id));
+      renderTrackRows(renderedSongs, true);
+      syncBatchBar();
+    }
+
+    function getSelectedSongs() {
+      return renderedSongs.filter(s => selectedIds.has(String(s.id)));
+    }
 
     function cloudFile(file) {
       if (state.view !== "cloud" || !file) return "";
@@ -88,9 +144,13 @@
         var index = start + offset;
         var key = String(song.id);
         var liked = model.likes.ids.has(key);
-        return '<tr aria-rowindex="' + (index + 2) + '" data-song="' + escape(song.id) + '" class="' + (selected(song) ? "current" : "") + '">' +
-          '<td class="track-index">' + (selected(song) ? icon("music") : String(index + 1).padStart(2, "0")) + '</td>' +
-          '<td><div class="track-button">' + trackCopy(song, "play", state.view === "dailyPlus" && model.dailyPlus.meta?.reasons?.[key]) + '<span class="row-play">' + icon("play") + '</span></div></td>' +
+        var checked = batchMode && selectedIds.has(key);
+        var lead = batchMode
+          ? '<button type="button" class="batch-check" data-batch-pick="' + escape(song.id) + '" aria-checked="' + checked + '" aria-label="选择 ' + escape(song.name) + '">' + (checked ? '✓' : '') + '</button>'
+          : (selected(song) ? icon("music") : String(index + 1).padStart(2, "0"));
+        return '<tr aria-rowindex="' + (index + 2) + '" data-song="' + escape(song.id) + '" class="' + (selected(song) ? "current" : "") + (checked ? " batch-selected" : "") + '">' +
+          '<td class="track-index">' + lead + '</td>' +
+          '<td><div class="track-button">' + trackCopy(song, batchMode ? "batch-pick" : "play", state.view === "dailyPlus" && model.dailyPlus.meta?.reasons?.[key]) + '<span class="row-play">' + icon("play") + '</span></div></td>' +
           '<td class="album-column">' + entityLink("album", album(song), "—") + cloudFile(song.cloud) + '</td>' +
           '<td class="time-column">' + time((song.dt || song.duration || 0) / 1000) + '</td>' +
           '<td><button class="icon-button favorite" data-like="' + escape(song.id) + '" aria-pressed="' + liked + '" aria-label="' +
@@ -223,7 +283,7 @@
       const plMeta = state.view === "playlist" && model.playlist.key === String(state.playlistId) ? model.playlist.meta : null;
       const ownsPl = !!plMeta && catalog.owns(plMeta);
       const isLikedPl = !!plMeta && Number(plMeta.specialType) === 5;
-      const subBtn = $("#subscribe-playlist"), delBtn = $("#delete-playlist");
+      const subBtn = $("#subscribe-playlist"), delBtn = $("#delete-playlist"), editBtn = $("#edit-playlist");
       if (subBtn) {
         const canSub = state.view === "playlist" && model.verified && !!plMeta && !ownsPl && typeof catalog.setPlaylistSubscribed === "function";
         const isSub = !!(plMeta?.subscribed || model.subscribed.items.some(item => String(item.id) === String(plMeta?.id)));
@@ -231,9 +291,23 @@
         subBtn.setAttribute("aria-pressed", String(isSub));
         subBtn.textContent = isSub ? "已收藏" : "收藏歌单";
       }
+      if (editBtn) {
+        editBtn.hidden = !(state.view === "playlist" && model.verified && ownsPl && !isLikedPl && typeof catalog.updatePlaylist === "function");
+      }
       if (delBtn) {
         delBtn.hidden = !(state.view === "playlist" && model.verified && ownsPl && !isLikedPl && typeof catalog.removePlaylist === "function");
       }
+      const roamBar = $("#roaming-modes");
+      if (roamBar) {
+        roamBar.hidden = state.view !== "roaming";
+        if (!roamBar.hidden) {
+          const activeMode = model.roaming?.meta?.mode || "DEFAULT";
+          roamBar.querySelectorAll("[data-roaming-mode]").forEach(btn => {
+            btn.setAttribute("aria-pressed", String(btn.dataset.roamingMode === activeMode));
+          });
+        }
+      }
+      syncBatchBar();
       if (rec) {
         $("#list-heading").textContent = mode.title;
         $("#list-eyebrow").textContent = "为你推荐";
@@ -266,6 +340,74 @@
       $("#home-recommendation-status").textContent = model.recommended.error ? model.recommended.items.length ? "推荐歌单更新失败，已显示上次的内容。" : "推荐歌单加载失败，请点击刷新重试。" : model.recommended.loading ? model.recommended.items.length ? "正在更新推荐歌单…" : "正在加载推荐歌单…" : model.recommended.items.length ? "" : "暂无推荐歌单。";
       $("#home-recommendation-status").hidden = !$("#home-recommendation-status").textContent;
       $("#refresh-home-playlists").disabled = model.recommended.loading;
+      drawToplists();
+    }
+
+    function drawToplists() {
+      const section = $("#home-toplists-section"), grid = $("#home-toplists-grid");
+      if (!section || !grid) return;
+      const data = getModel().toplists || { items: [], loading: false };
+      const items = data.items.slice(0, 12);
+      section.hidden = !items.length;
+      if (!items.length) return;
+      grid.innerHTML = items.map(item =>
+        '<button class="album-card" data-playlist="' + escape(item.id) + '" data-playlist-name="' + escape(item.name) + '" aria-label="打开榜单 ' + escape(item.name) + '">' +
+        '<span class="album-art">' + cover({ al: { picUrl: item.coverImgUrl } }) + '<span class="album-play">' + icon("arrow") + '</span></span>' +
+        '<strong>' + escape(item.name) + '</strong>' +
+        (item.updateFrequency ? '<small>' + escape(item.updateFrequency) + '</small>' : '') + '</button>'
+      ).join("");
+      const btn = $("#refresh-toplists");
+      if (btn) btn.disabled = !!data.loading;
+    }
+
+    function drawFollowedArtists() {
+      const grid = $("#followed-artists-grid");
+      if (!grid) return;
+      const data = getModel().followedArtists || { items: [], loading: false, loaded: false, error: null, more: false };
+      const query = state.view === "followedArtists" ? state.query.toLocaleLowerCase().trim() : "";
+      const items = data.items.filter(item => !query || String(item.name || "").toLocaleLowerCase().includes(query));
+      $("#followed-artists-detail").textContent = "已载入 " + data.items.length + " 位歌手" + (query ? " · 匹配 " + items.length + " 位" : "");
+      const status = data.error ? libraryMessage(data.error, "关注的歌手加载失败，请点击刷新重试。")
+        : data.loading ? "正在读取关注的歌手…"
+        : !data.loaded ? "正在读取关注的歌手…"
+        : !items.length ? (query ? "没有找到匹配的歌手。" : "还没有关注的歌手。") : "";
+      $("#followed-artists-status").textContent = status;
+      $("#followed-artists-status").hidden = !status;
+      grid.innerHTML = items.map(item =>
+        '<button class="album-card" data-artist="' + escape(item.id) + '" title="' + escape(item.name) + '">' +
+        '<span class="album-art">' + cover({ al: { picUrl: item.picUrl || item.img1v1Url } }) + '</span>' +
+        '<strong>' + escape(item.name) + '</strong><small>' +
+        [item.albumSize != null && item.albumSize + ' 张专辑', item.mvSize ? item.mvSize + ' 个 MV' : ''].filter(Boolean).join(' · ') + '</small></button>'
+      ).join("");
+      $("#reload-followed-artists").disabled = !!data.loading;
+      const more = $("#more-followed-artists");
+      more.hidden = !data.more || !!query;
+      more.disabled = !!data.loading;
+    }
+
+    function drawSubscribedAlbums() {
+      const grid = $("#subscribed-albums-grid");
+      if (!grid) return;
+      const data = getModel().subscribedAlbums || { items: [], loading: false, loaded: false, error: null, more: false };
+      const query = state.view === "subscribedAlbums" ? state.query.toLocaleLowerCase().trim() : "";
+      const items = data.items.filter(item => !query || [item.name, item.artist?.name, artists(item)].some(s => String(s || "").toLocaleLowerCase().includes(query)));
+      $("#subscribed-albums-detail").textContent = "已载入 " + data.items.length + " 张专辑" + (query ? " · 匹配 " + items.length + " 张" : "");
+      const status = data.error ? libraryMessage(data.error, "收藏的专辑加载失败，请点击刷新重试。")
+        : data.loading ? "正在读取收藏的专辑…"
+        : !data.loaded ? "正在读取收藏的专辑…"
+        : !items.length ? (query ? "没有找到匹配的专辑。" : "还没有收藏的专辑。") : "";
+      $("#subscribed-albums-status").textContent = status;
+      $("#subscribed-albums-status").hidden = !status;
+      grid.innerHTML = items.map(item => {
+        const sub = [year(item), item.artist?.name || artists(item)].filter(Boolean).join(" · ");
+        return '<button class="album-card" data-album="' + escape(item.id) + '" title="' + escape(item.name) + '">' +
+          '<span class="album-art">' + cover({ al: { picUrl: item.picUrl } }) + '</span>' +
+          '<strong>' + escape(item.name) + '</strong><small>' + escape(sub) + '</small></button>';
+      }).join("");
+      $("#reload-subscribed-albums").disabled = !!data.loading;
+      const more = $("#more-subscribed-albums");
+      more.hidden = !data.more || !!query;
+      more.disabled = !!data.loading;
     }
 
     function markPlaylist() {
@@ -362,6 +504,13 @@
       drawTracks,
       syncSelection,
       drawAlbums,
+      drawToplists,
+      drawFollowedArtists,
+      drawSubscribedAlbums,
+      setBatchMode,
+      toggleSelect,
+      toggleSelectAll,
+      getSelectedSongs,
       drawHomeLibrary,
       drawLibrary,
       drawSubscribed,

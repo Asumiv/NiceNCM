@@ -35,7 +35,8 @@
     function themeCardsMarkup() {
       const registered = typeof app.themes?.describe === 'function' ? app.themes.describe() : [
         { id: 'spotify', name: 'Spotify', description: 'Spotify 风格的界面', builtin: true, hasSettings: true },
-        { id: 'apple', name: 'Apple Music', description: 'Apple Music 风格的界面', builtin: true, hasSettings: true }
+        { id: 'apple', name: 'Apple Music', description: 'Apple Music 风格的界面', builtin: true, hasSettings: true },
+        { id: 'youtube', name: 'YouTube Music', description: 'YouTube Music 风格的界面', builtin: true, hasSettings: true }
       ];
       return preview('original', '网易云原版', '官方默认界面', { builtin: true, hasSettings: false }) +
         registered.map(item => preview(item.id, item.name, item.description, item)).join('');
@@ -66,7 +67,7 @@
       #cc-close { margin-left:auto; background:var(--track); width:30px; height:30px }
       .cc-body { overflow:auto; padding:0 2px 20px; scrollbar-width:thin; flex:1; min-height:0 }
       .cc-body p { color:var(--dim); font-size:13px; margin:0 0 15px }
-      .cc-pair { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-bottom:12px }
+      .cc-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:8px }
       .cc-card { position:relative; display:flex; flex-direction:column; min-width:0; border-radius:13px; border:1px solid var(--line); background:var(--card); overflow:hidden; transition:border-color .15s,box-shadow .15s,background-color .15s }
       .cc-card[data-active=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--tint) }
       .cc-card:has(.cc-theme:not([aria-disabled=true]):hover) { background:var(--tint); border-color:var(--accent) }
@@ -76,7 +77,7 @@
       #control-center .cc-theme[aria-disabled=true] { cursor:default }
       #control-center .cc-theme[aria-busy=true] { cursor:wait }
       #control-center .cc-theme:focus-visible { background:none }
-      .cc-art { position:relative; display:grid; place-items:end center; height:102px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
+      .cc-art { position:relative; display:grid; place-items:end center; height:82px; background:linear-gradient(130deg,#ffbea3,#ec4764); overflow:hidden }
       .cc-custom .cc-art { background:linear-gradient(130deg,#6c8cff,#a259ff) }
       .cc-custom-tag { position:absolute; top:8px; right:8px; padding:2px 7px; border-radius:99px; font-size:10.5px; font-weight:600; color:#fff; background:#0000004d; backdrop-filter:blur(6px) }
       .cc-import-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
@@ -86,6 +87,14 @@
       #cc-custom-css:focus { border-color:var(--accent) }
       .cc-css-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
       #cc-css-status { font-size:12px; color:var(--dim); margin-left:auto }
+      .cc-backup-checks { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); gap:8px; margin:10px 0 12px }
+      .cc-backup-item { display:flex; align-items:flex-start; gap:8px; padding:8px 10px; border-radius:9px; background:var(--card); border:1px solid var(--line); cursor:pointer }
+      .cc-backup-item input { accent-color:var(--accent); margin:3px 0 0; flex:none }
+      .cc-backup-item span { display:flex; flex-direction:column; gap:1px; min-width:0 }
+      .cc-backup-item strong { font-size:13px; font-weight:600 }
+      .cc-backup-item small { font-size:11.5px; color:var(--dim); line-height:1.35 }
+      .cc-backup-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+      #cc-backup-status { font-size:12px; color:var(--dim); margin-left:auto }
       #cc-page-themes:not([hidden]) { height:100%; display:flex; flex-direction:column }
       #cc-page-themes .cc-line { margin:auto 0 0; padding-top:12px }
       .cc-apple .cc-art { background:linear-gradient(135deg,#ffd9df,#fa3657) }
@@ -94,16 +103,20 @@
       .cc-apple .cc-mock b::after { content:""; display:block; position:relative; left:118%; top:22%; height:12%; background:#333; box-shadow:0 13px #fa3657; border-radius:2px }
       .cc-apple .cc-mock em { display:none }
       .cc-spotify .cc-art { background:linear-gradient(130deg,#77e4ae,#127a67) }
+      .cc-youtube .cc-art { background:linear-gradient(135deg,#ff385c,#b80024 58%,#1e080d) }
       .cc-mock { width:82%; height:84%; display:flex; overflow:hidden; background:#fff; border-radius:8px 8px 0 0; box-shadow:0 4px 18px #0003; gap:6%; padding:10px 8px 0 }
       .cc-spotify .cc-mock { background:#121415 }
+      .cc-youtube .cc-mock { background:#08080a; box-shadow:0 4px 18px #0007, inset 0 -2px 0 #ff0033 }
       .cc-mock i { width:24%; background:repeating-linear-gradient(#a2a4af55 0 4px,transparent 4px 12px); border-radius:2px }
+      .cc-youtube .cc-mock i { width:16%; background:repeating-linear-gradient(#ffffff38 0 4px,transparent 4px 11px) }
       .cc-mock-content { flex:1 }
       .cc-mock b { display:block; height:40%; background:linear-gradient(110deg,#fe667b,#ffbc89); border-radius:5px; margin-bottom:9px }
       .cc-spotify .cc-mock b { background:linear-gradient(110deg,#426866,#1d3434) }
+      .cc-youtube .cc-mock b { background:linear-gradient(110deg,#ff0033,#4a101d 68%,#1f1f24) }
       .cc-mock em { display:inline-block; width:30%; aspect-ratio:1; border-radius:4px; background:linear-gradient(45deg,#7c5ba2,#f1c5a9) }
       .cc-mock em+em { margin-left:5%; background:linear-gradient(45deg,#225166,#91c6cc) }
       .cc-mock em:last-child { background:linear-gradient(45deg,#b5525d,#ffce82) }
-      .cc-name { flex:1; padding:12px 13px 13px; display:flex; flex-direction:column; justify-content:space-between; gap:10px }
+      .cc-name { flex:1; padding:9px 13px 10px; display:flex; flex-direction:column; justify-content:space-between; gap:5px }
       .cc-head { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:22px }
       .cc-foot { display:flex; align-items:center; min-height:26px }
       .cc-desc { font-size:12px; color:var(--dim); font-weight:400; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -163,6 +176,10 @@
       #mini-reset, #dl-reset { flex:none; border-radius:8px; padding:6px 13px; font-size:12.5px }
       .cc-stepper { display:flex; align-items:center; gap:6px; flex:none }
       .cc-stepper button { border-radius:8px; padding:5px 11px; font-size:12.5px }
+      .cc-dl-select { padding:5px 9px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:inherit; font:inherit; font-size:12.5px; outline:none }
+      .cc-dl-select:focus { border-color:var(--accent) }
+      .cc-color-pick { display:flex; align-items:center; gap:6px; flex:none }
+      .cc-color-pick input[type=color] { width:30px; height:26px; padding:1px; border:1px solid var(--line); border-radius:6px; background:var(--card); cursor:pointer }
       #cc-global-hotkeys-box { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:12px; margin-bottom:16px }
       #cc-global-hotkeys-box button { gap:10px; padding:12px 14px; background:var(--track); border:1px solid var(--line); border-radius:12px }
       #cc-global-hotkeys-box button::after { flex:none }
@@ -196,7 +213,7 @@
       #cc-page-shortcuts button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
       .cc-body.cc-shortcuts-open { padding-bottom:4px }
       .cc-shortcuts-open #cc-error { margin:3px 2px 0 }
-      .cc-shortcuts-open #cc-error:empty { display:none }
+      #cc-error:empty { display:none }
       #cc-error { color:var(--accent) }
       #control-center .update { border:0; padding:0; margin:0 }
       #control-center .update .row { padding:20px; gap:12px; flex-wrap:wrap; background:var(--track); border-radius:12px; margin-bottom:16px }
@@ -297,7 +314,40 @@
                 </div>
               </div>
               <div class="cc-pref-row">
-                <div class="cc-pref-label"><span>窗口位置</span><small>恢复到屏幕默认底部居中</small></div>
+                <div class="cc-pref-label"><span>歌词字体</span><small>需系统已安装对应字体，未安装时自动回退</small></div>
+                <select id="dl-font-family" class="cc-dl-select" aria-label="桌面歌词字体">
+                  <option value="">默认（微软雅黑）</option>
+                  <option value="PingFang SC">苹方 (PingFang SC)</option>
+                  <option value="MiSans">MiSans</option>
+                  <option value="HarmonyOS Sans SC">鸿蒙黑体</option>
+                  <option value="Noto Sans SC">思源黑体</option>
+                  <option value="SimSun">宋体 (SimSun)</option>
+                  <option value="Segoe UI">Segoe UI</option>
+                </select>
+              </div>
+              <div class="cc-pref-row">
+                <div class="cc-pref-label"><span>描边与阴影强度</span><small id="dl-stroke-label">100%</small></div>
+                <div class="cc-stepper">
+                  <button type="button" id="dl-stroke-down" class="cc-action" aria-label="减弱描边">−</button>
+                  <button type="button" id="dl-stroke-up" class="cc-action" aria-label="增强描边">+</button>
+                </div>
+              </div>
+              <div class="cc-pref-row">
+                <div class="cc-pref-label"><span>已唱高亮色</span><small id="dl-active-color-label">跟随主题强调色</small></div>
+                <div class="cc-color-pick">
+                  <input type="color" id="dl-active-color" aria-label="自定义已唱高亮色" value="#1ed760">
+                  <button type="button" id="dl-active-color-reset" class="cc-action">跟随主题</button>
+                </div>
+              </div>
+              <div class="cc-pref-row">
+                <div class="cc-pref-label"><span>未唱底色</span><small id="dl-base-color-label">默认珍珠白</small></div>
+                <div class="cc-color-pick">
+                  <input type="color" id="dl-base-color" aria-label="自定义未唱底色" value="#f5f7fc">
+                  <button type="button" id="dl-base-color-reset" class="cc-action">恢复默认</button>
+                </div>
+              </div>
+              <div class="cc-pref-row">
+                <div class="cc-pref-label"><span>窗口位置</span><small>恢复到当前屏幕底部居中（支持多显示器）</small></div>
                 <button type="button" id="dl-reset" class="cc-action">重置位置</button>
               </div>
             </div>` : ''}
@@ -309,6 +359,17 @@
                 <button type="button" id="cc-css-apply" class="cc-action">应用样式</button>
                 <button type="button" id="cc-css-clear" class="cc-action">清空</button>
                 <small id="cc-css-status" role="status"></small>
+              </div>
+            </div>
+            <div class="cc-pref-group" id="cc-backup-group">
+              <div class="cc-pref-title">配置与听歌报告备份</div>
+              <p class="cc-note" style="margin-top:0">按模块导出或恢复本机 JSON 备份（不包含网易云账号凭据与 Cookie）。</p>
+              <div class="cc-backup-checks" id="cc-backup-modules"></div>
+              <input type="file" id="cc-backup-file" accept=".json,application/json" hidden>
+              <div class="cc-backup-actions">
+                <button type="button" id="cc-backup-export" class="cc-action">导出备份…</button>
+                <button type="button" id="cc-backup-import" class="cc-action">导入恢复…</button>
+                <small id="cc-backup-status" role="status"></small>
               </div>
             </div>
             <small role="status" id="save-status" hidden></small>
@@ -390,6 +451,22 @@
       $('#dl-font-label').textContent = size + ' px';
       $('#dl-font-down').disabled = size <= 20;
       $('#dl-font-up').disabled = size >= 52;
+      const fontSelect = $('#dl-font-family');
+      if (fontSelect) fontSelect.value = data.fontFamily || '';
+      const stroke = Number.isFinite(Number(data.strokeStrength)) ? Number(data.strokeStrength) : 100;
+      if ($('#dl-stroke-label')) $('#dl-stroke-label').textContent = stroke === 0 ? '关闭 (0%)' : stroke + '%';
+      if ($('#dl-stroke-down')) $('#dl-stroke-down').disabled = stroke <= 0;
+      if ($('#dl-stroke-up')) $('#dl-stroke-up').disabled = stroke >= 200;
+      if ($('#dl-active-color')) {
+        $('#dl-active-color').value = data.activeColor || '#1ed760';
+        $('#dl-active-color-label').textContent = data.activeColor ? data.activeColor.toUpperCase() : '跟随主题强调色';
+        $('#dl-active-color-reset').disabled = !data.activeColor;
+      }
+      if ($('#dl-base-color')) {
+        $('#dl-base-color').value = data.baseColor || '#f5f7fc';
+        $('#dl-base-color-label').textContent = data.baseColor ? data.baseColor.toUpperCase() : '默认珍珠白';
+        $('#dl-base-color-reset').disabled = !data.baseColor;
+      }
     }
     if ($('#cc-desktop-lyrics-group')) {
       app._desktopLyrics?.subscribe?.(state => { if (dialog.open) refreshDesktopLyrics(state); });
@@ -413,6 +490,41 @@
       $('#dl-font-up').onclick = () => {
         if (!app._desktopLyrics) return;
         app._desktopLyrics.configure({ fontSize: app._desktopLyrics.settings().fontSize + 2 });
+        refreshDesktopLyrics();
+      };
+      $('#dl-font-family').onchange = event => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ fontFamily: event.target.value });
+        refreshDesktopLyrics();
+      };
+      $('#dl-stroke-down').onclick = () => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ strokeStrength: app._desktopLyrics.settings().strokeStrength - 25 });
+        refreshDesktopLyrics();
+      };
+      $('#dl-stroke-up').onclick = () => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ strokeStrength: app._desktopLyrics.settings().strokeStrength + 25 });
+        refreshDesktopLyrics();
+      };
+      $('#dl-active-color').oninput = event => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ activeColor: event.target.value });
+        refreshDesktopLyrics();
+      };
+      $('#dl-active-color-reset').onclick = () => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ activeColor: '' });
+        refreshDesktopLyrics();
+      };
+      $('#dl-base-color').oninput = event => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ baseColor: event.target.value });
+        refreshDesktopLyrics();
+      };
+      $('#dl-base-color-reset').onclick = () => {
+        if (!app._desktopLyrics) return;
+        app._desktopLyrics.configure({ baseColor: '' });
         refreshDesktopLyrics();
       };
       let dlResetTimer;
@@ -898,12 +1010,84 @@
     $('#cc-css-clear').onclick = () => {
       if (typeof ui?.setCustomCss !== 'function') return;
       try {
-        $('#cc-custom-css').value = '';
         ui.setCustomCss('');
+        $('#cc-custom-css').value = '';
         error.textContent = '';
         $('#cc-css-status').textContent = '已清空自定义样式';
       } catch (cause) {
         error.textContent = cause?.message || '无法清空自定义样式';
+      }
+    };
+
+    function selectedBackupModules() {
+      return Array.from(dialog.querySelectorAll('#cc-backup-modules input[type=checkbox]:checked'), input => input.value);
+    }
+    function refreshBackup() {
+      const group = $('#cc-backup-group');
+      const box = $('#cc-backup-modules');
+      const backupApi = app._backup;
+      if (!group || !box) return;
+      if (!backupApi) { group.hidden = true; return; }
+      group.hidden = false;
+      const counts = backupApi.summarize(window.localStorage);
+      const checked = new Set(box.childElementCount ? selectedBackupModules() : backupApi.MODULES.map(m => m.id));
+      box.innerHTML = backupApi.MODULES.map(mod =>
+        '<label class="cc-backup-item"><input type="checkbox" value="' + esc(mod.id) + '"' + (checked.has(mod.id) ? ' checked' : '') + '>' +
+        '<span><strong>' + esc(mod.label) + '（' + (counts[mod.id] || 0) + '）</strong><small>' + esc(mod.description) + '</small></span></label>'
+      ).join('');
+    }
+    $('#cc-backup-export').onclick = () => {
+      const backupApi = app._backup;
+      if (!backupApi) return;
+      const modules = selectedBackupModules();
+      if (!modules.length) { $('#cc-backup-status').textContent = '请至少勾选一个要导出的模块'; return; }
+      try {
+        const data = backupApi.exportBackup(window.localStorage, modules, { appVersion: manifest.version });
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        link.href = url;
+        link.download = 'NiceNCM-backup-' + stamp + '.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        error.textContent = '';
+        $('#cc-backup-status').textContent = '已导出 ' + data.entryCount + ' 项记录';
+      } catch (cause) {
+        error.textContent = cause?.message || '导出备份失败';
+      }
+    };
+    $('#cc-backup-import').onclick = () => {
+      const input = $('#cc-backup-file');
+      if (!input) return;
+      input.value = '';
+      input.click();
+    };
+    $('#cc-backup-file').onchange = async event => {
+      const file = event.target.files?.[0];
+      const backupApi = app._backup;
+      if (!file || !backupApi) return;
+      const modules = selectedBackupModules();
+      if (!modules.length) { $('#cc-backup-status').textContent = '请至少勾选一个要恢复的模块'; return; }
+      try {
+        const raw = await file.text();
+        const parsed = backupApi.parseBackup(raw);
+        const res = backupApi.importBackup(window.localStorage, parsed, modules);
+        if (res.restoredModules.includes('customCss') && typeof ui?.setCustomCss === 'function') {
+          try { ui.setCustomCss(window.localStorage.getItem('NiceNCM.customCss.v1') || ''); } catch (_) {}
+        }
+        refreshCustomCss();
+        refreshMini();
+        refreshDesktopLyrics();
+        refreshBackup();
+        error.textContent = '';
+        $('#cc-backup-status').textContent = res.restoredKeys
+          ? '已恢复 ' + res.restoredKeys + ' 项记录（部分界面设置重新加载后生效）'
+          : '所选模块在备份文件中没有可恢复的数据';
+      } catch (cause) {
+        error.textContent = cause?.message || '导入备份失败';
       }
     };
     $('#cc-close').onclick = close;
@@ -929,6 +1113,7 @@
       refreshMini();
       refreshDesktopLyrics();
       refreshCustomCss();
+      refreshBackup();
       if (dialog.open) { navigate(initialPage); return; }
       setDark(dark);
       notify(tag);

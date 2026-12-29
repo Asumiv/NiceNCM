@@ -113,7 +113,7 @@ inline void drawSoftShadow(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
 
     // Tier 1: Wide soft ambient shadow for separation over busy/colorful wallpapers.
     ComPtr<ID2D1SolidColorBrush> wideBrush;
-    rt->CreateSolidColorBrush(D2D1::ColorF(0.02f, 0.03f, 0.05f, 0.11f * shadowAlpha), wideBrush.GetAddressOf());
+    rt->CreateSolidColorBrush(D2D1::ColorF(0.02f, 0.03f, 0.05f, std::clamp(0.11f * shadowAlpha, 0.0f, 0.65f)), wideBrush.GetAddressOf());
     if (wideBrush) {
         const float rx = 1.95f * s;
         const float dy = 1.45f * s;
@@ -131,7 +131,7 @@ inline void drawSoftShadow(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
     // Tier 2: Subpixel-tight dark charcoal contour around all edges so bright text stays crisp on pure white pages
     // without creating a chunky blocky black outline.
     ComPtr<ID2D1SolidColorBrush> contourBrush;
-    rt->CreateSolidColorBrush(D2D1::ColorF(0.03f, 0.04f, 0.07f, 0.27f * shadowAlpha), contourBrush.GetAddressOf());
+    rt->CreateSolidColorBrush(D2D1::ColorF(0.03f, 0.04f, 0.07f, std::clamp(0.27f * shadowAlpha, 0.0f, 0.88f)), contourBrush.GetAddressOf());
     if (contourBrush) {
         const float r = 0.85f * s;
         const float d = r * 0.71f;
@@ -146,7 +146,7 @@ inline void drawSoftShadow(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
 
     // Tier 3: Grounded downward drop shadow for floating depth.
     ComPtr<ID2D1SolidColorBrush> contactBrush;
-    rt->CreateSolidColorBrush(D2D1::ColorF(0.01f, 0.02f, 0.04f, 0.42f * shadowAlpha), contactBrush.GetAddressOf());
+    rt->CreateSolidColorBrush(D2D1::ColorF(0.01f, 0.02f, 0.04f, std::clamp(0.42f * shadowAlpha, 0.0f, 0.95f)), contactBrush.GetAddressOf());
     if (contactBrush) {
         rt->DrawTextLayout(D2D1::Point2F(x, y + 1.45f * s), layout, contactBrush.Get());
     }

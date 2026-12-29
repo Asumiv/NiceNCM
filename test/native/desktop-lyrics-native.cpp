@@ -141,10 +141,37 @@ int main() {
     locked.romaText = L"ce shi ge ci";
     require(update(locked), "update locked state, font size, and romanization");
 
+    // YouTube Music dark theme update (verifies fallback luminous red accent when hex is empty).
+    State yt = locked;
+    yt.sequence = 3;
+    yt.locked = false;
+    yt.theme = "youtube";
+    yt.scheme = "dark";
+    yt.accent = "";
+    require(update(yt), "update YouTube Music theme state with fallback accent");
+
+    // Custom typography, active/base colors, stroke strength extremes (0% and 200%), and monitor reset.
+    State custom = yt;
+    custom.sequence = 4;
+    custom.fontFamily = L"Segoe UI";
+    custom.activeColor = "#ff9500";
+    custom.baseColor = "#e0f2fe";
+    custom.strokeStrength = 200;
+    custom.resetPosition = true;
+    require(update(custom), "update custom font, active/base colors, 200% stroke, and monitor reset");
+
+    custom.sequence = 5;
+    custom.fontFamily = L"";
+    custom.activeColor = "";
+    custom.baseColor = "";
+    custom.strokeStrength = 0;
+    custom.resetPosition = false;
+    require(update(custom), "update zero-stroke and default typography fallback");
+
     // Hide cleanly.
     State hide;
     hide.owner = 1001;
-    hide.sequence = 3;
+    hide.sequence = 6;
     hide.visible = false;
     require(update(hide), "hide desktop lyrics overlay window");
     require(poll(1001) == R"({"inactive":true})", "poll reports inactive after hide");

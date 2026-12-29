@@ -205,7 +205,7 @@ test('提交的 build/runtime.js 如存在应与当前源码构建结果一致',
 test('主窗口允许客户端包装右键回调，迷你播放器和托盘弹窗不注册原版菜单', () => {
   const { code } = buildRuntime({ root: projectRoot, plugins: [] });
   const tray = 'trayicon.onrightclick';
-  for (const mode of ['spotify', 'apple', 'nicencm-mini', 'nicencm-tray', 'original', 'fallback']) {
+  for (const mode of ['spotify', 'apple', 'youtube', 'nicencm-mini', 'nicencm-tray', 'original', 'fallback']) {
     const popup = mode.startsWith('nicencm-');
     const page = createPage({ url: TARGET_PAGE + (popup ? '?' + mode + '=test' : ''), readyState: 'loading' });
     const values = new Map([
@@ -237,7 +237,7 @@ test('主窗口允许客户端包装右键回调，迷你播放器和托盘弹�
     Object.defineProperty(original, '_from', { value: 'websdk' });
     channel.registerCall(tray, original);
     channel.registerCall('trayicon.onclick', () => seen.push('left'));
-    if (mode === 'spotify' || mode === 'apple') {
+    if (mode === 'spotify' || mode === 'apple' || mode === 'youtube') {
       assert.equal(page.window.NiceNCM.ui.mode, mode);
       assert.equal(page.window.NiceNCM.ui.colorScheme, 'dark');
       const register = channel.registerCall;
@@ -248,7 +248,7 @@ test('主窗口允许客户端包装右键回调，迷你播放器和托盘弹�
       channel.registerCall(tray, () => seen.push('late original'));
     }
     rightClicks.forEach(fn => fn(100, 200));
-    assert.deepEqual(seen, popup ? ['left'] : ['left', ['spotify','apple'].includes(mode) ? 'spotify:100,200' : 'original'], mode);
+    assert.deepEqual(seen, popup ? ['left'] : ['left', ['spotify','apple','youtube'].includes(mode) ? 'spotify:100,200' : 'original'], mode);
     assert.equal(rightClicks.length, popup ? 0 : 1);
   }
 });

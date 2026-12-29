@@ -488,6 +488,14 @@ void handleDesktopLyrics(SOCKET socket, const HttpRequest& request) {
     jsonStringField(body, "theme", state.theme);
     jsonStringField(body, "scheme", state.scheme);
     jsonStringField(body, "accent", state.accent);
+    std::string fontFamily;
+    if (jsonStringField(body, "fontFamily", fontFamily)) state.fontFamily = widen(fontFamily);
+    jsonStringField(body, "activeColor", state.activeColor);
+    jsonStringField(body, "baseColor", state.baseColor);
+    long long strokeStrength = 100;
+    if (jsonIntegerField(body, "strokeStrength", strokeStrength)) {
+        state.strokeStrength = static_cast<int>(std::clamp(strokeStrength, 0LL, 200LL));
+    }
     std::string mainText, subText, romaText, wordTimings;
     jsonStringField(body, "mainText", mainText);
     jsonStringField(body, "subText", subText);

@@ -5,7 +5,7 @@
   const modes = ["daily", "dailyPlus", "radar", "roaming", "heartmode"];
   const searches = ["search", "artistSearch", "albumSearch", "playlistCatalog"];
   const browse = [...searches, "artist", "artistSongs", "artistAlbums", "similar", "artistStats", "album"];
-  const resources = ["cloud", ...categories, ...modes, ...browse, "playlist", "liked", "playlistSearch"];
+  const resources = ["cloud", "followedArtists", "subscribedAlbums", "toplists", ...categories, ...modes, ...browse, "playlist", "liked", "playlistSearch"];
   const page = () => ({ items: [], key: "", source: null, meta: null, offset: 0, total: 0, more: false, loading: false, loaded: false, error: null });
   function initial() {
     return { ...Object.fromEntries(resources.map(name => [name, page()])), account: null, verified: false, verifying: false, accountError: null,
@@ -13,7 +13,7 @@
   }
   const unique = items => Array.from(new Map(items.map(item => [String(item.id), item])).values());
   const loginError = () => Object.assign(new Error("请先在网易云登录"), { code: "LOGIN_REQUIRED" });
-  const accountResources = new Set(["liked", "cloud", "created", "subscribed", ...modes]);
+  const accountResources = new Set(["liked", "cloud", "followedArtists", "subscribedAlbums", "created", "subscribed", ...modes]);
   function isTransientAccountError(error) {
     const code = error?.code;
     return ["NETWORK_INIT_FAILED", "ENCRYPT_UNAVAILABLE", "NETWORK_ERROR", "TIMEOUT",
@@ -272,6 +272,7 @@
         const next = { ...page(), key: id, loaded: true, meta };
         remember("artistStats", next);
         if (current) publish({ artistStats: next });
+        if (state.followedArtists.loaded) { invalidate("followedArtists"); load("followedArtists"); }
       } finally { if (epoch === generation) following.delete(id); }
     }
     async function load(name, key, append = false) {
@@ -347,6 +348,14 @@
           result.meta = { owner:owner(), used:result.meta.used ?? prior?.used,
             capacity:result.meta.capacity ?? prior?.capacity };
           if (result.total == null && append) result.total = Math.max(previous.total, result.nextOffset);
+        } else if (name === "followedArtists") {
+          requireAccount();
+          result = await sdk.artists.listFollowed({ limit: 30, offset });
+        } else if (name === "subscribedAlbums") {
+          requireAccount();
+          result = await sdk.albums.listSubscribed({ limit: 30, offset });
+        } else if (name === "toplists") {
+          result = { items: await sdk.recommendations.getToplists(), more: false };
         } else if (name === "created" || name === "subscribed") {
           requireAccount();
           result = await sdk.playlists[name === "created" ? "listCreated" : "listSubscribed"]({ limit: 30, offset });
@@ -365,12 +374,16 @@
           let items = [];
           if (name === "recommended") items = await sdk.recommendations.getRecommendedPlaylists();
           if (name === "daily") items = await sdk.recommendations.getDailySongs();
-          if (name === "roaming") items = await sdk.recommendations.getPrivateRoaming();
+          if (name === "roaming") {
+            const roamMode = (typeof key === "string" && key && key !== "roaming") ? key : "DEFAULT";
+            items = await sdk.recommendations.getPrivateRoaming(roamMode === "DEFAULT" ? {} : { mode: roamMode });
+            result = { items, more: !!items?.length, meta: { mode: roamMode } };
+          }
           if (name === "heartmode") {
             const seed = append && previous.items.length ? previous.items[previous.items.length - 1].id : null;
             items = await sdk.recommendations.getHeartMode(seed ? { songId: seed, startMusicId: previous.items[0].id } : {});
           }
-          result = { items, more: (name === "roaming" || name === "heartmode") && !!items?.length };
+          if (!result) result = { items, more: (name === "roaming" || name === "heartmode") && !!items?.length };
         }
         if (!active()) return;
         const batch = result.items || [], nextOffset = result.nextOffset ?? offset + batch.length;
@@ -428,6 +441,52 @@
       if (state.playlist.key === String(meta.id)) { invalidate("playlist"); await load("playlist", String(meta.id)); }
       await load("created");
     }
+    async function editTracks(meta, songs, add) {
+      requireAccount();
+      const list = (Array.isArray(songs) ? songs : [songs]).filter(s => s && !s.localPath && s.id != null);
+      if (!list.length || meta?.id == null) throw new TypeError("需要歌单和在线歌曲");
+      const openMeta = String(state.playlist.meta?.id) === String(meta.id) ? state.playlist.meta : meta;
+      if (ownLiked(openMeta) || String(state.liked.meta?.id) === String(meta.id)) {
+        for (const song of list) await setLiked(song, add);
+        return { count: list.length };
+      }
+      const epoch = generation;
+      const ids = list.map(s => String(s.id));
+      await sdk.playlists[add ? "addTracks" : "removeTracks"](meta.id, ids);
+      if (disposed || epoch !== generation) return { count: ids.length };
+      if (state.playlist.key === String(meta.id)) { invalidate("playlist"); await load("playlist", String(meta.id)); }
+      await load("created");
+      return { count: ids.length };
+    }
+    async function updatePlaylist(metaOrId, options) {
+      requireAccount();
+      const playlistId = String(typeof metaOrId === "object" && metaOrId !== null ? metaOrId.id : metaOrId);
+      const epoch = generation;
+      const updated = await sdk.playlists.update(playlistId, options);
+      if (disposed || epoch !== generation) return updated;
+      if (state.playlist.key === playlistId && state.playlist.meta) {
+        publish({ playlist: { ...state.playlist, meta: { ...state.playlist.meta, name: updated.name, description: updated.description } } });
+      }
+      invalidate("created");
+      await load("created");
+      return updated;
+    }
+    async function deleteCloudSongs(songs) {
+      requireAccount();
+      const list = (Array.isArray(songs) ? songs : [songs]).filter(s => s && !s.localPath && s.id != null);
+      if (!list.length) throw new TypeError("请选择要删除的网盘歌曲");
+      const epoch = generation;
+      const ids = list.map(s => String(s.id));
+      await sdk.cloud.remove(ids);
+      if (disposed || epoch !== generation) return { removedIds: ids };
+      const removedSet = new Set(ids);
+      const nextItems = state.cloud.items.filter(item => !removedSet.has(String(item.id)));
+      const nextTotal = Math.max(nextItems.length, (Number(state.cloud.total) || nextItems.length) - ids.length);
+      publish({ cloud: { ...state.cloud, items: nextItems, total: nextTotal } });
+      invalidate("cloud");
+      load("cloud");
+      return { removedIds: ids };
+    }
     async function createPlaylist(name, options) {
       requireAccount();
       const epoch = generation;
@@ -474,8 +533,8 @@
       }
     });
     return { getState: () => state, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-      initialize, load, open, cancel, refresh, refreshLikes, destinations, editTrack,
-      createPlaylist, removePlaylist, setPlaylistSubscribed,
+      initialize, load, open, cancel, refresh, refreshLikes, destinations, editTrack, editTracks,
+      createPlaylist, updatePlaylist, removePlaylist, setPlaylistSubscribed, deleteCloudSongs,
       setLiked, setFollowed, canLike,
       owns(meta) { return state.verified && !!meta && (String(meta.creator?.userId) === owner() || state.created.items.some(item => String(item.id) === String(meta.id))); },
       findSong(id, includeQueue = true) {

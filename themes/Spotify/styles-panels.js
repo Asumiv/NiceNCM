@@ -311,5 +311,28 @@
         box-shadow: -12px 0 32px rgba(18, 36, 48, 0.16);
       }
     }
+    .roaming-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+    .roaming-modes button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+    .batch-bar {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+      padding: 10px 14px; margin: 0 0 14px; border-radius: var(--radius);
+      background: var(--wash); border: 1px solid var(--line);
+    }
+    #batch-count { font-size: 13px; font-weight: 650; margin-right: auto; }
+    .batch-danger { color: #ff7878; }
+    .app.light .batch-danger { color: #c62828; }
+    .batch-check {
+      width: 20px; height: 20px; display: inline-grid; place-items: center;
+      border-radius: 5px; border: 1.5px solid var(--secondary); font-size: 12px; font-weight: 700; color: var(--accent-ink);
+    }
+    .batch-check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
+    tr.batch-selected { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+    #edit-playlist-desc {
+      width: 100%; min-height: 88px; resize: vertical; padding: 9px 11px; margin: 6px 0 12px;
+      border-radius: 8px; border: 1px solid var(--line); background: var(--wash); color: inherit; font: inherit;
+      box-sizing: border-box;
+    }
+    #edit-playlist-desc:focus { outline: none; border-color: var(--accent); }
+    .home-toplists { margin-top: 24px; }
   `;
 })(window);

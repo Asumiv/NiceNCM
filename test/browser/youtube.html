@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>YouTube Music 主题交互测试</title>
+<div id="nicencm-youtube"></div><output>运行中</output>
+<script>
+  const result = document.querySelector("output");
+  function fail(error) { result.textContent = "FAIL " + (error?.stack || error); }
+  window.onerror = (message, file, line, column, error) => fail(error || new Error(message));
+  window.onunhandledrejection = event => fail(event.reason);
+  let loadPanel;
+  const plugin = { onLoad(callback) { loadPanel = callback; } };
+  const registeredThemes = new Map();
+  window.NiceNCM = {
+    sdkVersion: 17,
+    themes: {
+      register(value) { registeredThemes.set(value.id, value); },
+      list() { return ["spotify", "apple", "youtube", ...registeredThemes.keys()]; },
+      describe() {
+        return [
+          { id: "spotify", name: "Spotify", description: "Spotify 风格的界面", builtin: true, hasSettings: true },
+          { id: "apple", name: "Apple Music", description: "Apple Music 风格的界面", builtin: true, hasSettings: true },
+          { id: "youtube", name: "YouTube Music", description: "YouTube Music 风格的界面", builtin: true, hasSettings: true },
+          ...[...registeredThemes.values()].map(t => ({ id: t.id, name: t.name || t.id, description: t.description || "第三方主题", builtin: false, hasSettings: false }))
+        ];
+      }
+    },
+    on: () => () => {}
+  };
+</script>
+<script src="../../src/sdk/presentation.js"></script>
+<script src="../../src/sdk/persistence.js"></script>
+<script src="../../src/sdk/listening.js"></script>
+<script src="../../src/sdk/cloud.js"></script>
+<script src="../../src/sdk/daily-plus.js"></script>
+<script src="../../src/sdk/library.js"></script>
+<script src="../../src/ui/control-center.js"></script>
+<script src="../../src/ui/queue.js"></script>
+<script src="../../src/ui/recognition.js"></script>
+<script src="../../src/ui/lyric-card.js"></script>
+<script src="../../src/ui/lyric-tune.js"></script>
+<script src="../../src/ui/comments.js"></script>
+<script src="../../plugins/NiceNCM/main.js"></script>
+<script src="../../themes/YouTubeMusic/styles.js"></script>
+<script src="../../themes/YouTubeMusic/stage-styles.js"></script>
+<script src="../../themes/YouTubeMusic/report-styles.js"></script>
+<script src="../../themes/YouTubeMusic/shared.js"></script>
+<script src="../../themes/YouTubeMusic/stage.js"></script>
+<script src="../../themes/YouTubeMusic/report.js"></script>
+<script src="../../themes/YouTubeMusic/library.js"></script>
+<script src="../../themes/YouTubeMusic/views.js"></script>
+<script src="../../themes/YouTubeMusic/dialogs.js"></script>
+<script src="../../themes/YouTubeMusic/theme.js"></script>
+<script>
+  const hash = location.hash || "";
+  const root = document.querySelector("#nicencm-youtube").attachShadow({ mode: "open" });
+  const $ = selector => root.querySelector(selector);
+  const noop = () => {};
+  function check(value, message) { if (!value) throw new Error(message); }
+  const settle = () => new Promise(resolve => setTimeout(resolve, 16));
+
+  function makeArt(c1, c2, label) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs>
+      <rect width="240" height="240" fill="url(#g)"/>
+      <circle cx="182" cy="58" r="76" fill="rgba(255,255,255,0.14)"/>
+      <circle cx="64" cy="186" r="62" fill="rgba(0,0,0,0.2)"/>
+      <text x="24" y="210" fill="rgba(255,255,255,0.9)" font-family="Segoe UI,sans-serif" font-size="24" font-weight="700">${label}</text>
+    </svg>`;
+    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
+
+  const artSet = [
+    makeArt("#ff0033", "#1e0914", "MIDNIGHT"),
+    makeArt("#1d4ed8", "#0a1026", "HORIZON"),
+    makeArt("#9333ea", "#1f0a2e", "SYNTH"),
+    makeArt("#0d9488", "#082422", "DRIFT"),
+    makeArt("#ea580c", "#2b0f05", "SUNSET"),
+    makeArt("#e11d48", "#230712", "ECHOES")
+  ];
+
+  const artist = { id: 1, name: "白昼航线", briefDesc: "独立合成器流行乐队 <原文转义校验>", musicSize: 55, albumSize: 4, picUrl: artSet[0] };
+  const other = { id: 2, name: "海岸电台", picUrl: artSet[1] };
+  const album = { id: 3, name: "城市霓虹夜航", artists: [artist], description: "一张专为深夜公路打造的专辑。", publishTime: 1715000000000, company: "独立发行", picUrl: artSet[0] };
+  const album2 = { id: 4, name: "玻璃海岸线", artists: [other], publishTime: 1690000000000, picUrl: artSet[1] };
+
+  const songNames = ["晚风里的信", "霓虹倒影", "凌晨两点的地铁", "青柠汽水", "平行信号", "雨后霓虹", "城市漫游", "星际电波", "玻璃海岸", "微光", "日落大道", "回声"];
+  const tracks = Array.from({ length: 55 }, (_, i) => ({
+    id: i + 10,
+    name: songNames[i % songNames.length] + (i >= 12 ? " · Pt." + (Math.floor(i / 12) + 1) : ""),
+    ar: i % 2 === 0 ? [artist, other] : [other],
+    al: i % 2 === 0 ? { ...album, picUrl: artSet[i % artSet.length] } : { ...album2, picUrl: artSet[(i + 1) % artSet.length] },
+    dt: 185000 + (i % 7) * 14000
+  }));
+
+  const bigQueue = hash.startsWith("#queue-search")
+    ? Array.from({ length: 5000 }, (_, i) => ({
+        id: 50000 + i,
+        name: i === 2500 ? "深夜霓虹特别曲" : "队列曲目 " + (i + 1),
+        ar: [{ id: 1, name: i === 2500 ? "白昼航线" : "艺人 " + (i % 30) }],
+        al: { id: 3, name: "合集 " + (i % 20), picUrl: artSet[i % artSet.length] },
+        dt: 210000
+      }))
+    : tracks.slice(0, 12);
+
+  let current = {
+    song: bigQueue[0],
+    queue: bigQueue,
+    shuffle: false,
+    repeatOne: false,
+    dynamic: false,
+    loading: false,
+    playback: { volume: 0.72, status: "playing", current: 76, duration: 215, playId: "ytm-load-1", songId: String(bigQueue[0].id) }
+  };
+
+  let onPlayer, onLyrics, follows = 0, plays = [], lyricsVisible = false, moved = null;
+  const player = {
+    getState: () => current,
+    subscribe: fn => { onPlayer = fn; return noop; },
+    toggle: async () => {
+      current = { ...current, playback: { ...current.playback, status: current.playback.status === "playing" ? "paused" : "playing" } };
+      onPlayer?.(current);
+    },
+    seek: async sec => {
+      current = { ...current, playback: { ...current.playback, current: sec } };
+      onPlayer?.(current);
+    },
+    previous: async () => {},
+    next: async () => {},
+    setShuffle: async v => { current = { ...current, shuffle: !!v }; onPlayer?.(current); },
+    setRepeatOne: async v => { current = { ...current, repeatOne: !!v }; onPlayer?.(current); },
+    insertNext: async () => {},
+    moveQueue: async (from, to) => { moved = [from, to]; }
+  };
+
+  NiceNCM._transport = {
+    request: async (path, { offset, limit }) => {
+      const titles = ["晚风来信", "潮汐", "深蓝时刻", "漫游电台", "山海之间", "北纬三十度"];
+      const data = Array.from({ length: Math.min(36 - offset, limit) }, (_, j) => {
+        const i = offset + j;
+        return {
+          songId: 1000 + i,
+          songName: titles[i % titles.length] + " " + (i + 1),
+          fileName: "studio-" + i + ".flac",
+          artist: "白昼航线",
+          album: "城市霓虹夜航",
+          fileSize: 32481234 + i * 1024,
+          bitrate: 942,
+          addTime: 1797408000000 - i * 86400000,
+          duration: 204000
+        };
+      });
+      return { data, count: 36, size: 1289320000, maxSize: 8589934592 };
+    }
+  };
+
+  const recommendedPlaylists = [
+    { id: 701, name: "深夜合成波驱动", playCount: 1842000, picUrl: artSet[0] },
+    { id: 702, name: "城市独立电子精选", playCount: 963000, picUrl: artSet[1] },
+    { id: 703, name: "雨夜 Lo-Fi 节奏", playCount: 745000, picUrl: artSet[2] },
+    { id: 704, name: "晨间清透原声", playCount: 618000, picUrl: artSet[3] },
+    { id: 705, name: "公路日落摇滚", playCount: 534000, picUrl: artSet[4] },
+    { id: 706, name: "爵士咖啡馆午后", playCount: 421000, picUrl: artSet[5] }
+  ];
+
+  const createdLists = [
+    { id: 80, name: "我喜欢的音乐", specialType: 5, trackCount: 55, coverImgUrl: artSet[0] },
+    { id: 81, name: "通勤无限循环", trackCount: 24, coverImgUrl: artSet[2] },
+    { id: 82, name: "写代码专用节拍", trackCount: 18, coverImgUrl: artSet[3] }
+  ];
+  const subscribedLists = [
+    { id: 91, name: "霓虹都市夜行", creator: { nickname: "电台编辑" }, trackCount: 32, coverImgUrl: artSet[4] },
+    { id: 92, name: "北欧梦境流行", creator: { nickname: "北纬音乐" }, trackCount: 28, coverImgUrl: artSet[5] }
+  ];
+
+  const sdk = NiceNCM.sdk = {
+    cloud: NiceNCM._cloud,
+    account: { getCurrent: async () => ({ userId: 42, profile: { nickname: "Lishade" } }) },
+    artwork: { getUrl: url => url || "" },
+    presentation: NiceNCM._presentation,
+    coverColors: NiceNCM._coverColors,
+    window: {
+      observeState(listener) {
+        listener({ maximized: false, fullscreen: false });
+        return { toggleMaximize() {}, dispose() {} };
+      },
+      watchWindowCorners: () => ({ update() {}, dispose() {} }),
+      drag: async () => {},
+      resize: async () => {},
+      minimize: async () => {},
+      setFullscreenFrame() {}
+    },
+    recommendations: {
+      getRecommendedPlaylists: async () => recommendedPlaylists,
+      getDailySongs: async () => tracks.slice(0, 16),
+      getPrivateRadar: async () => ({ id: 701, tracks: tracks.slice(6, 20) }),
+      getPersonalRadar: async () => tracks.slice(6, 20),
+      getPersonalFm: async () => tracks.slice(10, 22),
+      getHeartMode: async () => tracks.slice(4, 16)
+    },
+    playlists: {
+      getLiked: async () => ({ id: 80, name: "我喜欢的音乐", specialType: 5, coverImgUrl: artSet[0] }),
+      listCreated: async () => ({ items: createdLists }),
+      listSubscribed: async () => ({ items: subscribedLists }),
+      getTracks: async () => tracks.slice(0, 20),
+      create: async name => ({ id: 89, name, trackCount: 0 }),
+      remove: async () => true,
+      subscribe: async () => true,
+      search: async () => ({ items: [{ id: 900, name: "歌单 <晴天>", creator: { nickname: "歌单作者" }, trackCount: 55, coverImgUrl: artSet[1] }] }),
+      syncTracks: async (id, publish) => {
+        const data = { meta: { id, name: "精选测试歌单", creator: { userId: 42, nickname: "Lishade" }, coverImgUrl: artSet[0] }, songs: tracks.slice(0, 20), total: 20 };
+        publish(data);
+        return data;
+      }
+    },
+    songs: {
+      hotSearches: async () => ["白昼航线", "合成波", "城市霓虹", "深夜电台"],
+      getLikedIds: async () => [10, 11, 12],
+      getMany: async ids => tracks.filter(t => ids.includes(String(t.id))),
+      search: async () => ({ items: tracks.slice(0, 20) })
+    },
+    artists: {
+      get: async id => ({ meta: id === "1" ? artist : other, items: tracks.slice(0, 10) }),
+      getStats: async () => ({ fans: 128400, followed: false }),
+      setFollowed: async (_id, flag) => { follows += flag ? 1 : -1; },
+      getAlbums: async () => ({ items: [album, album2] }),
+      getSimilar: async () => [other],
+      getSongs: async (_id, { offset, limit }) => ({ items: tracks.slice(offset, offset + limit), more: offset + limit < tracks.length }),
+      search: async () => ({ items: [artist, other] })
+    },
+    albums: {
+      get: async () => ({ meta: album, items: tracks.slice(0, 8) }),
+      search: async () => ({ items: [album, album2] })
+    },
+    comments: {
+      getHot: async () => ({
+        total: 4820,
+        items: [
+          { id: "c1", name: "沿海公路", content: "深夜耳机里响起前奏，整条高架桥的灯都亮起来了。", likes: 2450, replies: 12, liked: false, time: Date.UTC(2025, 10, 12, 22, 15), location: "上海" },
+          { id: "c2", name: "落日收音机", content: "副歌鼓点进来那一下太绝了。", likes: 816, replies: 3, liked: false, time: Date.UTC(2025, 10, 14, 20, 40), location: "北京" }
+        ]
+      }),
+      getLatest: async () => ({
+        total: 4820,
+        items: [{ id: "c3", name: "微光", content: "YouTube Music 主题配色和这套歌曲太搭了！", likes: 19, replies: 0, liked: false, time: Date.UTC(2025, 11, 2, 18, 5), location: "广东" }]
+      }),
+      getReplies: async () => ({ items: [{ id: "r1", name: "柠檬汽水", content: "同感，单曲循环一整晚。", likes: 45, liked: false, time: Date.UTC(2025, 10, 12, 23, 0), target: "沿海公路" }] }),
+      setLiked: async (_s, _id, val) => val,
+      send: async (_s, content) => ({ id: "c99", userId: "42", name: "Lishade", content, likes: 0, replies: 0, liked: false, time: Date.now() }),
+      reply: async (_s, _id, content) => ({ id: "r99", userId: "42", name: "Lishade", content, likes: 0, replies: 0, liked: false, time: Date.now() }),
+      remove: async () => true
+    }
+  };
+
+  // Isolate storage per fixture run.
+  const storeMap = new Map();
+  Object.defineProperty(window, "localStorage", {
+    value: {
+      get length() { return storeMap.size; },
+      key: i => [...storeMap.keys()][i] ?? null,
+      getItem: k => storeMap.get(k) ?? null,
+      setItem: (k, v) => storeMap.set(k, String(v)),
+      removeItem: k => storeMap.delete(k)
+    }
+  });
+
+  // Pre-seed recent playback history and listening stats for visual richness.
+  const recentSeed = NiceNCM._recentTracks(window.localStorage, "42");
+  for (let i = 0; i < 6; i++) {
+    recentSeed.record({ song: tracks[i], playback: { status: "playing", playId: "seed-" + i, songId: String(tracks[i].id) } });
+  }
+
+  const origCreateListening = NiceNCM._listening.create;
+  NiceNCM._listening.create = (storage, owner) => {
+    const now = new Date();
+    const bands = ["白昼航线", "海岸电台", "星际慢车", "南方来信", "夏日巡游"];
+    for (let offset = 0; offset < 6; offset++) {
+      const last = offset ? new Date(now.getFullYear(), now.getMonth() - offset + 1, 0).getDate() : now.getDate();
+      for (let day = 1; day <= last; day += 2) {
+        const d = new Date(now.getFullYear(), now.getMonth() - offset, day);
+        const items = Array.from({ length: 4 }, (_, idx) => {
+          const t = tracks[(day + idx) % 10];
+          const ms = (4 + ((day + idx) % 6)) * 60000;
+          const h = [8, 13, 20, 22][idx];
+          return { id: String(t.id), name: t.name, artists: [bands[(day + idx) % bands.length]], ms, hours: { [h]: ms }, first: d.getTime(), plays: 2 };
+        });
+        storage.setItem("nicencm.listening.v1." + owner + "." + NiceNCM._listening.dayKey(d), JSON.stringify(items));
+      }
+    }
+    return origCreateListening(storage, owner);
+  };
+
+  const library = NiceNCM._createLibrarySession(sdk, player, noop, noop, fail);
+  let lyricDoc = {
+    song: current.song,
+    status: "ready",
+    synced: true,
+    source: "AMLL",
+    offsetMs: 0,
+    lines: [
+      { time: 0, text: "晚风穿过城市霓虹的街口", words: [{ text: "晚风", time: 0, endTime: 1.5 }, { text: "穿过", time: 1.5, endTime: 3 }, { text: "城市霓虹的街口", time: 3, endTime: 6 }], translation: "Evening breeze drifts across the neon intersection" },
+      { time: 65, text: "耳机里流淌着未寄出的信", words: [{ text: "耳机里", time: 65, endTime: 70 }, { text: "流淌着", time: 70, endTime: 74 }, { text: "未寄出的信", time: 74, endTime: 82 }], translation: "An unsent letter flows gently through the headphones" },
+      { time: 84, text: "路灯把长影拉成温柔的节拍", translation: "Streetlights stretch long shadows into a tender beat" },
+      { time: 92, text: "在下一个红灯前我们并肩等待", translation: "Side by side we wait before the next red light" }
+    ]
+  };
+  const music = {
+    close: async () => {},
+    library,
+    player,
+    volume: () => current.playback.volume,
+    setVolume: async v => { current = { ...current, playback: { ...current.playback, volume: v } }; onPlayer?.(current); },
+    toggleMute: async () => { current = { ...current, playback: { ...current.playback, volume: current.playback.volume ? 0 : 0.72 } }; onPlayer?.(current); },
+    initialized: library.initialize(),
+    ready: Promise.resolve(),
+    play: async (song, options) => {
+      plays.push({ song, ...options });
+      current = { ...current, song, playback: { ...current.playback, status: "playing", songId: String(song.id) } };
+      onPlayer?.(current);
+    },
+    onError: () => noop,
+    lyrics: {
+      getState: () => lyricDoc,
+      setOffset: ms => { lyricDoc = { ...lyricDoc, offsetMs: ms }; onLyrics?.(lyricDoc); },
+      setPreferredSource: src => { lyricDoc = { ...lyricDoc, preferredSource: src }; onLyrics?.(lyricDoc); },
+      subscribe(fn) { onLyrics = fn; fn(lyricDoc); return noop; },
+      setVisible(open) { lyricsVisible = !!open; if (open) onLyrics?.(lyricDoc); }
+    }
+  };
+
+  const preferences = {};
+  for (const [k, field] of Object.entries(youtubeMusicTheme.fields)) preferences[k] = field.default;
+  if (hash.includes("light")) preferences.appearance = "light";
+  let applySettings;
+  const settings = {
+    get: () => preferences,
+    subscribe(fn) { applySettings = fn; return noop; },
+    set(k, v) { preferences[k] = v; applySettings?.(preferences); }
+  };
+
+  const dispose = youtubeMusicTheme.mount({ root, sdk, music, theme: { id: "youtube", name: "YouTube Music", settings, setMiniAppearance() {} } });
+
+  async function click(selector) {
+    const button = $(selector);
+    check(button && !button.disabled && button.getClientRects().length, "按钮不可用: " + selector);
+    button.click();
+    await settle();
+  }
+
+  async function run() {
+    await settle();
+    await settle();
+
+    // Preview modes for visual inspection screenshots (always end with PASS).
+    if (hash === "#preview-home" || hash === "#preview-home-light") {
+      check($(".ytm-quick-picks") && $(".ytm-moods") && $(".ytm-bar"), "首页结构完整");
+      result.textContent = "PASS";
+      return;
+    }
+    if (hash === "#preview-explore") {
+      await click('aside [data-page="explore"]');
+      check($(".ytm-explore-cards"), "探索页结构完整");
+      result.textContent = "PASS";
+      return;
+    }
+    if (hash === "#preview-watch-lyrics") {
+      await click("#lyrics");
+      await settle();
+      check(!$(".stage").hidden && !$("#lyrics-pane").hidden, "播放页歌词标签已展开");
+      result.textContent = "PASS";
+      return;
+    }
+    if (hash === "#preview-watch-queue") {
+      await click("#queue");
+      await settle();
+      check(!$(".stage").hidden && !$("#queue-panel").hidden, "播放页队列标签已展开");
+      result.textContent = "PASS";
+      return;
+    }
+    if (hash === "#preview-artist") {
+      await click(".ytm-qp-sub .entity");
+      await settle();
+      check($(".artist-hero"), "艺人主页已渲染");
+      result.textContent = "PASS";
+      return;
+    }
+    if (hash === "#preview-report") {
+      await click('aside [data-page="listening"]');
+      await settle();
+      check($(".ytm-rp-spotlight"), "Recap 听歌报告已渲染");
+      result.textContent = "PASS";
+      return;
+    }
+
+    // Queue search stress test (5000 songs, dark & narrow light).
+    if (hash.startsWith("#queue-search")) {
+      await click("#queue");
+      await settle();
+      check(!$("#queue-panel").hidden && $("#queue-tracks").children.length > 0 && $("#queue-tracks").children.length < 40, "5000 首队列应虚拟化渲染");
+      const input = $("#queue-search");
+      input.value = "深夜霓虹";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await settle();
+      check($("#queue-detail").textContent.includes("找到 1 首") && $("#queue-tracks").textContent.includes("深夜霓虹特别曲"), "搜索应命中目标曲目");
+      await click("#queue-locate");
+      check(!input.value && $("#queue-tracks .active"), "定位当前应清空搜索并回到当前歌曲");
+      result.textContent = "PASS";
+      return;
+    }
+
+    // Full interactive regression suite for YouTube Music theme!
+    check($(".ytm-moods") && $(".ytm-quick-picks") && $(".ytm-bar"), "首页应包含心情标签、快速精选和底部播控栏");
+    check($("main").scrollWidth <= $("main").clientWidth + 2, "首页主内容无横向溢出");
+
+    // 1. Play from Quick Picks.
+    await click('.ytm-qp-item [data-quick-play="1"]');
+    check(plays.length === 1 && plays[0].source === "youtube:quickPicks", "点击快速精选播放");
+
+    // 2. Toggle collapsible sidebar rail.
+    await click("#menu-toggle");
+    check($(".ytm").classList.contains("collapsed"), "点击汉堡菜单应折叠侧栏");
+    await click("#menu-toggle");
+    check(!$(".ytm").classList.contains("collapsed"), "再次点击应恢复侧栏");
+
+    // 3. Explore -> Daily Plus -> Library -> Cloud.
+    await click('aside [data-page="explore"]');
+    check($(".ytm-explore-cards").children.length === 4, "探索页显示四个发现卡片");
+    await click('.ytm-explore-card[data-page="dailyPlus"]');
+    await settle();
+    check($("main").textContent.includes("每日拾音"), "进入每日拾音");
+    await click('aside [data-page="library"]');
+    check($("main").textContent.includes("通勤无限循环") && $("main").textContent.includes("霓虹都市夜行"), "媒体库显示自建与收藏歌单");
+    await click('aside [data-page="cloud"]');
+    check($("#cloud-sort") && $("main").textContent.includes("studio-0.flac"), "音乐网盘正常展示文件信息与排序");
+
+    // 4. Search suggestions + history + search results + Artist + Album navigation.
+    const searchInput = $("#global-search");
+    searchInput.focus();
+    await settle();
+    check(!$("#search-suggestions").hidden && $("#search-suggestions").textContent.includes("白昼航线"), "聚焦顶栏搜索框显示热门搜索");
+    await click('#search-suggestions [data-query="白昼航线"]');
+    check($("main").textContent.includes("搜索") && $("main").textContent.includes("晚风里的信"), "点击搜索建议进入歌曲搜索页");
+    await click('[data-page="artistSearch"]');
+    await click('.grid [data-page="artist"]');
+    check($(".artist-hero h1").textContent === "白昼航线", "跳转艺人主页");
+    await click('[data-follow-artist="1"]');
+    check(follows === 1, "关注艺人成功");
+    await click('[data-page="album"]');
+    check($(".hero h1").textContent === "城市霓虹夜航", "进入专辑详情页");
+
+    // 5. Watch / Player Page 3-tab switching (Up Next / Lyrics / Related) + Lyric Card share.
+    await click("#expand-player");
+    check(!$(".stage").hidden && !$("#queue-panel").hidden, "底部展开箭头滑出播放页并默认显示待播清单");
+    await click('[data-stage-tab="lyrics"]');
+    check(!$("#lyrics-pane").hidden && lyricsVisible && $("#lyrics-pane").textContent.includes("晚风穿过城市霓虹的街口"), "切到歌词标签显示同步歌词");
+    await click("#lyrics-share");
+    check($("#lyric-card")?.open, "歌词分享卡片弹窗打开");
+    await click("#lyric-card [data-close]");
+    await click('[data-stage-tab="related"]');
+    check(!$("#related-panel").hidden && $("#related-panel").textContent.includes("玻璃海岸线") && $("#related-panel").textContent.includes("海岸电台"), "相关内容标签显示当前播放曲目的专辑和艺人");
+
+    // 6. Song Comments drawer open, switch sort, pin, Esc close.
+    await click("[data-rel-comments]");
+    check(!$("#comments-panel").hidden && $("#comment-scroll").textContent.includes("沿海公路"), "从相关内容直达歌曲评论");
+    await click("[data-sort=latest]");
+    check($("#comment-scroll").textContent.includes("YouTube Music 主题"), "切换到最新评论");
+    $("#comment-close").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true }));
+    await settle();
+    check($("#comments-panel").hidden && !$(".stage").hidden, "Esc 关闭评论且保持播放页开启");
+    await click("#collapse");
+    check($(".stage").hidden, "收起播放页");
+
+    // 7. Recap listening report: period switch, year card wall, tracks, memories, poster.
+    await click('aside [data-page="listening"]');
+    check($(".ytm-rp-spotlight") && $("main").textContent.includes("YOUTUBE MUSIC RECAP"), "进入 Recap 听歌报告");
+    await click('[data-rp-kind="year"]');
+    check(root.querySelectorAll(".ytm-rp-month-card").length === 12, "Recap 年报展示 12 个月卡片墙");
+    await click('[data-rp-page="tracks"]');
+    check($("main").textContent.includes("单曲收听统计"), "切到单曲统计");
+    await click('[data-rp-page="memories"]');
+    check($("main").textContent.includes("最长连续"), "切到成就与回忆");
+    await click('[data-rp-poster]');
+    check(root.querySelector("dialog").open && $("#ytm-save-poster")?.href.startsWith("data:image/png;base64,"), "Recap 导出 PNG 海报成功");
+    await click('dialog [data-action="cancel"]');
+
+    // 8. Light theme switch + no overflow.
+    settings.set("appearance", "light");
+    await settle();
+    check($(".ytm").classList.contains("light"), "切换浅色主题成功");
+
+    // 9. Control Center & Theme Switching from YouTube Music.
+    let switchedTo = null;
+    NiceNCM.ui = {
+      mode: "youtube",
+      colorScheme: "light",
+      openSettings() {},
+      setMode(next) { switchedTo = next; }
+    };
+    music.leave = async action => action();
+    await loadPanel({ manifest: { version: "1.2.0" }, ui: NiceNCM.ui });
+    await click("#plugin-entry");
+    const panel = document.getElementById("nicencm-panel").shadowRoot;
+    panel.getElementById("center-open").click();
+    await settle();
+    check(panel.querySelector('[data-theme-mode="youtube"][aria-pressed="true"]'), "控制中心标记 YouTube Music 为使用中");
+    panel.querySelector('[data-theme-mode="spotify"]').click();
+    await settle();
+    check(switchedTo === "spotify", "从控制中心切换回 Spotify 成功");
+
+    result.textContent = "PASS";
+    dispose();
+    library.dispose();
+  }
+
+  run().catch(fail);
+</script>
+</html>

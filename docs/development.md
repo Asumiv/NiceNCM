@@ -12,9 +12,9 @@
 3. **音乐 SDK 启动**：运行时依次装载 `src/sdk/*.js` 的账号、歌词、播放、缓存等模块，
    暴露 `window.NiceNCM.sdk`（`sdkVersion = 17`）。
 4. **前端接管**：原版模式下照常启动原界面并捕获一次客户端 `storage.init` 的存储配置
-   （下载目录、缓存目录、容量），此步骤不读取账号凭据。点击 Spotify 或 Apple Music
+   （下载目录、缓存目录、容量），此步骤不读取账号凭据。点击 Spotify、Apple Music 或 YouTube Music
    切换后写入模式标记并重载；下次启动时，NiceNCM 等原文档提交完成后把文档替换为空白
-   宿主，通过多主题注册表挂载 `themes/Spotify/theme.js` 或 `themes/AppleMusic/theme.js`。
+   宿主，通过多主题注册表挂载 `themes/Spotify/theme.js`、`themes/AppleMusic/theme.js` 或 `themes/YouTubeMusic/theme.js`。
    如果接管超时、启动中断或缺少存储配置，会自动恢复原版并显示原因。
 5. **内部桥接与 NowPlaying**：浏览器进程内的 `native/now_playing.cpp` 启动时在 `127.0.0.1:0`
    绑定操作系统分配的随机空闲回环端口，并通过 `window.__NiceNCMBridgePort` 注入运行时，
@@ -226,6 +226,7 @@ src/
 themes/
   Spotify/             Spotify 主题入口、样式、听歌报告、歌词、队列、浏览、曲库、菜单与评论模块
   AppleMusic/          Apple Music 主题入口、共享模板、视图渲染、弹窗菜单、沉浸歌词页、听歌报告与样式
+  YouTubeMusic/        YouTube Music 主题入口、可折叠导航、快速精选/探索/媒体库视图、上滑三标签播放页与 Recap 报告
 plugins/NiceNCM/       共用顶栏按钮、状态面板与控制中心入口
 .github/workflows/     Windows x64 自动构建测试（CI）与 Tag 草稿发布（Release）工作流
 docs/                  开发指南、验收清单与项目截图

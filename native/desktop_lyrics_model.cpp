@@ -51,6 +51,8 @@ D2D1_COLOR_F makeLuminousAccent(const std::string& hex, const std::string& theme
     if (!parseHexColor(hex, r, g, b)) {
         if (theme == "apple") {
             r = 250; g = 56; b = 88;
+        } else if (theme == "youtube") {
+            r = 255; g = 0; b = 51;
         } else {
             r = 30; g = 215; b = 96;
         }

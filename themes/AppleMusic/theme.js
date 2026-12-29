@@ -107,11 +107,13 @@ const appleMusicTheme = (() => {
     const run = fn => Promise.resolve().then(fn).catch(notice);
     const tools = createAppleLibraryTools({root, sdk, dialog, getModel: () => model, visit, notice, esc, icon, cover});
     const pendingFollows = new Set();
-    let catalog = null;
+    let catalog = null, batchMode = false;
+    const selectedIds = new Set();
     const views = createAppleViews({
       main, sdk, library, tools, reportView, pendingFollows,
       getRoute: () => route, getState: () => state, getModel: () => model,
       getPrefs: () => prefs, getCatalog: () => catalog, getLimit: () => limit, isDisposed: () => disposed,
+      getBatchMode: () => batchMode, getSelectedIds: () => selectedIds,
       historyStore, savedAlbums, syncListeningOwner,
       setList: (nextTracks, nextSource) => { tracks = nextTracks; source = nextSource; },
       run
@@ -185,7 +187,7 @@ const appleMusicTheme = (() => {
       activeNav();
     }
     function activeNav() {
-      const page = ({album:'albums',artist:'artists',artistSongs:'artists',artistAlbums:'artists',daily:'home',dailyPlus:'home',radar:'home',heartmode:'home'})[route?.page] || route?.page;
+      const page = ({album:'albums',subscribedAlbums:'albums',artist:'artists',artistSongs:'artists',artistAlbums:'artists',followedArtists:'artists',daily:'home',dailyPlus:'home',radar:'home',heartmode:'home'})[route?.page] || route?.page;
       for (const btn of root.querySelectorAll('aside [data-page]')) {
         const linked = ['artist', 'album', 'playlist'].includes(btn.dataset.page);
         btn.classList.toggle('active', linked ? btn.dataset.page === (artistTabs[route?.page] ? 'artist' : route?.page) && btn.dataset.id === route.id : btn.dataset.page === page);
@@ -279,6 +281,7 @@ const appleMusicTheme = (() => {
     function open(next) {
       const backwards = route && history.indexOf(route) > cursor;
       route = next; limit = next.limit || 100; queueOpen(false); stage.show(false);
+      batchMode = false; selectedIds.clear();
       closeComments();
       if (main.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
         main.animate([{opacity:.25,transform:'translateX(' + (backwards ? -16 : 16) + 'px)'}, {opacity:1,transform:'none'}], {duration:280,easing:'ease-out'});
@@ -297,9 +300,16 @@ const appleMusicTheme = (() => {
         if (!catalog || (!catalog.loading && catalog.error && !catalog.songs.length)) loadCatalog();
       } else if (page === 'liked') {
         if (!model.liked.loading) run(() => library.load('liked'));
+      } else if (page === 'roaming') {
+        const mode = next.roamMode || model.roaming?.meta?.mode || 'DEFAULT';
+        next.roamMode = mode;
+        if (model.roaming.key !== mode || !model.roaming.loaded || model.roaming.error) run(() => library.load('roaming', mode));
       } else if (!views.hideRecommendations() && !['queue', 'listening', 'recent'].includes(key) && (model[key].key !== (id || key) || !model[key].loaded || model[key].error ||
         (key === 'dailyPlus' && !window.NiceNCM._dailyPlus.isToday(model[key]))))
         run(() => library.load(key, id || key));
+      if (page === 'discover' && model.toplists && !model.toplists.loaded && !model.toplists.loading && !model.toplists.error) {
+        run(() => library.load('toplists'));
+      }
       views.render();
       main.scrollTop = next.scroll;
     }
@@ -571,6 +581,86 @@ const appleMusicTheme = (() => {
         await library.editTrack({id:route.id}, song, false);
         notice('已从歌单移出');
       });
+      if (d.action === 'delete-cloud') return dialogs.openDeleteCloudConfirm([dialogs.getMenuSong()]);
+      if (d.action === 'confirm-delete-cloud') return run(async () => {
+        const targets = dialogs.getPendingCloudSongs();
+        if (!targets.length) return;
+        await library.deleteCloudSongs(targets);
+        selectedIds.clear();
+        notice('已从音乐网盘删除 ' + targets.length + ' 首歌曲');
+      });
+      if (d.editPlaylist !== undefined) return dialogs.openEditPlaylistModal(model.playlist.meta);
+      if (d.action === 'save-playlist-edit') {
+        const name = dialog.querySelector('#am-edit-pl-name')?.value.trim();
+        const description = dialog.querySelector('#am-edit-pl-desc')?.value.trim() || '';
+        if (!name) return notice('请输入歌单名称');
+        return run(async () => {
+          const id = model.playlist.meta?.id || route?.id;
+          if (!id) return;
+          await library.updatePlaylist(id, { name, description });
+          notice('已更新歌单信息');
+        });
+      }
+      if (d.roamingMode) {
+        if (route?.page !== 'roaming') return;
+        route.roamMode = d.roamingMode;
+        return run(() => library.load('roaming', d.roamingMode));
+      }
+      if (d.batchToggle !== undefined) {
+        batchMode = !batchMode;
+        selectedIds.clear();
+        views.render();
+        return;
+      }
+      if (d.batchPick !== undefined) {
+        const song = tracks[+d.batchPick];
+        if (!song) return;
+        const sid = String(song.id);
+        if (selectedIds.has(sid)) selectedIds.delete(sid);
+        else selectedIds.add(sid);
+        views.render();
+        return;
+      }
+      if (d.batchAll !== undefined) {
+        if (selectedIds.size === tracks.length) selectedIds.clear();
+        else for (const s of tracks) selectedIds.add(String(s.id));
+        views.render();
+        return;
+      }
+      if (d.batchNext !== undefined) return run(async () => {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)));
+        if (!chosen.length) return;
+        for (let i = chosen.length - 1; i >= 0; i--) await player.insertNext(chosen[i]);
+        batchMode = false; selectedIds.clear(); views.render();
+        notice('已将 ' + chosen.length + ' 首歌曲加入下一首播放');
+      });
+      if (d.batchAdd !== undefined) return run(async () => {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)) && !s.localPath);
+        if (!chosen.length) return notice('所选歌曲中没有可添加到歌单的在线歌曲');
+        const lists = (await library.destinations()).filter(p => Number(p.specialType) !== 5);
+        if (!lists.length) return notice('暂无可用的自建歌单');
+        const items = lists.map(p => '<button data-batch-pick-playlist="' + esc(p.id) + '">' + esc(p.name) + '</button>').join('');
+        dialogs.popup('<strong class="cut">批量添加到歌单（' + chosen.length + ' 首）</strong>' + items + '<hr><button class="subtle" data-action="cancel">取消</button>', b);
+      });
+      if (d.batchPickPlaylist) return run(async () => {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)) && !s.localPath);
+        if (!chosen.length) return;
+        await library.editTracks({ id: d.batchPickPlaylist }, chosen, true);
+        batchMode = false; selectedIds.clear(); views.render();
+        notice('已将 ' + chosen.length + ' 首歌曲添加到歌单');
+      });
+      if (d.batchRemove !== undefined) return run(async () => {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)) && !s.localPath);
+        if (!chosen.length || route?.page !== 'playlist') return;
+        await library.editTracks({ id: route.id }, chosen, false);
+        batchMode = false; selectedIds.clear(); views.render();
+        notice('已从歌单移出 ' + chosen.length + ' 首歌曲');
+      });
+      if (d.batchDeleteCloud !== undefined) {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)) && !s.localPath);
+        if (!chosen.length) return;
+        return dialogs.openDeleteCloudConfirm(chosen);
+      }
       if (d.about !== undefined) return dialogs.article(model.artist.meta.name, model.artist.meta.briefDesc);
       if (d.hot !== undefined) { route.showHot = !route.showHot; views.render(); return; }
       if (d.artistLoad) {
@@ -683,7 +773,7 @@ const appleMusicTheme = (() => {
       }
     });
     async function switchMode(mode) {
-      const allowed = mode === 'original' || (window.NiceNCM?.themes?.list?.() || ['spotify', 'apple']).includes(mode);
+      const allowed = mode === 'original' || (window.NiceNCM?.themes?.list?.() || ['spotify', 'apple', 'youtube']).includes(mode);
       if (leaving || !allowed || mode === 'apple') return;
       entry.disabled = leaving = true;
       try { await music.leave(() => window.NiceNCM.ui.setMode(mode), {switching:true}); }
@@ -775,7 +865,8 @@ const appleMusicTheme = (() => {
           run(() => Promise.all(['created', 'subscribed'].map(k => library.load(k))));
         if (patch.created || patch.subscribed || patch.liked || 'account' in patch) sidebar();
         const homeChanged = route?.page === 'home' && ((prefs.showCreated && patch.created) || (prefs.showSubscribed && patch.subscribed));
-        if (route && (accountChanged || homeChanged || patch[resource(route.page)] || artistResources(route.page).some(name => patch[name]))) views.render();
+        const discoverChartsChanged = route?.page === 'discover' && patch.toplists;
+        if (route && (accountChanged || homeChanged || discoverChartsChanged || patch[resource(route.page)] || artistResources(route.page).some(name => patch[name]))) views.render();
       })];
     appearance(); sync(state, true);
     main.innerHTML = '<p class="empty">正在打开音乐资料库…</p>';

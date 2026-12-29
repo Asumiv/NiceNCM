@@ -222,15 +222,17 @@
       cover, trackCopy, playlistCard, selected, readList, refreshData
     });
 
+    let playlistDialogs;
     const songMenu = spotify.mountSongMenu({
       shadow, $, state,
       getModel: () => model,
       catalog, player, album,
       findSong: libraryViews.findSong,
-      comments, report
+      comments, report,
+      onDeleteCloud: songs => playlistDialogs?.openDeleteCloud(songs)
     });
 
-    spotify.mountPlaylistDialogs({
+    playlistDialogs = spotify.mountPlaylistDialogs({
       $, state,
       getModel: () => model,
       getRecentTracks: () => recentTracks,
@@ -367,12 +369,14 @@
       if (lyrics.isOpen()) lyrics.toggle(false);
       if (view !== "search") searchPagination.update(false, false, null);
       songMenu.close();
+      libraryViews.setBatchMode(false);
       state.view = view;
       main.scrollTop = 0;
       if (view === "discover") report("");
       $("#toolbar-title").textContent = recommendationModes[view]?.title || {
         search: "搜索", artist: "歌手", album: "专辑", discover: "主页", listening: "本机统计",
         recent: "最近播放", cloud: "音乐网盘", songs: "歌曲", liked: "我喜欢的音乐",
+        followedArtists: "关注的歌手", subscribedAlbums: "收藏的专辑",
         created: "我创建的歌单", subscribed: "我收藏的歌单", playlist: "当前歌单"
       }[view];
       main.classList.toggle("report-open", view === "listening");
@@ -381,7 +385,9 @@
       $("#discover").hidden = view !== "discover";
       $("#created-view").hidden = view !== "created";
       $("#subscribed-view").hidden = view !== "subscribed";
-      $(".track-section").hidden = ["created", "subscribed", "discover", "listening"].includes(view) ||
+      $("#followed-artists-view").hidden = view !== "followedArtists";
+      $("#subscribed-albums-view").hidden = view !== "subscribedAlbums";
+      $(".track-section").hidden = ["created", "subscribed", "followedArtists", "subscribedAlbums", "discover", "listening"].includes(view) ||
         ["artistSearch", "albumSearch", "playlistCatalog", "artistAlbums"].includes(route.tab);
       main.classList.toggle("track-scroll", !$(".track-section").hidden);
       $("#top-home").classList.toggle("selected", view === "discover");
@@ -392,6 +398,8 @@
       });
       $("#search").placeholder = isGlobalSearch(view, route.tab) ? "搜索歌曲、歌手、专辑、歌单"
         : view === "cloud" ? "搜索歌名、歌手、专辑、文件名"
+        : view === "followedArtists" ? "搜索已载入的歌手"
+        : view === "subscribedAlbums" ? "搜索已载入的专辑"
         : view === "recent" ? "搜索最近播放"
         : view === "songs" ? "搜索当前歌曲列表"
         : ["created", "subscribed"].includes(view) ? "搜索已载入的歌单"
@@ -403,7 +411,11 @@
       libraryViews.drawTracks();
       libraryViews.drawLibrary();
       libraryViews.drawSubscribed();
+      libraryViews.drawFollowedArtists();
+      libraryViews.drawSubscribedAlbums();
       if (view === "cloud" && !model.cloud.loaded && !model.cloud.loading) catalog.load("cloud");
+      if (view === "followedArtists" && !model.followedArtists.loaded && !model.followedArtists.loading) catalog.load("followedArtists");
+      if (view === "subscribedAlbums" && !model.subscribedAlbums.loaded && !model.subscribedAlbums.loading) catalog.load("subscribedAlbums");
       if (view === "liked" && !model.liked.loaded && !model.liked.loading && !model.liked.error) loadLiked();
       if (view === "created" && !model.created.loaded && !model.created.loading && !model.created.error) loadLibrary();
       if (view === "subscribed" && model.verified && !model.subscribed.loaded && !model.subscribed.loading && !model.subscribed.error) loadSubscribed();
@@ -432,6 +444,8 @@
       if (data.moreAlbums !== undefined) return catalog.load("artistAlbums", route.id, true);
       if (data.follow) return browse.toggleFollow(data.follow, button.getAttribute("aria-pressed") !== "true");
       if (data.view) return visit(data.view);
+      if (data.roamingMode) return catalog.load("roaming", data.roamingMode);
+      if (data.batchPick) return libraryViews.toggleSelect(data.batchPick);
       if (data.play) playerBar.playSong(libraryViews.findSong(data.play), state.view === "songs" ? undefined : libraryViews.visibleSongs());
       if (data.queuePlay) playerBar.playSong(state.queue.find(item => String(item.id) === data.queuePlay));
       if (data.like) toggleLiked(libraryViews.findSong(data.like));
@@ -455,6 +469,8 @@
       libraryViews.drawTracks();
       libraryViews.drawLibrary();
       libraryViews.drawSubscribed();
+      libraryViews.drawFollowedArtists();
+      libraryViews.drawSubscribedAlbums();
     });
     $("#search").addEventListener("keydown", function (event) {
       if (event.key === "Enter" && isGlobalSearch(state.view, route.tab)) {
@@ -464,6 +480,31 @@
     });
 
     $("#refresh-home-playlists").onclick = loadHomePlaylists;
+    $("#refresh-toplists").onclick = () => catalog.load("toplists");
+    $("#reload-followed-artists").onclick = () => refreshData(() => catalog.load("followedArtists"));
+    $("#more-followed-artists").onclick = () => catalog.load("followedArtists", "followedArtists", true);
+    $("#reload-subscribed-albums").onclick = () => refreshData(() => catalog.load("subscribedAlbums"));
+    $("#more-subscribed-albums").onclick = () => catalog.load("subscribedAlbums", "subscribedAlbums", true);
+    $("#batch-toggle").onclick = () => libraryViews.setBatchMode($("#batch-toggle").getAttribute("aria-pressed") !== "true");
+    $("#batch-done").onclick = () => libraryViews.setBatchMode(false);
+    $("#batch-all").onclick = () => libraryViews.toggleSelectAll();
+    $("#batch-next").onclick = async () => {
+      const songs = libraryViews.getSelectedSongs();
+      for (let i = songs.length - 1; i >= 0; i--) await player.insertNext(songs[i]);
+      libraryViews.setBatchMode(false);
+    };
+    $("#batch-add").onclick = () => songMenu.showAddTrack(libraryViews.getSelectedSongs());
+    $("#batch-remove").onclick = async () => {
+      const songs = libraryViews.getSelectedSongs();
+      if (!songs.length || state.view !== "playlist") return;
+      try {
+        await catalog.editTracks({ id: state.playlistId }, songs, false);
+        if (!state.disposed) libraryViews.setBatchMode(false);
+      } catch (error) {
+        if (!state.disposed) report(libraryMessage(error, "批量移出歌曲失败，请稍后重试。"), true);
+      }
+    };
+    $("#batch-delete-cloud").onclick = () => playlistDialogs?.openDeleteCloud(libraryViews.getSelectedSongs());
     $("#open-created").onclick = () => visit("created");
     $("#open-subscribed").onclick = () => visit("subscribed");
     $("#hero-library").onclick = () => visit("liked");
@@ -542,6 +583,9 @@
       if (changed.created || "account" in changed || "verified" in changed || "verifying" in changed || "accountError" in changed) libraryViews.drawLibrary();
       if (changed.verified && ((value.created.error && !value.created.loading) || (value.subscribed.error && !value.subscribed.loading))) loadLibrary();
       if (changed.subscribed) libraryViews.drawSubscribed();
+      if (changed.followedArtists) libraryViews.drawFollowedArtists();
+      if (changed.subscribedAlbums) libraryViews.drawSubscribedAlbums();
+      if (changed.toplists) libraryViews.drawToplists();
       if (changed.recommended || changed.created || changed.playlist) libraryViews.drawAlbums();
       if (changed.playlist && value.playlist.error && state.view === "playlist")
         report(libraryMessage(value.playlist.error, "歌单更新失败，请稍后重试。"), true, () => loadPlaylist(state.playlistId));
@@ -558,6 +602,7 @@
     shellReleases.push(catalog.subscribe(renderLibrary), music.lyrics.subscribe(lyrics.render), music.onError(playerBar.playbackError));
     playerBar.syncPlayer(player.getState());
     loadHomePlaylists();
+    catalog.load("toplists");
     loadPlaylist(state.playlistId);
     loadLibrary();
     music.initialized.then(function () {

@@ -73,6 +73,7 @@ const appleMusicShared = (() => {
   const control = (id,label,glyph=id,cls='') => '<button id="'+id+'" class="'+cls+'" title="'+label+'" aria-label="'+label+'">'+icon(glyph)+'</button>';
   const names = {
     home:'主页',discover:'新发现',roaming:'私人漫游',listening:'听歌报告',added:'最近添加',artists:'艺人',albums:'专辑',
+    followedArtists:'关注的歌手',subscribedAlbums:'收藏的专辑',
     songs:'歌曲',liked:'我喜欢的音乐',daily:'每日推荐',dailyPlus:'每日拾音',radar:'私人雷达',heartmode:'心动模式',
     cloud:'音乐网盘',queue:'播放队列',search:'歌曲',albumSearch:'专辑',artistSearch:'艺人',playlistCatalog:'歌单',
     recent:'最近播放',created:'创建的歌单',subscribed:'收藏的歌单'
@@ -81,8 +82,10 @@ const appleMusicShared = (() => {
   const filters = {
     playlist:'歌单',liked:'喜欢的音乐',queue:'播放队列',songs:'资料库歌曲',added:'最近添加',recent:'最近播放',
     artist:'热门歌曲',artistSongs:'已载入的歌曲',artistAlbums:'已载入的专辑',album:'专辑曲目',artists:'艺人',albums:'专辑',
+    followedArtists:'关注的歌手',subscribedAlbums:'收藏的专辑',
     created:'创建的歌单',subscribed:'收藏的歌单',cloud:'网盘',daily:'每日推荐',dailyPlus:'每日拾音',radar:'私人雷达',heartmode:'心动模式',roaming:'私人漫游'
   };
+  const roamingModes = [['DEFAULT','默认漫游'],['FAMILIAR','熟悉旋律'],['EXPLORE','探索发现'],['SCENE_RCMD','场景漫游']];
   const artistTabs = {artist:'概览',artistSongs:'全部歌曲',artistAlbums:'专辑'};
   const resource = page => ({home:'recommended',discover:'recommended',added:'catalog',albums:'liked',artists:'liked',songs:'catalog'})[page]||page;
   const nav = (page,glyph=page) => '<button data-page="'+page+'" title="'+names[page]+'">'+icon(glyph)+'<span class="cut">'+names[page]+'</span></button>';
@@ -109,6 +112,7 @@ const appleMusicShared = (() => {
         <div class="stage-tools" data-window-drag>
           ${control('collapse','收起歌词','down')}
           <button id="translation" title="切换原文和辅助歌词">译</button>
+          <button id="lyrics-tune" aria-label="歌词校时与来源" title="歌词校时与来源" aria-haspopup="dialog"></button>
           <button id="lyrics-share" aria-label="分享歌词" title="分享歌词" aria-haspopup="dialog"></button>
           ${control('lyrics-comments','歌曲评论','comments')}
           ${control('stage-min','最小化','min','win')}${control('stage-max','最大化','max','win')}${control('stage-quit','关闭','close','win')}
@@ -137,5 +141,5 @@ const appleMusicShared = (() => {
       <dialog></dialog><div id="comments-panel" role="region" aria-label="歌曲评论" hidden></div><div id="grips"></div></div>`;
   }
 
-  return Object.freeze({fields, paths, esc, icon, control, names, searches, filters, artistTabs, resource, nav, cover, fileSize, renderShell});
+  return Object.freeze({fields, paths, esc, icon, control, names, searches, filters, artistTabs, roamingModes, resource, nav, cover, fileSize, renderShell});
 })();

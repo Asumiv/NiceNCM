@@ -9,10 +9,13 @@
   const themes = new Map();
   const builtinMeta = {
     spotify: { name: 'Spotify', description: 'Spotify 风格的界面' },
-    apple: { name: 'Apple Music', description: 'Apple Music 风格的界面' }
+    apple: { name: 'Apple Music', description: 'Apple Music 风格的界面' },
+    youtube: { name: 'YouTube Music', description: 'YouTube Music 风格的界面' }
   };
   if (typeof appleMusicTheme === 'object' && appleMusicTheme && typeof appleMusicTheme.mount === 'function')
     themes.set('apple', appleMusicTheme);
+  if (typeof youtubeMusicTheme === 'object' && youtubeMusicTheme && typeof youtubeMusicTheme.mount === 'function')
+    themes.set('youtube', youtubeMusicTheme);
   let lastError, dialog, session, cleanup, starting, failed = false, activeStyleHost = null;
   const mode = () => app._entry?.active ? (app._entry.mode || 'spotify') : 'original';
   const palettes = {
@@ -23,13 +26,18 @@
     apple: {
       dark: { blue:'#0a84ff', rose:'#fa233b', green:'#30d158', violet:'#bf5af2', peach:'#ff9f0a' },
       light: { blue:'#007aff', rose:'#d60017', green:'#248a3d', violet:'#8944ab', peach:'#c93400' }
+    },
+    youtube: {
+      dark: { red:'#ff0033', rose:'#ff4d7d', blue:'#3ea6ff', violet:'#b57bff', amber:'#ffb74d' },
+      light: { red:'#cc0029', rose:'#d81b60', blue:'#065fd4', violet:'#6b21a8', amber:'#c26a00' }
     }
   };
   function describeThemes() {
-    const ordered = ['spotify', 'apple', ...Array.from(themes.keys()).filter(id => id !== 'spotify' && id !== 'apple')];
+    const builtins = ['spotify', 'apple', 'youtube'];
+    const ordered = [...builtins, ...Array.from(themes.keys()).filter(id => !builtins.includes(id))];
     return Object.freeze(ordered.filter(id => themes.has(id)).map(id => {
       const skin = themes.get(id);
-      const builtin = id === 'spotify' || id === 'apple';
+      const builtin = builtins.includes(id);
       const meta = builtinMeta[id] || {};
       return Object.freeze({
         id,
@@ -49,7 +57,7 @@
     const current = mode();
     const map = (palettes[current] || palettes.spotify)[scheme] || palettes.spotify.dark;
     const picked = settings.get().accent;
-    return map[picked] || (current === 'apple' ? map.blue : map.green);
+    return map[picked] || (current === 'apple' ? map.blue : current === 'youtube' ? map.red : map.green);
   }
   function getCustomCss() {
     try { return String(root.localStorage.getItem(customCssKey) || ''); }
@@ -92,7 +100,7 @@
       app._emit?.('themes:changed', describeThemes());
     },
     unregister(id) {
-      if (id === 'spotify' || id === 'apple' || !themes.has(id)) return false;
+      if (id === 'spotify' || id === 'apple' || id === 'youtube' || !themes.has(id)) return false;
       themes.delete(id);
       delete palettes[id];
       app._emit?.('themes:changed', describeThemes());

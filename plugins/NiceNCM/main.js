@@ -1,6 +1,6 @@
 // 由 NiceNCM 的 JavaScript 插件框架在 orpheus://orpheus/pub/app.html 中执行。
 plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
-  const inTheme = ['spotify', 'apple'].includes(ui?.mode);
+  const inTheme = ['spotify', 'apple', 'youtube'].includes(ui?.mode);
   const pluginTheme = !!ui?.mode && ui.mode !== 'original' && !inTheme;
   const settingsSelector = '.cmd-icon-setting, a[href="#/m/setting/"]';
   const storageKey = 'NiceNCM.panel.settings';
@@ -90,8 +90,20 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     #recognition-results img { width:36px; height:36px; border-radius:6px; object-fit:cover }
     #recognition-results button:disabled { opacity:.5 }
     footer button:hover, footer button:focus-visible,
-    #mini-open[aria-pressed=true], #desktop-lyrics-toggle[aria-pressed=true], #together-open[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
+    #mini-open[aria-pressed=true], #desktop-lyrics-toggle[aria-pressed=true], #together-open[aria-pressed=true], #sleep-open[aria-pressed=true] { background:#9198a51f; color:var(--accent) }
     #together-open .live-dot { width:6px; height:6px; border-radius:50%; background:#21ba81; flex:none }
+    #sleep-timer { margin-top:10px; padding:10px 11px; border-radius:12px; background:var(--track); display:flex; flex-direction:column; gap:8px }
+    #sleep-status { display:block; line-height:1.5; color:var(--dim); font-size:12px }
+    .sleep-presets { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px }
+    .sleep-presets button, #sleep-custom-start, #sleep-cancel { justify-content:center; padding:6px 8px; border-radius:8px; font-size:12px; font-weight:600; background:var(--active); color:inherit; border:1px solid var(--line) }
+    .sleep-presets button:hover, #sleep-custom-start:hover { border-color:var(--accent); color:var(--accent) }
+    .sleep-presets button[aria-pressed=true] { border-color:var(--accent); color:var(--accent); background:#fa405914 }
+    .sleep-custom { display:flex; gap:6px; align-items:center }
+    #sleep-custom-min { flex:1; min-width:0; padding:5px 8px; border-radius:7px; border:1px solid var(--line); background:var(--active); color:inherit; font:inherit; font-size:12px; outline:none }
+    #sleep-custom-min:focus { border-color:var(--accent) }
+    .sleep-check { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--dim); cursor:pointer }
+    .sleep-check input { accent-color:var(--accent); margin:0 }
+    #sleep-cancel { color:var(--accent); background:#fa405914; border-color:transparent }
     .themes { display:flex; padding:3px; margin:9px 0 12px; border-radius:10px; background:var(--track) }
     .themes label { flex:1; position:relative; cursor:pointer }
     .themes input { position:absolute; opacity:0; width:1px; height:1px; margin:0 }
@@ -148,16 +160,37 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
         ${inTheme ? `<button id="together-open" type="button" aria-pressed="false" title="一起听（独立窗口）">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13a8 8 0 0 1 16 0v5a2 2 0 0 1-2 2h-1.5a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 16.5 13H19M4 13h2.5A1.5 1.5 0 0 1 8 14.5v4A1.5 1.5 0 0 1 6.5 20H5a2 2 0 0 1-2-2v-5"/></svg><span id="together-label">一起听</span><i class="live-dot" id="together-dot" hidden></i>
         </button>` : ''}
+        ${inTheme ? `<button id="sleep-open" type="button" aria-pressed="false" aria-controls="sleep-timer" title="睡眠定时">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3"/></svg><span>睡眠定时</span>
+        </button>` : ''}
         <button id="center-open" type="button" aria-haspopup="dialog" title="控制中心 (Ctrl+Shift+P)">
           <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="12" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/></svg>控制中心
         </button>
       </footer>
       ${inTheme ? '<div id="recognition" hidden><small id="recognition-status" role="status"></small><div id="recognition-results"></div></div>' : ''}
+      ${inTheme ? `<div id="sleep-timer" hidden>
+        <small id="sleep-status" role="status">选择时长后将自动暂停播放</small>
+        <div class="sleep-presets">
+          <button type="button" data-sleep-min="15" aria-pressed="false">15 分钟</button>
+          <button type="button" data-sleep-min="30" aria-pressed="false">30 分钟</button>
+          <button type="button" data-sleep-min="60" aria-pressed="false">60 分钟</button>
+          <button type="button" data-sleep-after aria-pressed="false">播完本曲</button>
+        </div>
+        <div class="sleep-custom">
+          <input id="sleep-custom-min" type="number" min="1" max="480" step="1" placeholder="自定义分钟 (1-480)" aria-label="自定义定时分钟数">
+          <button id="sleep-custom-start" type="button">开始</button>
+        </div>
+        <label class="sleep-check"><input id="sleep-after-track" type="checkbox"><span>倒计时结束后播完当前歌曲再暂停</span></label>
+        <button id="sleep-cancel" type="button" hidden>取消定时</button>
+      </div>` : ''}
     </div>
   </section>`;
   shadow.querySelector('#brand small').textContent = 'v' + manifest.version;
   const panel = shadow.querySelector('section');
   const recognition = inTheme && window.NiceNCM._mountRecognition({shadow, ui, close});
+  const sleepTimerUi = inTheme && typeof window.NiceNCM._mountSleepTimer === 'function'
+    ? window.NiceNCM._mountSleepTimer({shadow, ui, close})
+    : null;
 
   let modeSwitching = false;
   function showError(message) {
@@ -168,7 +201,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   }
   async function switchMode(next) {
     if (!ui || modeSwitching || trigger.disabled || next === ui.mode) return;
-    const registered = window.NiceNCM.themes?.list?.() || ['spotify', 'apple'];
+    const registered = window.NiceNCM.themes?.list?.() || ['spotify', 'apple', 'youtube'];
     if (next !== 'original' && !registered.includes(next)) return;
     showError('');
     if (inTheme) {

@@ -298,8 +298,34 @@ private:
         return std::max(116, static_cast<int>(std::lround(dipH * dpiScale_)));
     }
 
+    RECT activeMonitorWorkArea() const {
+        POINT pt{};
+        if (GetCursorPos(&pt)) {
+            HMONITOR mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO info{};
+            info.cbSize = sizeof(info);
+            if (mon && GetMonitorInfoW(mon, &info)) return info.rcWork;
+        }
+        return primaryWorkArea();
+    }
+
+    const wchar_t* activeFontFamily() const {
+        if (state_.fontFamily.empty() || state_.fontFamily.size() > 64) {
+            return L"Microsoft YaHei UI";
+        }
+        return state_.fontFamily.c_str();
+    }
+
+    static D2D1_COLOR_F makeBaseTextColor(const std::string& hex, float alpha) {
+        uint8_t r = 0, g = 0, b = 0;
+        if (!hex.empty() && parseHexColor(hex, r, g, b)) {
+            return D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, alpha);
+        }
+        return D2D1::ColorF(0.96f, 0.97f, 0.99f, alpha);
+    }
+
     void placeDefaultBottomCenter() {
-        const RECT work = primaryWorkArea();
+        const RECT work = activeMonitorWorkArea();
         const int marginBottom = static_cast<int>(std::lround(26.0f * dpiScale_));
         posX_ = work.left + ((work.right - work.left) - widthPx_) / 2;
         posY_ = work.bottom - heightPx_ - marginBottom;
@@ -425,7 +451,7 @@ private:
 
         auto build = [&](float size) -> ComPtr<IDWriteTextLayout> {
             ComPtr<IDWriteTextFormat> fmt;
-            const wchar_t* fontFamily = L"Microsoft YaHei UI";
+            const wchar_t* fontFamily = activeFontFamily();
             if (FAILED(dwriteFactory_->CreateTextFormat(
                     fontFamily, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                     size, L"zh-CN", fmt.GetAddressOf()))) {
@@ -464,7 +490,7 @@ private:
         ComPtr<IDWriteInlineObject> ellipsis;
         ComPtr<IDWriteTextFormat> fmt;
         if (SUCCEEDED(dwriteFactory_->CreateTextFormat(
-                L"Microsoft YaHei UI", nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
+                activeFontFamily(), nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL, actualFontOut, L"zh-CN", fmt.GetAddressOf())) &&
             SUCCEEDED(dwriteFactory_->CreateEllipsisTrimmingSign(fmt.Get(), ellipsis.GetAddressOf()))) {
             DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
@@ -488,6 +514,7 @@ private:
 
     struct WordLineCache {
         std::wstring text;
+        std::wstring fontFamily;
         float requestedFont{};
         float actualFont{};
         float maxWidth{};
@@ -498,6 +525,7 @@ private:
 
         void clear() {
             text.clear();
+            fontFamily.clear();
             requestedFont = 0.0f;
             actualFont = 0.0f;
             maxWidth = 0.0f;
@@ -510,8 +538,10 @@ private:
 
     bool ensureWordLineCache(const std::wstring& text, float fontSize, float maxWidth) {
         const uint64_t wHash = hashWordTimings(state_.words);
+        const std::wstring currentFamily = activeFontFamily();
         if (wordCache_.masterLayout &&
             wordCache_.text == text &&
+            wordCache_.fontFamily == currentFamily &&
             std::abs(wordCache_.requestedFont - fontSize) < 0.01f &&
             std::abs(wordCache_.maxWidth - maxWidth) < 0.5f &&
             wordCache_.wordsHash == wHash) {
@@ -527,6 +557,7 @@ private:
         }
 
         wordCache_.text = text;
+        wordCache_.fontFamily = currentFamily;
         wordCache_.requestedFont = fontSize;
         wordCache_.actualFont = actualFont;
         wordCache_.maxWidth = maxWidth;
@@ -548,7 +579,7 @@ private:
 
         ComPtr<IDWriteTextFormat> segFmt;
         if (FAILED(dwriteFactory_->CreateTextFormat(
-                L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_BOLD,
+                activeFontFamily(), nullptr, DWRITE_FONT_WEIGHT_BOLD,
                 DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                 actualFont, L"zh-CN", segFmt.GetAddressOf()))) {
             return true;
@@ -675,7 +706,9 @@ private:
         const float dipW = static_cast<float>(widthPx_) / dpiScale_;
         const float dipH = static_cast<float>(heightPx_) / dpiScale_;
         const bool light = (state_.scheme == "light");
-        const D2D1_COLOR_F accentColor = makeLuminousAccent(state_.accent, state_.theme);
+        const std::string& activeHex = !state_.activeColor.empty() ? state_.activeColor : state_.accent;
+        const D2D1_COLOR_F accentColor = makeLuminousAccent(activeHex, state_.theme);
+        const float shadowScale = std::clamp(state_.strokeStrength, 0, 200) / 100.0f;
 
         renderTarget_->BeginDraw();
         renderTarget_->SetTransform(D2D1::Matrix3x2F::Scale(dpiScale_, dpiScale_));
@@ -856,9 +889,9 @@ private:
                                  maxTextW, romaSize * 1.6f, true, romaLayout, actualRoma)) {
                 ComPtr<ID2D1SolidColorBrush> romaBrush;
                 renderTarget_->CreateSolidColorBrush(
-                    D2D1::ColorF(0.95f, 0.96f, 0.99f, 0.88f * enterAlpha), romaBrush.GetAddressOf());
+                    makeBaseTextColor(state_.baseColor, 0.88f * enterAlpha), romaBrush.GetAddressOf());
                 drawSoftShadowText(renderTarget_.Get(), romaLayout.Get(), padX, cursorY + enterY * 0.65f,
-                                   actualRoma, 0.92f * enterAlpha, romaBrush.Get());
+                                   actualRoma, 0.92f * enterAlpha * shadowScale, romaBrush.Get());
                 cursorY += actualRoma * 1.26f + 4.0f;
             }
         }
@@ -880,7 +913,7 @@ private:
 
             if (wordCache_.perWordReady) {
                 const double nowMs = currentPositionMs();
-                const D2D1_COLOR_F unsungColor = D2D1::ColorF(0.96f, 0.97f, 0.99f, 0.94f * enterAlpha);
+                const D2D1_COLOR_F unsungColor = makeBaseTextColor(state_.baseColor, 0.94f * enterAlpha);
                 ComPtr<ID2D1SolidColorBrush> unsungBrush;
                 renderTarget_->CreateSolidColorBrush(unsungColor, unsungBrush.GetAddressOf());
 
@@ -900,7 +933,7 @@ private:
                     const float segY = cursorY + enterY + seg.baselineAdjust - m.lift;
 
                     drawSoftShadow(renderTarget_.Get(), seg.layout.Get(), segX, segY,
-                                   actualMain, (0.90f + 0.10f * m.fill) * enterAlpha);
+                                   actualMain, (0.90f + 0.10f * m.fill) * enterAlpha * shadowScale);
 
                     if (m.glow > 0.02f && m.fill > 0.02f) {
                         const float bloomClipRight = segX + std::max(2.0f, seg.width * m.fill) + 4.0f;
@@ -962,7 +995,7 @@ private:
                         mainStopCol.Get(), mainBrush.GetAddressOf());
                 }
                 drawSoftShadowText(renderTarget_.Get(), wordCache_.masterLayout.Get(),
-                                   padX, cursorY + enterY, actualMain, enterAlpha, mainBrush.Get());
+                                   padX, cursorY + enterY, actualMain, enterAlpha * shadowScale, mainBrush.Get());
             }
             cursorY += actualMain * 1.32f + 6.0f;
         }
@@ -976,9 +1009,9 @@ private:
                                  maxTextW, subSize * 1.6f, true, subLayout, actualSub)) {
                 ComPtr<ID2D1SolidColorBrush> subBrush;
                 renderTarget_->CreateSolidColorBrush(
-                    D2D1::ColorF(0.95f, 0.96f, 0.99f, 0.92f * enterAlpha), subBrush.GetAddressOf());
+                    makeBaseTextColor(state_.baseColor, 0.92f * enterAlpha), subBrush.GetAddressOf());
                 drawSoftShadowText(renderTarget_.Get(), subLayout.Get(), padX, cursorY + enterY * 0.75f,
-                                   actualSub, 0.95f * enterAlpha, subBrush.Get());
+                                   actualSub, 0.95f * enterAlpha * shadowScale, subBrush.Get());
             }
         }
 

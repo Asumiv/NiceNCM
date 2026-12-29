@@ -57,5 +57,14 @@
       return order==="oldest" ? left-right : right-left;
     });
   }
-  ns._cloud=Object.freeze({list,select});
+  async function remove(songIds) {
+    const list = Array.isArray(songIds) ? songIds : [songIds];
+    const normalized = Array.from(new Set(list.map(v => onlineId(typeof v === "object" && v !== null ? v.id : v)).filter(Boolean)));
+    if (!normalized.length || normalized.length > 100) {
+      throw new RangeError("删除网盘歌曲需要 1 到 100 个有效的歌曲 ID");
+    }
+    await ns._transport.request("/api/cloud/del", { songIds: "[" + normalized.join(",") + "]" });
+    return { removedIds: normalized };
+  }
+  ns._cloud=Object.freeze({list,select,remove});
 })(window.NiceNCM);

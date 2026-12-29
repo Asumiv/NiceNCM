@@ -36,6 +36,7 @@ function createAppleDialogs({
     const liked = model.likes.ids.has(String(song.id));
     const online = !song.localPath && model.verified && typeof library.editTrack === 'function';
     const removable = online && route?.page === 'playlist' && ownPlaylist(model.playlist.meta);
+    const cloudRemovable = online && route?.page === 'cloud' && typeof library.deleteCloudSongs === 'function';
     const links = (album(song).id > 0 ? menuItem('album', '查看专辑', album(song).id) : '') +
       (song.ar || song.artists || []).filter(a => a.id > 0).map(a => menuItem('artist', '艺人 · ' + a.name, a.id)).join('');
     const content = '<strong class="cut">' + esc(song.name) + '</strong>' +
@@ -44,6 +45,7 @@ function createAppleDialogs({
       (library.canLike(song) ? '<button data-action="like">' + (liked ? '取消喜欢' : '喜欢歌曲') + '</button>' : '') +
       (online ? '<button data-action="add-to-playlist">添加到歌单…</button>' : '') +
       (removable ? '<button data-action="remove-from-playlist">从当前歌单移出</button>' : '') +
+      (cloudRemovable ? '<button data-action="delete-cloud">从网盘删除</button>' : '') +
       (links ? '<hr>' + links : '') +
       '<hr><button class="subtle" data-action="cancel">取消</button>';
     popup(content, anchor);
@@ -89,6 +91,29 @@ function createAppleDialogs({
       '<div class="am-dialog-actions"><button data-action="cancel">取消</button><button class="am-danger" data-action="confirm-delete-playlist">确认删除</button></div>';
     dialog.showModal();
   }
+  function openEditPlaylistModal(meta) {
+    if (!meta?.id) return;
+    dialog.className = 'am-modal';
+    dialog.innerHTML = `<div class="am-modal-head"><h2>编辑歌单信息</h2></div>
+      <div class="am-modal-panel">
+        <label class="am-field"><span class="am-field-label">歌单名称</span><input id="am-edit-pl-name" type="text" value="${esc(meta.name || '')}" maxlength="40" aria-label="歌单名称"></label>
+        <label class="am-field"><span class="am-field-label">歌单简介</span><textarea id="am-edit-pl-desc" maxlength="1000" placeholder="写点关于这份歌单的介绍…" aria-label="歌单简介">${esc(meta.description || '')}</textarea></label>
+        <div class="am-modal-actions"><button type="button" class="am-btn-sub" data-action="cancel">取消</button><button type="button" class="am-btn-primary" data-action="save-playlist-edit">保存修改</button></div>
+      </div>`;
+    dialog.showModal();
+    dialog.querySelector('#am-edit-pl-name')?.focus();
+  }
+  let pendingCloudSongs = [];
+  function openDeleteCloudConfirm(songs) {
+    const list = (Array.isArray(songs) ? songs : [songs]).filter(Boolean);
+    if (!list.length) return;
+    pendingCloudSongs = list;
+    const summary = list.length === 1 ? '「' + esc(list[0].name || list[0].id) + '」' : '选中的 ' + list.length + ' 首网盘歌曲';
+    dialog.className = 'am-confirm-dialog';
+    dialog.innerHTML = '<h2>从音乐网盘删除？</h2><p>将永久删除' + summary + '，此操作无法撤销。</p>' +
+      '<div class="am-dialog-actions"><button data-action="cancel">取消</button><button class="am-danger" data-action="confirm-delete-cloud">确认删除</button></div>';
+    dialog.showModal();
+  }
 
   dialog.onkeydown = e => {
     if (e.key === 'Enter' && !e.isComposing && e.target.matches('input[type=text],input[type=search]')) {
@@ -110,7 +135,8 @@ function createAppleDialogs({
 
   return Object.freeze({
     popup, article, menu, openAlbumMenu, openPlaylistModal,
-    openClearRecentConfirm, openDeletePlaylistConfirm,
-    getMenuSong: () => menuSong
+    openClearRecentConfirm, openDeletePlaylistConfirm, openEditPlaylistModal, openDeleteCloudConfirm,
+    getMenuSong: () => menuSong,
+    getPendingCloudSongs: () => pendingCloudSongs
   });
 }

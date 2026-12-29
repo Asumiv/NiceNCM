@@ -415,58 +415,218 @@
     return remember(key, doc);
   }
 
+  const ADJUST_STORAGE_KEY = "NiceNCM.lyricAdjust.v1";
+  const ADJUST_MAX_ENTRIES = 300;
+  const OFFSET_MIN_MS = -15000;
+  const OFFSET_MAX_MS = 15000;
+  const VALID_SOURCES = new Set(["auto", "amll", "netease", "lrclib"]);
+  const sessionAdjust = new Map();
+  const adjustListeners = new Set();
+
+  function clampOffsetMs(value) {
+    const n = Math.round(Number(value));
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(OFFSET_MIN_MS, Math.min(OFFSET_MAX_MS, n));
+  }
+  function normalizeSourcePref(value) {
+    return VALID_SOURCES.has(value) ? value : "auto";
+  }
+  function adjustKey(song, local) {
+    if (!song) return "";
+    if (local) return "local:" + String(song.localPath || song.id || "");
+    const raw = String(song.id || "");
+    return /^[1-9]\d*$/.test(raw) ? raw : "";
+  }
+  function readAdjustStore() {
+    try {
+      const parsed = JSON.parse(root.localStorage?.getItem(ADJUST_STORAGE_KEY) || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch (_) { return {}; }
+  }
+  function writeAdjustStore(store) {
+    try {
+      const entries = Object.entries(store);
+      if (entries.length > ADJUST_MAX_ENTRIES) {
+        entries.sort((a, b) => (Number(b[1]?.t) || 0) - (Number(a[1]?.t) || 0));
+        store = Object.fromEntries(entries.slice(0, ADJUST_MAX_ENTRIES));
+      }
+      root.localStorage?.setItem(ADJUST_STORAGE_KEY, JSON.stringify(store));
+    } catch (_) {}
+  }
+  function getSongAdjust(song, local) {
+    const k = adjustKey(song, local);
+    if (!k) return { offsetMs: 0, preferredSource: "auto" };
+    if (local) {
+      const entry = sessionAdjust.get(k);
+      return { offsetMs: clampOffsetMs(entry?.o), preferredSource: normalizeSourcePref(entry?.s) };
+    }
+    const entry = readAdjustStore()[k];
+    return { offsetMs: clampOffsetMs(entry?.o), preferredSource: normalizeSourcePref(entry?.s) };
+  }
+  function saveSongAdjust(song, local, patch) {
+    const k = adjustKey(song, local);
+    if (!k) return { offsetMs: 0, preferredSource: "auto" };
+    const prev = getSongAdjust(song, local);
+    const next = {
+      offsetMs: "offsetMs" in patch ? clampOffsetMs(patch.offsetMs) : prev.offsetMs,
+      preferredSource: "preferredSource" in patch ? normalizeSourcePref(patch.preferredSource) : prev.preferredSource
+    };
+    const isDefault = next.offsetMs === 0 && next.preferredSource === "auto";
+    if (local) {
+      if (isDefault) sessionAdjust.delete(k);
+      else sessionAdjust.set(k, { o: next.offsetMs, s: next.preferredSource, t: Date.now() });
+    } else {
+      const store = readAdjustStore();
+      if (isDefault) delete store[k];
+      else store[k] = { o: next.offsetMs, s: next.preferredSource, t: Date.now() };
+      writeAdjustStore(store);
+    }
+    const sourceChanged = prev.preferredSource !== next.preferredSource;
+    const offsetChanged = prev.offsetMs !== next.offsetMs;
+    if (sourceChanged || offsetChanged) {
+      for (const fn of adjustListeners) {
+        try { fn(k, next, { sourceChanged, offsetChanged }); } catch (_) {}
+      }
+    }
+    return next;
+  }
+  function applyOffset(document, offsetMs) {
+    if (!document || !document.synced || !offsetMs) return document;
+    const sec = offsetMs / 1000;
+    const shiftWords = words => words?.map(word => {
+      const start = Math.max(0, word.time + sec);
+      const end = Math.max(start + 0.001, word.endTime + sec);
+      return { ...word, time: start, endTime: end };
+    });
+    const shiftTimedWords = words => words?.map(word => {
+      const start = Math.max(0, word.startTime + offsetMs);
+      const end = Math.max(start + 1, word.endTime + offsetMs);
+      return { ...word, startTime: start, endTime: end };
+    });
+    const lines = document.lines.map(line => {
+      const start = Number.isFinite(line.time) ? Math.max(0, line.time + sec) : line.time;
+      const next = { ...line, time: start };
+      if (Number.isFinite(line.endTime)) next.endTime = Math.max(start + 0.001, line.endTime + sec);
+      if (line.words) next.words = shiftWords(line.words);
+      if (line.translationWords) next.translationWords = shiftWords(line.translationWords);
+      if (line.romanizationWords) next.romanizationWords = shiftWords(line.romanizationWords);
+      return next;
+    });
+    const timedLines = (document.timedLines || []).map(line => {
+      const start = Math.max(0, line.startTime + offsetMs);
+      const end = Math.max(start + 1, line.endTime + offsetMs);
+      return {
+        ...line, startTime: start, endTime: end,
+        words: shiftTimedWords(line.words),
+        ...(line.translatedWords ? { translatedWords: shiftTimedWords(line.translatedWords) } : {}),
+        ...(line.romanWords ? { romanWords: shiftTimedWords(line.romanWords) } : {})
+      };
+    });
+    return { ...document, lines, timedLines };
+  }
+
   function createSession(player) {
     const sdk = ns.sdk, listeners = new Set(), cache = new Map();
     let current = player.getState(), key = null, visible = false, disposed = false, request;
-    let state = { ...empty, song: current.song, status: "idle", error: null };
+    let rawDocument = empty;
+    const initialAdjust = () => {
+      const song = current.song;
+      const local = !!sdk.localMusic?.isLocal(song);
+      return getSongAdjust(song, local);
+    };
+    let adjust = initialAdjust();
+    let state = { ...empty, song: current.song, status: "idle", error: null, offsetMs: adjust.offsetMs, preferredSource: adjust.preferredSource };
     function publish(status, document = empty, error = null) {
-      state = { ...document, song: current.song, status, error };
+      rawDocument = document;
+      const shifted = status === "ready" ? applyOffset(document, adjust.offsetMs) : document;
+      state = { ...shifted, song: current.song, status, error, offsetMs: adjust.offsetMs, preferredSource: adjust.preferredSource };
       for (const fn of listeners) { try { fn(state); } catch (error) { ns.log?.(String(error)); } }
     }
     function cancel() { request?.abort(); request = null; }
     async function load(refresh) {
       cancel();
       const song = current.song;
-      if (!visible || !song || disposed) { publish("idle"); return; }
       const local = !!sdk.localMusic?.isLocal(song);
-      if (!refresh && !local && cache.has(key)) { publish("ready", cache.get(key)); return; }
+      adjust = getSongAdjust(song, local);
+      if (!visible || !song || disposed) { publish("idle"); return; }
+      const pref = adjust.preferredSource;
+      const cacheKey = key + "|" + pref;
+      if (!refresh && !local && cache.has(cacheKey)) { publish("ready", cache.get(cacheKey)); return; }
       const { signal } = request = new AbortController();
       publish("loading");
-      let preferred = false;
-      const fallback = Promise.resolve().then(() => sdk.songs.getLyrics(local ? song : song.id, { wordTimed: true, signal }))
-        .then(result => {
-          if (signal.aborted || preferred) return {};
-          const duration = Number(song.dt || song.duration || (current.playback?.duration || 0) * 1000);
-          const document = fromSongLyrics(result, duration, local ? "本地文件" : "网易云音乐");
-          if (document.lines.length) publish("ready", document);
-          return { document };
-        }).catch(error => ({ error }));
-      const ttml = local ? null : await ns._ttml.fetch(song.id, signal).catch(() => null);
-      if (signal.aborted) return;
-      let document, externalAttempted = false;
-      if (ttml?.length) {
-        preferred = true;
-        document = fromTtml(ttml);
-      } else {
-        const result = await fallback;
+      const duration = Number(song.dt || song.duration || (current.playback?.duration || 0) * 1000);
+      let document = empty, externalAttempted = false;
+      if (pref === "amll") {
+        const ttml = local ? null : await ns._ttml.fetch(song.id, signal).catch(() => null);
         if (signal.aborted) return;
-        if (result.error) { publish("error", empty, result.error); return; }
-        document = result.document;
-        // Only confirmed misses warrant sharing track metadata with another service.
-        const track = !document.lines.length && !document.instrumental && externalSignature(song, current.playback);
+        document = ttml?.length ? fromTtml(ttml) : { ...empty, source: "AMLL TTML DB" };
+      } else if (pref === "netease") {
+        try {
+          const result = await sdk.songs.getLyrics(local ? song : song.id, { wordTimed: true, signal });
+          if (signal.aborted) return;
+          document = fromSongLyrics(result, duration, local ? "本地文件" : "网易云音乐");
+        } catch (error) {
+          if (!signal.aborted) publish("error", empty, error);
+          return;
+        }
+      } else if (pref === "lrclib") {
+        const track = externalSignature(song, current.playback);
         if (track) {
           externalAttempted = true;
-          try { document = (await externalLyrics(track, signal, refresh)) || document; }
+          try { document = (await externalLyrics(track, signal, refresh)) || { ...empty, source: "LRCLIB" }; }
           catch (error) { if (!signal.aborted) publish("error", empty, error); return; }
           if (signal.aborted) return;
+        } else {
+          document = { ...empty, source: "LRCLIB" };
+        }
+      } else {
+        let preferred = false;
+        const fallback = Promise.resolve().then(() => sdk.songs.getLyrics(local ? song : song.id, { wordTimed: true, signal }))
+          .then(result => {
+            if (signal.aborted || preferred) return {};
+            const doc = fromSongLyrics(result, duration, local ? "本地文件" : "网易云音乐");
+            if (doc.lines.length) publish("ready", doc);
+            return { document: doc };
+          }).catch(error => ({ error }));
+        const ttml = local ? null : await ns._ttml.fetch(song.id, signal).catch(() => null);
+        if (signal.aborted) return;
+        if (ttml?.length) {
+          preferred = true;
+          document = fromTtml(ttml);
+        } else {
+          const result = await fallback;
+          if (signal.aborted) return;
+          if (result.error) { publish("error", empty, result.error); return; }
+          document = result.document;
+          // Only confirmed misses warrant sharing track metadata with another service.
+          const track = !document.lines.length && !document.instrumental && externalSignature(song, current.playback);
+          if (track) {
+            externalAttempted = true;
+            try { document = (await externalLyrics(track, signal, refresh)) || document; }
+            catch (error) { if (!signal.aborted) publish("error", empty, error); return; }
+            if (signal.aborted) return;
+          }
         }
       }
       if (!local && !externalAttempted) {
-        cache.set(key, document);
+        cache.set(cacheKey, document);
         if (cache.size > 64) cache.delete(cache.keys().next().value);
       }
-      if (state.lines !== document.lines || state.status !== "ready") publish("ready", document);
+      if (rawDocument !== document || state.status !== "ready") publish("ready", document);
     }
+    function onAdjustChanged(changedKey, nextAdjust, flags) {
+      if (disposed || !current.song) return;
+      const local = !!sdk.localMusic?.isLocal(current.song);
+      if (adjustKey(current.song, local) !== changedKey) return;
+      adjust = nextAdjust;
+      if (flags.sourceChanged) {
+        if (visible) load(true);
+        else publish(state.status, rawDocument, state.error);
+      } else if (flags.offsetChanged) {
+        publish(state.status, rawDocument, state.error);
+      }
+    }
+    adjustListeners.add(onAdjustChanged);
     function sync(next) {
       // Player snapshots retain the same frozen track for ordinary progress events.
       const previous = current;
@@ -474,7 +634,33 @@
       if (key !== null && previous.song === next.song &&
           previous.playback?.duration === next.playback?.duration && Object.isFrozen(next.song)) return;
       const id = next.song ? JSON.stringify([next.song.localPath || next.song.id, externalSignature(next.song, next.playback)]) : null;
-      if (id !== key) { key = id; load(false); }
+      if (id !== key) {
+        key = id;
+        const local = !!sdk.localMusic?.isLocal(next.song);
+        adjust = getSongAdjust(next.song, local);
+        load(false);
+      }
+    }
+    function setOffset(offsetMs) {
+      if (disposed || !current.song) return state;
+      const local = !!sdk.localMusic?.isLocal(current.song);
+      saveSongAdjust(current.song, local, { offsetMs });
+      return state;
+    }
+    function nudgeOffset(deltaMs) {
+      return setOffset((adjust.offsetMs || 0) + (Number(deltaMs) || 0));
+    }
+    function setPreferredSource(source) {
+      if (disposed || !current.song) return state;
+      const local = !!sdk.localMusic?.isLocal(current.song);
+      saveSongAdjust(current.song, local, { preferredSource: normalizeSourcePref(source) });
+      return state;
+    }
+    function resetAdjustments() {
+      if (disposed || !current.song) return state;
+      const local = !!sdk.localMusic?.isLocal(current.song);
+      saveSongAdjust(current.song, local, { offsetMs: 0, preferredSource: "auto" });
+      return state;
     }
     const release = player.subscribe(sync);
     sync(current);
@@ -482,8 +668,12 @@
       getState: () => state,
       subscribe(fn) { listeners.add(fn); fn(state); return () => listeners.delete(fn); },
       setVisible(value) { if (!disposed && visible !== !!value) { visible = !!value; load(false); } },
+      setOffset,
+      nudgeOffset,
+      setPreferredSource,
+      resetAdjustments,
       retry() { if (!disposed) return load(true); },
-      dispose() { disposed = true; cancel(); release(); listeners.clear(); cache.clear(); },
+      dispose() { disposed = true; cancel(); release(); adjustListeners.delete(onAdjustChanged); listeners.clear(); cache.clear(); },
     };
   }
   // Preserve the native lyric component's input format and its own playback clock.

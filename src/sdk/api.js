@@ -141,6 +141,20 @@
     return followed;
   }
 
+  async function artistListFollowed(options) {
+    await accountGetCurrent();
+    const paging = pageOptions(options);
+    const response = await send("/api/artist/sublist", { ...paging, total: true });
+    return catalogPage(response.data || [], paging, response.count, response.hasMore);
+  }
+
+  async function albumListSubscribed(options) {
+    await accountGetCurrent();
+    const paging = pageOptions(options);
+    const response = await send("/api/album/sublist", { ...paging, total: true });
+    return catalogPage(response.data || [], paging, response.count, response.hasMore);
+  }
+
   async function albumGet(value) {
     const response = await send("/api/v1/album/" + id(value, "album ID"), {});
     const meta = response.album;
@@ -269,25 +283,61 @@
     return error;
   }
 
-  async function playlistManipulateTrack(playlistValue, songValue, operation) {
+  async function playlistManipulateTracks(playlistValue, songValues, operation) {
     var playlistId = id(playlistValue, "playlist ID");
-    var songId = id(songValue, "song ID");
+    var list = Array.isArray(songValues) ? songValues : [songValues];
+    if (!list.length || list.length > 200) throw new RangeError("songIds must contain 1 to 200 song IDs");
+    var songIds = Array.from(new Set(list.map(function (value) { return id(value, "song ID"); })));
     var userId = (await accountGetCurrent()).userId;
     var playlist = await playlistGet(playlistId);
     if (!isCreated(playlist, userId)) throw playlistOwnershipError();
     var result = await send("/api/v1/playlist/manipulate/tracks", {
-      trackIds: "[" + songId + "]", pid: playlistId, op: operation
+      trackIds: "[" + songIds.join(",") + "]", pid: playlistId, op: operation
     });
     await cache.clear(userId).catch(function () {});
     return result;
   }
 
   function playlistAddTrack(playlistValue, songValue) {
-    return playlistManipulateTrack(playlistValue, songValue, "add");
+    return playlistManipulateTracks(playlistValue, [songValue], "add");
   }
 
   function playlistRemoveTrack(playlistValue, songValue) {
-    return playlistManipulateTrack(playlistValue, songValue, "del");
+    return playlistManipulateTracks(playlistValue, [songValue], "del");
+  }
+
+  function playlistAddTracks(playlistValue, songValues) {
+    return playlistManipulateTracks(playlistValue, songValues, "add");
+  }
+
+  function playlistRemoveTracks(playlistValue, songValues) {
+    return playlistManipulateTracks(playlistValue, songValues, "del");
+  }
+
+  async function playlistUpdate(playlistValue, options) {
+    var playlistId = id(playlistValue, "playlist ID");
+    options = options || {};
+    var name = typeof options.name === "string" ? options.name.trim() : "";
+    if (!name || name.length > 40)
+      throw new TypeError("playlist name must be a nonempty string of at most 40 characters");
+    var description = options.description == null ? "" : String(options.description).trim();
+    if (description.length > 1000)
+      throw new TypeError("playlist description must be at most 1000 characters");
+    var userId = (await accountGetCurrent()).userId;
+    var playlist = await playlistGet(playlistId);
+    if (!isCreated(playlist, userId)) throw playlistOwnershipError();
+    if (Number(playlist.specialType) === 5) {
+      var protectedErr = new Error("cannot edit the account's liked songs playlist");
+      protectedErr.name = "NiceNCMError";
+      protectedErr.code = "PLAYLIST_PROTECTED";
+      throw protectedErr;
+    }
+    var tags = Array.isArray(playlist.tags) ? playlist.tags.join(";") : "";
+    await send("/api/playlist/update", {
+      id: playlistId, name: name, desc: description, tags: tags
+    });
+    await cache.clear(userId).catch(function () {});
+    return { id: playlistId, name: name, description: description };
   }
 
   async function playlistCreate(name, options) {
@@ -449,6 +499,11 @@
     return version === 3 ? response.data && response.data.dailySongs || [] : response.recommend || [];
   }
 
+  async function recommendationsGetToplists() {
+    var response = await send("/api/toplist", {});
+    return (response.list || []).filter(function (item) { return item && item.id; });
+  }
+
   async function recommendationsGetRecommendedPlaylists() {
     var response = await send("/api/homepage/block/page", {
       cursor: JSON.stringify({ offset: 0, blockCodeOrderList: ["HOMEPAGE_BLOCK_PLAYLIST_RCMD"] }),
@@ -574,10 +629,10 @@
     account: Object.freeze({ getCurrent: accountGetCurrent }),
     artists: Object.freeze({
       get: artistGet, getSongs: artistSongs, getAlbums: artistAlbums, getSimilar: artistSimilar,
-      getStats: artistStats, setFollowed: artistSetFollowed,
+      getStats: artistStats, setFollowed: artistSetFollowed, listFollowed: artistListFollowed,
       search: (keyword, options) => searchCatalog("artist", keyword, options)
     }),
-    albums: Object.freeze({ get: albumGet, search: (keyword, options) => searchCatalog("album", keyword, options) }),
+    albums: Object.freeze({ get: albumGet, listSubscribed: albumListSubscribed, search: (keyword, options) => searchCatalog("album", keyword, options) }),
     songs: Object.freeze({
       get: async function (value) { return (await songsGetMany([value]))[0] || null; },
       getMany: songsGetMany,
@@ -633,6 +688,7 @@
       search: (keyword, options) => searchCatalog("playlist", keyword, options),
       get: playlistGet,
       create: playlistCreate,
+      update: playlistUpdate,
       remove: playlistRemove,
       subscribe: playlistSubscribe,
       listByUser: playlistListByUser,
@@ -640,6 +696,8 @@
       listSubscribed: playlistListSubscribed,
       addTrack: playlistAddTrack,
       removeTrack: playlistRemoveTrack,
+      addTracks: playlistAddTracks,
+      removeTracks: playlistRemoveTracks,
       getLiked: playlistGetLiked,
       getLikedTracks: playlistGetLikedTracks,
       getTracks: playlistGetTracks,
@@ -649,6 +707,7 @@
     recommendations: Object.freeze({
       getDailySongs: recommendationsGetDailySongs,
       getRecommendedPlaylists: recommendationsGetRecommendedPlaylists,
+      getToplists: recommendationsGetToplists,
       getPrivateRadar: recommendationsGetPrivateRadar,
       getPrivateRoaming: recommendationsGetPrivateRoaming,
       getHeartMode: recommendationsGetHeartMode

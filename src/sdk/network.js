@@ -56,7 +56,7 @@
     return !!(root.channel && typeof root.channel.serialData === "function");
   }
   function isMutatingPath(path) {
-    return /^\/api\/(?:resource\/comments\/|v1\/comment\/(?:un)?like$|v1\/playlist\/manipulate\/|playlist\/(?:create|remove|delete|(?:un)?subscribe)$|song\/like$|artist\/(?:un)?sub$|feedback\/|listen\/together\/(?:room\/create|end(?:\/v2)?|invite\/message\/send|play\/invitation\/accept|play\/command\/report|sync\/list\/command\/report|heartbeat)$)/.test(path);
+    return /^\/api\/(?:resource\/comments\/|v1\/comment\/(?:un)?like$|v1\/playlist\/manipulate\/|playlist\/(?:create|remove|delete|update|(?:un)?subscribe)$|song\/like$|artist\/(?:un)?sub$|cloud\/del$|feedback\/|listen\/together\/(?:room\/create|end(?:\/v2)?|invite\/message\/send|play\/invitation\/accept|play\/command\/report|sync\/list\/command\/report|heartbeat)$)/.test(path);
   }
   function ensureEncryptStateListener(bridge) {
     if (encryptStateSubscribed || !(namespace._entry && namespace._entry.active)) return;

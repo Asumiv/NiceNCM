@@ -80,6 +80,53 @@
       }
     };
 
+    $("#edit-playlist").onclick = function () {
+      const meta = getModel().playlist.meta;
+      if (!meta?.id) return;
+      $("#edit-playlist-name").value = meta.name || "";
+      $("#edit-playlist-desc").value = meta.description || "";
+      $("#edit-playlist-dialog").showModal();
+      $("#edit-playlist-name").focus();
+    };
+    $("#close-edit-dialog").onclick = () => $("#edit-playlist-dialog").close();
+    $("#edit-playlist-form").onsubmit = async function (event) {
+      event.preventDefault();
+      const meta = getModel().playlist.meta;
+      const name = $("#edit-playlist-name").value.trim();
+      const description = $("#edit-playlist-desc").value.trim();
+      if (!meta?.id || !name) return;
+      $("#edit-playlist-dialog").close();
+      try {
+        await catalog.updatePlaylist(meta, { name, description });
+        if (!state.disposed) state.playlistName = name;
+      } catch (error) {
+        if (!state.disposed) report(libraryMessage(error, "更新歌单信息失败，请稍后重试。"), true);
+      }
+    };
+
+    let pendingCloudTargets = [];
+    function openDeleteCloud(songs) {
+      pendingCloudTargets = (Array.isArray(songs) ? songs : [songs]).filter(s => s && !s.localPath);
+      if (!pendingCloudTargets.length) return;
+      $("#delete-cloud-copy").textContent = pendingCloudTargets.length === 1
+        ? "将永久删除网盘歌曲「" + (pendingCloudTargets[0].name || pendingCloudTargets[0].id) + "」，且无法恢复。"
+        : "将永久删除选中的 " + pendingCloudTargets.length + " 首网盘歌曲，且无法恢复。";
+      $("#delete-cloud-dialog").showModal();
+    }
+    $("#cancel-delete-cloud").onclick = () => { pendingCloudTargets = []; $("#delete-cloud-dialog").close(); };
+    $("#confirm-delete-cloud").onclick = async function () {
+      const targets = pendingCloudTargets.slice();
+      pendingCloudTargets = [];
+      $("#delete-cloud-dialog").close();
+      if (!targets.length) return;
+      try {
+        await catalog.deleteCloudSongs(targets);
+        if (!state.disposed) libraryViews.setBatchMode(false);
+      } catch (error) {
+        if (!state.disposed) report(libraryMessage(error, "删除网盘歌曲失败，请稍后重试。"), true);
+      }
+    };
+
     $("#playlist-form").onsubmit = function (event) {
       event.preventDefault();
       var id = $("#playlist-id").value.trim();
@@ -88,7 +135,7 @@
       visit("playlist", id);
     };
 
-    return { openCreatePlaylist };
+    return { openCreatePlaylist, openDeleteCloud };
   }
 
   spotify.mountPlaylistDialogs = mountPlaylistDialogs;

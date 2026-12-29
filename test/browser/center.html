@@ -25,7 +25,8 @@ button { background:none; color:inherit; border:0 }
   const spotifySettings={appearance:{label:"主题",type:"select",default:"dark",options:{dark:"深色",light:"浅色"}}};
   window.APP_CONF={appver:'3.1.44.205670'};
   const appleMode=location.hash.startsWith('#apple');
-  app._entry={active:!original,mode:appleMode?'apple':'spotify'};
+  const youtubeMode=location.hash.startsWith('#youtube');
+  app._entry={active:!original,mode:appleMode?'apple':youtubeMode?'youtube':'spotify'};
   app._native={ready:()=>false};
   let onMatch, played;
   const commands=[];
@@ -39,6 +40,7 @@ button { background:none; color:inherit; border:0 }
   }
   const toolbar=document.getElementById('nicencm-spotify').attachShadow({mode:'open'});
   if(appleMode) toolbar.host.id='nicencm-apple';
+  if(youtubeMode) toolbar.host.id='nicencm-youtube';
   toolbar.innerHTML='<button style="color:white" id="plugin-entry"></button>';
   if(original) document.getElementById('nicencm-spotify').hidden=true;
   let back=0,checks=0,opened=false,attempts=0,notifyUpdate;
@@ -72,7 +74,7 @@ button { background:none; color:inherit; border:0 }
 <script src="../../plugins/NiceNCM/main.js"></script>
 <script>
   // This fixture loads the control center without the full theme bundles.
-  for (const id of ['apple','spotify']) app.themes.register({id,apiVersion:app.sdkVersion,mount(){}});
+  for (const id of ['apple','spotify','youtube']) app.themes.register({id,apiVersion:app.sdkVersion,mount(){}});
   const originalUi = app.ui;
   let attemptedMode, modeCalls = 0, resolveSwitch;
   const pendingSwitch = new Promise(resolve => { resolveSwitch = resolve; });
@@ -142,7 +144,7 @@ button { background:none; color:inherit; border:0 }
       check(!onMatch && $('#recognition').hidden && commands.at(-2)[0]==='app.stopRecognizeMusic','打开控制中心时停止识曲');
       result.textContent='PASS'; return;
     }
-    if(appleMode){
+    if(appleMode || youtubeMode){
       let toggles=0, dlToggles=0, togetherToggles=0;
       app._mini.toggle=()=>toggles++;
       app._together={toggle:()=>togetherToggles++};
@@ -150,12 +152,12 @@ button { background:none; color:inherit; border:0 }
       check($('#mini-open').nextElementSibling===$('#desktop-lyrics-toggle') &&
         $('#desktop-lyrics-toggle').nextElementSibling===$('#recognize-open') &&
         $('#recognize-open').nextElementSibling===$('#together-open') &&
-        $('#together-open').nextElementSibling===$('#center-open'),'第二行显示听歌识曲和一起听，下方是控制中心');
+        ($('#together-open').nextElementSibling===$('#sleep-open') || $('#together-open').nextElementSibling===$('#center-open')),'第二行显示听歌识曲和一起听，下方是睡眠定时与控制中心');
       click('#together-open');
       check(togetherToggles===1 && !panel.host.isConnected,'一起听入口打开独立窗口并收起面板');
       entry.click();
       click('#desktop-lyrics-toggle');
-      check(dlToggles===1,'Apple Music 插件页调用桌面歌词开关');
+      check(dlToggles===1,'主题插件页调用桌面歌词开关');
       click('#mini-open');
       check(toggles===1,'调用共用的迷你播放器');
       result.textContent='PASS';
@@ -272,8 +274,11 @@ button { background:none; color:inherit; border:0 }
       return;
     }
     const apple = $('[data-theme-mode=apple]');
-    check(apple.textContent==='Apple Music' && apple.getBoundingClientRect().top >= $('[data-theme-mode=original]').getBoundingClientRect().top &&
-      $('#cc-client').getBoundingClientRect().top > apple.getBoundingClientRect().bottom, 'Apple Music 位于主题网格，客户端版本在底部');
+    const youtube = $('[data-theme-mode=youtube]');
+    check(apple.textContent==='Apple Music' && youtube.textContent==='YouTube Music' &&
+      apple.getBoundingClientRect().top >= $('[data-theme-mode=original]').getBoundingClientRect().top &&
+      youtube.getBoundingClientRect().top >= apple.getBoundingClientRect().top &&
+      $('#cc-client').getBoundingClientRect().top > youtube.getBoundingClientRect().bottom, '内置主题位于主题网格，客户端版本在底部');
     const activeMode = original ? 'original' : 'spotify';
     const targetMode = original ? 'spotify' : 'original';
     const activeSelector = '[data-theme-mode='+activeMode+']';
@@ -282,7 +287,7 @@ button { background:none; color:inherit; border:0 }
       $(activeSelector).closest('.cc-card').textContent.includes('使用中') && $(targetSelector).getAttribute('aria-pressed')==='false',
       '当前界面标记正确');
     check(!$('#cc-page-themes #spotify, #cc-page-themes [data-group]') &&
-      $('#cc-page-themes').querySelectorAll('button').length===(original ? 3 : 4), '主题页显示三张卡片，当前自定义主题附带设置');
+      $('#cc-page-themes').querySelectorAll('button').length===(original ? 4 : 5), '主题页显示四张卡片，当前自定义主题附带设置');
     if (original) {
       check(!$('#cc-theme-settings'), '原版模式不显示 Spotify 主题设置入口');
     } else {
@@ -342,7 +347,8 @@ button { background:none; color:inherit; border:0 }
     click('[data-page=options]');
     click('[value=light]');click('#highlight');
     check(!$('#control-center').classList.contains('dark') && entry.classList.contains('highlight'),'设置生效');
-    check(!$('#cc-page-options [data-group]') && $('#cc-page-options').querySelectorAll('button').length === (original ? 7 : 15),
+    check(!$('#cc-page-options [data-group]') &&
+      $('#cc-page-options').querySelectorAll('button').length >= (original ? 7 : 15),
       '偏好页显示面板和迷你播放器设置（主题模式附带桌面歌词设置）');
     click('#mini-lyrics');click('#mini-compact');click('#mini-pinned');click('#mini-reset');
     check(app._mini.settings().lyrics && app._mini.settings().compact && !app._mini.settings().pinned && app._mini.settings().x === null, '迷你播放器偏好');

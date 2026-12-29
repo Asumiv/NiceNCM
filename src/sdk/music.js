@@ -13,13 +13,15 @@
       for (const fn of listeners) fn(error);
     }
     let previousVolume = sdk.settings?.getPlayback().previousVolume || sdk.playback.getState().volume || .7;
-    let persistence, library;
+    let persistence, library, sleepTimer;
     const player = options.player || sdk.player.createSession({
       defaultLevel: "hires", previousVolume, onError: report, onMediaError: report,
       canPlay: () => !closing && !leaveJob,
+      shouldAutoAdvance: () => !sleepTimer || sleepTimer.consumeAutoAdvance(),
       resolveSong: id => library?.findSong(id, false) || sdk.songs.get(id),
       preparePlayback: () => persistence?.restoreVolume(),
     });
+    sleepTimer = typeof ns._createSleepTimer === "function" ? ns._createSleepTimer(player, { onError: report }) : null;
     if (!options.player && options.persist !== false) persistence = sdk.persistence?.attach(player, { onError: report });
     library = ns._createLibrarySession(sdk, player, whenReady,
       (owner, verified) => Promise.resolve(persistence?.restore(owner, verified)).catch(report), report);
@@ -42,7 +44,12 @@
       if (startPosition !== undefined) settings.startPosition = startPosition;
       if (queue) {
         settings.queue = queue; settings.source = source || null;
-        if (source === "roaming" || source === "heartmode") settings.loadMore = sdk.player.recommendationLoader(source);
+        if (source === "roaming") {
+          const roamMode = library.getState().roaming?.meta?.mode;
+          settings.loadMore = () => sdk.recommendations.getPrivateRoaming(roamMode && roamMode !== "DEFAULT" ? { mode: roamMode } : {});
+        } else if (source === "heartmode") {
+          settings.loadMore = sdk.player.recommendationLoader(source);
+        }
         const cloud = library.getState().cloud;
         if (source === "cloud" && cloud.more) {
           const owner = cloud.meta.owner;
@@ -146,6 +153,7 @@
       if (!closing) {
         closing = true;
         if (ns._nowPlaying && typeof ns._nowPlaying.setLikeResolver === "function") ns._nowPlaying.setLikeResolver(null);
+        sleepTimer?.dispose();
         lyrics.dispose(); library.dispose();
         releases.forEach(fn => fn?.()); listeners.clear();
       }
@@ -164,10 +172,15 @@
     const initialized = library.initialize();
     const { initialize: _initialize, dispose: _disposeLibrary, ...libraryCommands } = library;
     const { dispose: _disposeLyrics, ...lyricCommands } = lyrics;
+    const sleepTimerCommands = sleepTimer ? Object.freeze({
+      getState: sleepTimer.getState, subscribe: sleepTimer.subscribe,
+      startMinutes: sleepTimer.startMinutes, startAfterCurrentTrack: sleepTimer.startAfterCurrentTrack,
+      setAfterCurrentTrack: sleepTimer.setAfterCurrentTrack, cancel: sleepTimer.cancel
+    }) : null;
     const { getState, subscribe, toggle, pause, resume, stop, next, previous, seek, setShuffle, setRepeatOne, moveQueue, insertNext } = player;
     const view = Object.freeze({
       player: Object.freeze({ getState, subscribe, toggle, pause, resume, stop, next, previous, seek, setShuffle, setRepeatOne, moveQueue, insertNext, setVolume }),
-      library: Object.freeze(libraryCommands), lyrics: Object.freeze(lyricCommands), ready, initialized,
+      library: Object.freeze(libraryCommands), lyrics: Object.freeze(lyricCommands), sleepTimer: sleepTimerCommands, ready, initialized,
       play, setVolume, volume, toggleMute: () => setVolume(volume() ? 0 : previousVolume),
       close, leave, onError(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     });

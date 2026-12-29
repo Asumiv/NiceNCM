@@ -361,7 +361,9 @@
       if (/^(playing|paused)$/.test(state.status)) loading = false;
       publish();
       if (state.status === "ended" && state.playId && handledEnd !== state.playId && !loading) {
-        handledEnd = state.playId; next({ ended: true }).catch(report);
+        handledEnd = state.playId;
+        if (typeof options.shouldAutoAdvance === "function" && !options.shouldAutoAdvance(snapshot())) return;
+        next({ ended: true }).catch(report);
       }
     }
     var unsubscribe = playback.subscribe(sync);

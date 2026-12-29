@@ -49,6 +49,25 @@
     return Math.max(MIN_FONT, Math.min(MAX_FONT, n));
   }
 
+  function clampStroke(value) {
+    const n = Math.round(Number(value));
+    if (!Number.isFinite(n)) return 100;
+    return Math.max(0, Math.min(200, n));
+  }
+
+  function sanitizeHex(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed.toLowerCase() : '';
+  }
+
+  function sanitizeFontFamily(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 64 || /[\0\r\n<>"]/.test(trimmed)) return '';
+    return trimmed;
+  }
+
   function settings() {
     let raw = null;
     try { raw = JSON.parse(root.localStorage.getItem(storageKey)); } catch (_) {}
@@ -59,6 +78,10 @@
       romanization: raw?.romanization === true,
       dualLine: raw?.dualLine !== false,
       fontSize: clampFont(raw?.fontSize),
+      fontFamily: sanitizeFontFamily(raw?.fontFamily),
+      activeColor: sanitizeHex(raw?.activeColor),
+      baseColor: sanitizeHex(raw?.baseColor),
+      strokeStrength: raw?.strokeStrength !== undefined ? clampStroke(raw.strokeStrength) : 100,
       x: Number.isFinite(raw?.x) ? Math.round(raw.x) : null,
       y: Number.isFinite(raw?.y) ? Math.round(raw.y) : null
     };
@@ -396,6 +419,10 @@
       theme: appearance.theme || boundMode || 'spotify',
       scheme: appearance.scheme || 'dark',
       accent: appearance.accent || '#1ed760',
+      fontFamily: prefs.fontFamily || '',
+      activeColor: prefs.activeColor || '',
+      baseColor: prefs.baseColor || '',
+      strokeStrength: prefs.strokeStrength,
       mainText: display.mainText.slice(0, 512),
       subText: display.subText.slice(0, 512),
       romaText: display.romaText.slice(0, 512),
@@ -417,6 +444,7 @@
     const now = clock();
     const coreKey = JSON.stringify([
       payload.playing, payload.rateMilli, payload.locked, payload.fontSize,
+      payload.fontFamily, payload.activeColor, payload.baseColor, payload.strokeStrength,
       payload.translation, payload.romanization, payload.dualLine,
       payload.hasTranslation, payload.hasRomanization,
       payload.theme, payload.scheme, payload.accent,
@@ -518,6 +546,10 @@
       romanization: typeof change.romanization === 'boolean' ? change.romanization : prev.romanization,
       dualLine: typeof change.dualLine === 'boolean' ? change.dualLine : prev.dualLine,
       fontSize: change.fontSize !== undefined ? clampFont(change.fontSize) : prev.fontSize,
+      fontFamily: change.fontFamily !== undefined ? sanitizeFontFamily(change.fontFamily) : prev.fontFamily,
+      activeColor: change.activeColor !== undefined ? sanitizeHex(change.activeColor) : prev.activeColor,
+      baseColor: change.baseColor !== undefined ? sanitizeHex(change.baseColor) : prev.baseColor,
+      strokeStrength: change.strokeStrength !== undefined ? clampStroke(change.strokeStrength) : prev.strokeStrength,
       x: change.x === null ? null : (Number.isFinite(change.x) ? Math.round(change.x) : prev.x),
       y: change.y === null ? null : (Number.isFinite(change.y) ? Math.round(change.y) : prev.y)
     };

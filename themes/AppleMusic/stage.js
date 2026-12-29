@@ -4,6 +4,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
   const $=selector=>root.querySelector(selector);
   const stage=$('.stage'), scroll=$('.verses'), art=$('.sleeve'), full=$('#full');
   const share=window.NiceNCM._lyricCard.mount(app,$('#lyrics-share'));
+  const tune=window.NiceNCM._lyricTune?.mount(app,$('#lyrics-tune'),music.lyrics);
   const doc=app.ownerDocument, reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   let expanded=false, visible=false, disposed=false, pending=false, data, current=-1, nodes=[], lastSong;
   let frame=0, idle=0, resume=0, manual=false, playing=false, stamp=0, position=0, pulse=0;
@@ -385,7 +386,13 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
       const roman=(aux==='both'||aux==='romanization')&&line.romanization;
       return '<button class="verse" data-line="'+i+'" dir="auto"><span class="phrase">'+text+'</span>'+
         (translation?'<small>'+esc(translation)+'</small>':'')+(roman?'<small>'+esc(roman)+'</small>':'')+'</button>';
-    }).join('')+(value?.source==='LRCLIB'?'<div class="lyric-source">歌词来源 · LRCLIB</div>':'');
+    }).join('')+(()=>{
+      const parts=[];
+      if(value?.source==='LRCLIB')parts.push('歌词来源 · LRCLIB');
+      else if(value?.preferredSource&&value.preferredSource!=='auto'&&value?.source)parts.push('歌词来源 · '+value.source);
+      if(value?.offsetMs)parts.push('偏移 '+(value.offsetMs>0?'+':'')+(value.offsetMs/1000).toFixed(1)+'s');
+      return parts.length?'<div class="lyric-source">'+esc(parts.join(' · '))+'</div>':'';
+    })();
     nodes=Array.from(scroll.querySelectorAll('.verse'));
     nodes.forEach((node,i)=>{if(lineEntries[i])wordMap.set(node,lineEntries[i]);});
     sync(music.player.getState());
@@ -438,6 +445,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
       music.lyrics.setVisible(true);
       scroll.focus({preventScroll:true});
     }else{
+      tune?.close();
       syncLiquid();
       if(fullscreen())doc.exitFullscreen().catch(notice);
       app.classList.remove('quiet');
@@ -493,7 +501,7 @@ function createAppleStage({app,root,controls,music,presentation,esc,cover,notice
     disposed=true;visible=false;fogVersion++;cachedCanvas=null;cachedKey='';lastBackdrop='';lastBlurKey='';
     releaseLiquid();
     reduced.removeEventListener?.('change',motionChanged);
-    share.dispose();unsubscribe();unpref();observer.disconnect();
+    share.dispose();tune?.dispose();unsubscribe();unpref();observer.disconnect();
     clearTimeout(idle);clearTimeout(resume);clearTimeout(pulse);cancelAnimationFrame(frame);clearAnimations();
     doc.removeEventListener('fullscreenchange',changed);
     doc.removeEventListener('visibilitychange',visibilityChanged);

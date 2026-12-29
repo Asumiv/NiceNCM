@@ -37,9 +37,13 @@ struct State {
     bool resetPosition{};
     int posX{};
     int posY{};
-    std::string theme;   // "apple" | "spotify"
+    std::string theme;   // "apple" | "spotify" | "youtube"
     std::string scheme;  // "dark" | "light"
     std::string accent;  // "#RRGGBB"
+    std::wstring fontFamily;  // Empty -> "Microsoft YaHei UI"
+    std::string activeColor;  // Optional custom sung color "#RRGGBB", empty -> follow accent
+    std::string baseColor;    // Optional custom unsung/secondary color "#RRGGBB", empty -> pearl white
+    int strokeStrength{100};  // 0..200 (% of default contour & shadow strength)
     std::wstring mainText;
     std::wstring subText;
     std::wstring romaText;

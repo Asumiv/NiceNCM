@@ -19,6 +19,7 @@
     const fullscreenError = "当前窗口无法切换歌词全屏，请重试。";
     const playerBar = $(".player");
     const share = namespace._lyricCard.mount(app, $("#lyrics-share"));
+    const tune = namespace._lyricTune?.mount(app, $("#lyrics-tune"), music.lyrics);
     let barTimer = null, barPointer = null;
 
     function displayAux(mode) {
@@ -122,8 +123,12 @@
       $("#lyrics-song").textContent = value.song ? value.song.name : "尚未播放歌曲";
       $("#lyrics-artist").innerHTML = value.song ? artistLinks(value.song) : "";
       const source = $("#lyrics-source");
-      source.hidden = value.source !== "LRCLIB";
-      source.textContent = source.hidden ? "" : "歌词来源：LRCLIB";
+      const sourceText = value.source === "LRCLIB" ? "歌词来源：LRCLIB"
+        : value.preferredSource && value.preferredSource !== "auto" && value.source ? "歌词来源：" + value.source : "";
+      const offsetText = value.offsetMs ? ("偏移 " + (value.offsetMs > 0 ? "+" : "") + (value.offsetMs / 1000).toFixed(1) + "s") : "";
+      const meta = [sourceText, offsetText].filter(Boolean).join(" · ");
+      source.hidden = !meta;
+      source.textContent = meta;
       $("#lyrics-retry").hidden = value.status !== "error";
       showLyrics(value);
       if (value.status === "ready") return;
@@ -254,7 +259,7 @@
         if (isQueueOpen()) closeQueue();
         updateColors(state.current);
         $("#lyrics-close").focus();
-      } else { ++lyricsColorVersion; }
+      } else { tune?.close(); ++lyricsColorVersion; }
       onToggle?.(open);
     }
 
@@ -302,6 +307,7 @@
       resetUserScroll() { userScrollUntil = 0; },
       dispose() {
         share.dispose();
+        tune?.dispose();
         doc.removeEventListener("fullscreenchange", fullscreenChanged);
         if (isFullscreen()) windowControls.setFullscreenFrame?.(false);
         root.clearTimeout(fullscreenIdleTimer);

@@ -2,9 +2,10 @@
 function createAppleViews({
   main, sdk, library, tools, reportView, pendingFollows,
   getRoute, getState, getModel, getPrefs, getCatalog, getLimit, isDisposed,
+  getBatchMode, getSelectedIds,
   historyStore, savedAlbums, syncListeningOwner, setList, run
 }) {
-  const {esc, icon, control, names, searches, artistTabs, resource, cover, fileSize} = appleMusicShared;
+  const {esc, icon, control, names, searches, artistTabs, roamingModes, resource, cover, fileSize} = appleMusicShared;
   const {album, artists, artwork, songInfo, time} = sdk.presentation;
   let currentRow = null;
   let tracks = [];
@@ -84,14 +85,17 @@ function createAppleViews({
     const isOwnedPl = page === 'playlist' && ownPlaylist(meta);
     const isSubPl = page === 'playlist' && !!(meta?.subscribed || model.subscribed.items.some(p => String(p.id) === String(meta?.id)));
     const playlistBtn = page === 'playlist' && model.verified && meta?.id ? tools.pinButton(route.id) + (
-      isOwnedPl && typeof library.removePlaylist === 'function' ? '<button data-delete-playlist>删除歌单</button>' :
+      isOwnedPl ? (typeof library.updatePlaylist === 'function' ? '<button data-edit-playlist>编辑歌单</button>' : '') +
+        (typeof library.removePlaylist === 'function' ? '<button data-delete-playlist>删除歌单</button>' : '') :
       (!isOwnedPl && Number(meta.specialType) !== 5 && String(meta.creator?.userId) !== String(model.account?.userId) && typeof library.setPlaylistSubscribed === 'function' ?
         '<button data-subscribe-playlist="' + (isSubPl ? '0' : '1') + '">' + (isSubPl ? '已收藏' : '收藏歌单') + '</button>' : '')
     ) : '';
+    const batchActive = !!getBatchMode?.();
+    const batchBtn = tracks.length ? '<button data-batch-toggle aria-pressed="' + batchActive + '">' + (batchActive ? '完成多选' : '多选') + '</button>' : '';
     return `<div class="hero"><div class="halo">${url ? '<img src="' + esc(url) + '" alt="">' : ''}</div>${cover(url)}
     <div class="info"><h1 title="${esc(title)}">${esc(title)}</h1>
     ${tagline}${meta.creator ? '<div class="by cut">' + esc(meta.creator.nickname) + '</div>' : ''}
-    <p>${tracks.length} 首歌曲${esc(cloudNote + plusNote + recentNote)}</p><div class="actions"><button data-play="0"${disabled}>${icon('play')}播放</button><button data-shuffle${disabled}>${icon('shuffle')}随机播放</button>${playlistBtn}${swap}${clear}</div></div></div>`;
+    <p>${tracks.length} 首歌曲${esc(cloudNote + plusNote + recentNote)}</p><div class="actions"><button data-play="0"${disabled}>${icon('play')}播放</button><button data-shuffle${disabled}>${icon('shuffle')}随机播放</button>${batchBtn}${playlistBtn}${swap}${clear}</div></div></div>`;
   }
   function cloudTools(data) {
     const route = getRoute();
@@ -121,22 +125,50 @@ function createAppleViews({
   function albumLink(song) {
     return entityLink('album', album(song));
   }
+  function batchToolbar(page) {
+    if (!getBatchMode?.() || !tracks.length) return '';
+    const model = getModel(), selected = getSelectedIds?.() || new Set();
+    const count = selected.size;
+    const allSelected = count > 0 && count === tracks.length;
+    const isOwnedPl = page === 'playlist' && ownPlaylist(model.playlist.meta);
+    const onlineVerified = model.verified && typeof library.editTracks === 'function';
+    const isCloud = page === 'cloud' && model.verified && typeof library.deleteCloudSongs === 'function';
+    return '<div class="batch-bar" role="region" aria-label="批量操作">' +
+      '<span class="batch-count">已选 ' + count + ' / ' + tracks.length + ' 首</span>' +
+      '<button type="button" data-batch-all>' + (allSelected ? '取消全选' : '全选') + '</button>' +
+      '<button type="button" data-batch-next' + (count ? '' : ' disabled') + '>下一首播放</button>' +
+      (onlineVerified ? '<button type="button" data-batch-add' + (count ? '' : ' disabled') + '>添加到歌单…</button>' : '') +
+      (isOwnedPl && onlineVerified ? '<button type="button" class="danger" data-batch-remove' + (count ? '' : ' disabled') + '>移出歌单</button>' : '') +
+      (isCloud ? '<button type="button" class="danger" data-batch-delete-cloud' + (count ? '' : ' disabled') + '>从网盘删除</button>' : '') +
+      '<button type="button" data-batch-toggle>完成</button></div>';
+  }
+  function roamingModeBar() {
+    const current = getRoute()?.roamMode || getModel().roaming?.meta?.mode || 'DEFAULT';
+    return '<div class="roam-modes" role="group" aria-label="漫游模式">' +
+      roamingModes.map(([id, label]) => '<button type="button" class="chip' + (current === id ? ' active' : '') + '" data-roaming-mode="' + id + '" aria-pressed="' + (current === id) + '">' + esc(label) + '</button>').join('') +
+      '</div>';
+  }
   function rows(start, end) {
     const route = getRoute(), model = getModel();
+    const batch = !!getBatchMode?.();
+    const selected = getSelectedIds?.() || new Set();
     let html = start === 0 && route.page !== 'album' ? '<div class="list-head" aria-hidden="true"><span>#</span><span class="head-song"><span>歌曲</span><span class="album-col">专辑</span><span>时长</span></span><span></span></div>' : '';
     for (let i = start; i < Math.min(tracks.length, end); i++) {
       const s = tracks[i];
+      const checked = batch && selected.has(String(s.id));
+      const checkBtn = '<button class="index" data-batch-pick="' + i + '" aria-label="选择 ' + esc(s.name) + '"><span class="batch-check" aria-checked="' + checked + '">' + (checked ? '✓' : '') + '</span></button>';
       if (route.page === 'album') {
-        html += `<div class="row" data-index="${i}"><button class="index" data-play="${i}" aria-label="播放 ${esc(s.name)}">${indexMarkup(i)}</button>
-          <button class="song" data-select="${i}"><span class="cut">${esc(s.name)}</span>
+        html += `<div class="row${checked ? ' selected' : ''}" data-index="${i}">${batch ? checkBtn : '<button class="index" data-play="' + i + '" aria-label="播放 ' + esc(s.name) + '">' + indexMarkup(i) + '</button>'}
+          <button class="song" ${batch ? 'data-batch-pick="' + i + '"' : 'data-select="' + i + '"'}><span class="cut">${esc(s.name)}</span>
           <time>${time((s.dt || s.duration || 0) / 1000)}</time></button><button data-menu="${i}" aria-label="更多操作">${icon('more')}</button></div>`;
         continue;
       }
       const reason = route.page === 'dailyPlus' && model.dailyPlus.meta?.reasons?.[s.id];
       const file = route.page === 'cloud' && s.cloud;
       const details = file ? [file.format, file.bitrate && file.bitrate + ' kbps', file.size && fileSize(file.size), file.fileName].filter(Boolean).join(' · ') : '';
-      html += '<div class="row with-art" data-index="' + i + '"><button class="index" data-play="' + i + '" aria-label="播放 ' + esc(s.name) + '">' + indexMarkup(i) + '</button>' +
-        '<div class="song"><button class="song-play" data-play="' + i + '">' + cover(songInfo(s, 100).coverUrl, 'thumb') +
+      html += '<div class="row with-art' + (checked ? ' selected' : '') + '" data-index="' + i + '">' +
+        (batch ? checkBtn : '<button class="index" data-play="' + i + '" aria-label="播放 ' + esc(s.name) + '">' + indexMarkup(i) + '</button>') +
+        '<div class="song"><button class="song-play" ' + (batch ? 'data-batch-pick="' + i + '"' : 'data-play="' + i + '"') + '>' + cover(songInfo(s, 100).coverUrl, 'thumb') +
         '<span class="cut title">' + esc(s.name) + '</span></button><small class="cut song-by">' + artistLinks(s) +
         (reason ? ' · <span class="plus-reason">' + esc(reason) + '</span>' : '') +
         (details ? ' · <span title="' + esc(details) + '">' + esc(details) + '</span>' : '') + '</small>' +
@@ -252,9 +284,10 @@ function createAppleViews({
     }
     const records = albums.size ? (home ? '<div class="artist-heading"><h2>最近播放</h2><button data-page="recent">查看全部' + icon('forward') + '</button></div>' : '<h2>队列中的专辑</h2>') + grid([...albums.values()], 'album') : '';
     const playlists = recommendations && items.length > picks.length ? '<h2>推荐歌单</h2>' + grid(items.slice(picks.length, limit), 'playlist') : '';
+    const charts = !home && getModel().toplists?.items?.length ? '<h2>官方排行榜</h2>' + grid(getModel().toplists.items.slice(0, 12), 'playlist') : '';
     const mine = home ? ((prefs.showCreated ? homeLists('created') : '') + (prefs.showSubscribed ? homeLists('subscribed') : '')) : '';
     const quick = home && prefs.showQuick === false ? '' : '<div class="shelves">' + ['daily','dailyPlus','radar','heartmode'].map((k, i) => '<button data-page="' + k + '">' + icon(['calendar','sparkle','roaming','heart'][i]) + names[k] + '</button>').join('') + '</div>';
-    const browse = (picks.length ? featured(picks) : '') + (home ? records + playlists : playlists + records);
+    const browse = (picks.length ? featured(picks) : '') + (home ? records + playlists : playlists + charts + records);
     const content = (prefs.libraryFirst ? mine + browse : browse + mine) + quick;
     return title + (content || (!loading ? '<p class="empty">暂无主页内容，可在主题设置中选择要显示的模块</p>' : ''));
   }
@@ -293,7 +326,17 @@ function createAppleViews({
         }
       }
       items = [...unique.values()];
-      html = '<h1>' + names[page] + '</h1>';
+      html = '<h1>' + names[page] + '</h1><div class="tabs">' +
+        (page === 'artists' ? chip('artists', '全部艺人') + chip('followedArtists', '关注的歌手') : chip('albums', '资料库专辑') + chip('subscribedAlbums', '收藏的专辑')) +
+        '</div>';
+    }
+    if (page === 'followedArtists' || page === 'subscribedAlbums') {
+      const parent = page === 'followedArtists' ? 'artists' : 'albums';
+      html = '<div class="page-title"><h1>' + names[page] + '</h1><div class="library-tools">' +
+        '<button data-refresh="' + page + '" title="刷新" aria-label="刷新"' + (data.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>' +
+        '<div class="tabs">' +
+        (parent === 'artists' ? chip('artists', '全部艺人') + chip('followedArtists', '关注的歌手') : chip('albums', '资料库专辑') + chip('subscribedAlbums', '收藏的专辑')) +
+        '</div>';
     }
     const lists = page === 'created' || page === 'subscribed';
     if (lists) {
@@ -303,7 +346,7 @@ function createAppleViews({
         '<button data-refresh="' + page + '" title="刷新歌单" aria-label="刷新歌单"' + (data.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>' +
         '<div class="tabs">' + chip('created') + chip('subscribed') + '</div>';
     }
-    const kind = lists ? 'playlist' : ({playlistCatalog:'playlist',albums:'album',artists:'artist',albumSearch:'album',artistSearch:'artist'})[page];
+    const kind = lists ? 'playlist' : ({playlistCatalog:'playlist',albums:'album',subscribedAlbums:'album',artists:'artist',followedArtists:'artist',albumSearch:'album',artistSearch:'artist'})[page];
     if (page === 'cloud') {
       items = sdk.cloud.select(items, route.query, route.sort);
       if (route.query || route.sort && route.sort !== 'default') source = null;
@@ -327,10 +370,12 @@ function createAppleViews({
       collection = true;
       if (lists) html += '<p class="list-count">' + (route.query ? '已载入的歌单中匹配 ' : '已载入 ') + items.length + ' 份歌单</p>';
       html += grid(items.slice(0, limit), kind);
-    } else if (!collection && (items.length || ['cloud', 'recent'].includes(page) || valid && data.meta && ['playlist', 'album', 'liked'].includes(page))) {
+    } else if (!collection && (items.length || ['cloud', 'recent', 'roaming'].includes(page) || valid && data.meta && ['playlist', 'album', 'liked'].includes(page))) {
       tracks = items;
       if (!searches.includes(page)) html += hero(page, data.meta || {});
+      if (page === 'roaming') html += roamingModeBar();
       if (page === 'cloud') html += cloudTools(data);
+      html += batchToolbar(page);
       if (items.length) html += rows(0, limit);
       if (page === 'album' && !route.query && items.length <= limit) html += albumNotes(data.meta || {});
     }
