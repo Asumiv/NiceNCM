@@ -226,7 +226,7 @@ function main() {
   console.log(`[NiceNCM] Verified LZMS runtime: ${length} -> ${packed.length} bytes`);
 
   const nativeObjects = [];
-  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'plugins.cpp', 'now_playing.cpp', 'desktop_lyrics.cpp', 'smtc.cpp', 'update_check.cpp', 'window_frame.cpp', 'dllmain.cpp'];
+  const nativeSources = ['proxy.cpp', 'log.cpp', 'cef_hooks.cpp', 'plugins.cpp', 'now_playing.cpp', 'desktop_lyrics_model.cpp', 'desktop_lyrics.cpp', 'smtc.cpp', 'update_check.cpp', 'window_frame.cpp', 'dllmain.cpp'];
   for (const source of nativeSources) {
     const sourcePath = join(root, 'native', source);
     const objectPath = join(objDirectory, source.replace(/\.cpp$/, '.obj'));
@@ -260,7 +260,7 @@ function main() {
     const object = join(objDirectory, 'now-playing-test.obj');
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
       join(root, 'test', 'native', 'now-playing-native.cpp')], 'now-playing-test'), 'compile NowPlaying fixtures');
-    const dependencies = ['log', 'plugins', 'desktop_lyrics', 'smtc', 'update_check', 'window_frame'];
+    const dependencies = ['log', 'plugins', 'desktop_lyrics_model', 'desktop_lyrics', 'smtc', 'update_check', 'window_frame'];
     ensureSuccess(runTool(link, ['/nologo', '/LTCG', '/INCREMENTAL:NO', '/NODEFAULTLIB:libucrt.lib', '/DEFAULTLIB:ucrt.lib', '/OUT:' + check, object,
       ...dependencies.map(name => join(objDirectory, name + '.obj')),
       'user32.lib', 'gdi32.lib', 'd2d1.lib', 'dwrite.lib', 'dwmapi.lib', 'ws2_32.lib',
@@ -319,7 +319,7 @@ function main() {
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
       join(root, 'test', 'native', 'desktop-lyrics-native.cpp')], 'desktop-lyrics-test'), 'compile desktop lyrics fixtures');
     ensureSuccess(runTool(link, ['/nologo', '/LTCG', '/INCREMENTAL:NO', '/NODEFAULTLIB:libucrt.lib', '/DEFAULTLIB:ucrt.lib', '/OUT:' + check, object,
-      join(objDirectory, 'desktop_lyrics.obj'), join(objDirectory, 'log.obj'),
+      join(objDirectory, 'desktop_lyrics_model.obj'), join(objDirectory, 'desktop_lyrics.obj'), join(objDirectory, 'log.obj'),
       'user32.lib', 'gdi32.lib', 'd2d1.lib', 'dwrite.lib', 'ole32.lib'],
       'desktop-lyrics-test-link'), 'link desktop lyrics fixtures');
     const result = runTool(check, [], 'desktop-lyrics-test-run');

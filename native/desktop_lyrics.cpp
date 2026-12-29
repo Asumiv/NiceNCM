@@ -1,4 +1,6 @@
 #include "desktop_lyrics.h"
+#include "desktop_lyrics_model.h"
+#include "desktop_lyrics_render.h"
 #include "log.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -33,6 +35,7 @@ namespace {
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
+using namespace nicencm::desktop_lyrics::detail;
 
 constexpr wchar_t kMainClassName[] = L"NiceNCMDesktopLyricsOverlayV1";
 constexpr wchar_t kUnlockClassName[] = L"NiceNCMDesktopLyricsUnlockV1";
@@ -51,65 +54,6 @@ constexpr float kUnlockHeightDip = 32.0f;
 
 constexpr int kMinFontSize = 20;
 constexpr int kMaxFontSize = 52;
-
-float easeOutCubic(float t) {
-    const float c = std::clamp(t, 0.0f, 1.0f);
-    const float inv = 1.0f - c;
-    return 1.0f - inv * inv * inv;
-}
-
-bool isSplittableCjkChar(wchar_t ch) {
-    return (ch >= 0x3400 && ch <= 0x4DBF) ||
-           (ch >= 0x4E00 && ch <= 0x9FFF) ||
-           (ch >= 0xF900 && ch <= 0xFAFF) ||
-           (ch >= 0x3040 && ch <= 0x30FF) ||
-           (ch >= 0xAC00 && ch <= 0xD7AF);
-}
-
-bool isAllWhitespace(const std::wstring& s) {
-    for (wchar_t ch : s) {
-        if (ch != L' ' && ch != L'\t' && ch != L'\r' && ch != L'\n' && ch != 0x3000) return false;
-    }
-    return true;
-}
-
-uint64_t hashWordTimings(const std::vector<WordTiming>& words) {
-    uint64_t h = 14695981039346656037ULL;
-    auto mix = [&](uint64_t v) {
-        h ^= v;
-        h *= 1099511628211ULL;
-    };
-    mix(static_cast<uint64_t>(words.size()));
-    for (const auto& w : words) {
-        mix(static_cast<uint64_t>(w.startChar));
-        mix(static_cast<uint64_t>(w.charCount));
-        mix(static_cast<uint64_t>(w.startMs));
-        mix(static_cast<uint64_t>(w.endMs));
-    }
-    return h;
-}
-
-enum class ButtonId {
-    None = -1,
-    Prev = 0,
-    Toggle,
-    Next,
-    FontDown,
-    FontUp,
-    Translation,
-    Romanization,
-    DualLine,
-    Lock,
-    Close
-};
-
-struct ButtonDef {
-    ButtonId id;
-    float x;
-    float y;
-    float w;
-    float h;
-};
 
 struct Work {
     State state;
@@ -146,118 +90,6 @@ void pushCommand(const std::string& json) noexcept {
         b.outgoing.notify_all();
     } catch (...) {}
 }
-
-float windowDpiScale(HWND hwnd) {
-    using GetDpiFn = UINT(WINAPI*)(HWND);
-    static const auto getDpi = reinterpret_cast<GetDpiFn>(
-        GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
-    if (getDpi && hwnd) {
-        const UINT dpi = getDpi(hwnd);
-        if (dpi >= 96 && dpi <= 480) return static_cast<float>(dpi) / 96.0f;
-    }
-    HDC hdc = GetDC(hwnd);
-    const int dpi = hdc ? GetDeviceCaps(hdc, LOGPIXELSX) : 96;
-    if (hdc) ReleaseDC(hwnd, hdc);
-    return std::clamp(static_cast<float>(dpi) / 96.0f, 1.0f, 4.0f);
-}
-
-D2D1_COLOR_F makeLuminousAccent(const std::string& hex, const std::string& theme) {
-    uint8_t r = 30, g = 215, b = 96;
-    if (!parseHexColor(hex, r, g, b)) {
-        if (theme == "apple") {
-            r = 250; g = 56; b = 88;
-        } else {
-            r = 30; g = 215; b = 96;
-        }
-    }
-    float rf = r / 255.0f;
-    float gf = g / 255.0f;
-    float bf = b / 255.0f;
-    // Keep dark accents luminous on dark wallpapers while preserving rich saturation on pure white pages.
-    const float lum = 0.2126f * rf + 0.7152f * gf + 0.0722f * bf;
-    if (lum < 0.34f) {
-        const float lift = std::clamp((0.38f - lum) * 0.92f, 0.0f, 0.42f);
-        rf = rf + (1.0f - rf) * lift;
-        gf = gf + (1.0f - gf) * lift;
-        bf = bf + (1.0f - bf) * lift;
-    } else if (lum > 0.80f) {
-        // Slightly deepen near-white accents so sung lyrics still contrast clearly against white unsung text.
-        const float shade = std::clamp((lum - 0.78f) * 1.1f, 0.0f, 0.24f);
-        rf *= (1.0f - shade);
-        gf *= (1.0f - shade);
-        bf *= (1.0f - shade);
-    }
-    return D2D1::ColorF(rf, gf, bf, 1.0f);
-}
-
-D2D1_COLOR_F makeHighlightTopColor(const D2D1_COLOR_F& accent, float alpha) {
-    return D2D1::ColorF(
-        accent.r + (1.0f - accent.r) * 0.26f,
-        accent.g + (1.0f - accent.g) * 0.26f,
-        accent.b + (1.0f - accent.b) * 0.26f,
-        alpha);
-}
-
-D2D1_COLOR_F makeHighlightBottomColor(const D2D1_COLOR_F& accent, float alpha) {
-    return D2D1::ColorF(
-        std::clamp(accent.r * 0.94f, 0.0f, 1.0f),
-        std::clamp(accent.g * 0.94f, 0.0f, 1.0f),
-        std::clamp(accent.b * 0.94f, 0.0f, 1.0f),
-        alpha);
-}
-
-struct DibSurface {
-    HDC hdc{};
-    HBITMAP bitmap{};
-    HBITMAP oldBitmap{};
-    void* bits{};
-    int width{};
-    int height{};
-
-    ~DibSurface() { release(); }
-
-    void release() {
-        if (hdc) {
-            if (oldBitmap) SelectObject(hdc, oldBitmap);
-            if (bitmap) DeleteObject(bitmap);
-            DeleteDC(hdc);
-        }
-        hdc = nullptr;
-        bitmap = nullptr;
-        oldBitmap = nullptr;
-        bits = nullptr;
-        width = 0;
-        height = 0;
-    }
-
-    bool ensure(int w, int h) {
-        if (w <= 0 || h <= 0) return false;
-        if (hdc && width == w && height == h) return true;
-        release();
-        HDC screen = GetDC(nullptr);
-        hdc = CreateCompatibleDC(screen);
-        if (screen) ReleaseDC(nullptr, screen);
-        if (!hdc) return false;
-
-        BITMAPINFO bmi{};
-        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = w;
-        bmi.bmiHeader.biHeight = -h;  // Top-down DIB.
-        bmi.bmiHeader.biPlanes = 1;
-        bmi.bmiHeader.biBitCount = 32;
-        bmi.bmiHeader.biCompression = BI_RGB;
-
-        bitmap = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!bitmap || !bits) {
-            release();
-            return false;
-        }
-        oldBitmap = static_cast<HBITMAP>(SelectObject(hdc, bitmap));
-        width = w;
-        height = h;
-        return true;
-    }
-};
 
 class OverlayWindow {
 public:
@@ -832,172 +664,6 @@ private:
         return true;
     }
 
-    void drawSoftShadow(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
-                        float x, float y, float fontSize, float shadowAlpha) {
-        if (!layout || shadowAlpha <= 0.01f) return;
-        const float s = std::clamp(fontSize / 32.0f, 0.70f, 1.32f);
-
-        // Tier 1: Wide soft ambient shadow for separation over busy/colorful wallpapers.
-        ComPtr<ID2D1SolidColorBrush> wideBrush;
-        rt->CreateSolidColorBrush(D2D1::ColorF(0.02f, 0.03f, 0.05f, 0.11f * shadowAlpha), wideBrush.GetAddressOf());
-        if (wideBrush) {
-            const float rx = 1.95f * s;
-            const float dy = 1.45f * s;
-            const float ry = 1.35f * s;
-            const D2D1_POINT_2F ring[6] = {
-                {-rx, dy}, {rx, dy},
-                {-rx * 0.62f, dy - ry * 0.78f}, {rx * 0.62f, dy - ry * 0.78f},
-                {-rx * 0.62f, dy + ry * 0.95f}, {rx * 0.62f, dy + ry * 0.95f}
-            };
-            for (const auto& o : ring) {
-                rt->DrawTextLayout(D2D1::Point2F(x + o.x, y + o.y), layout, wideBrush.Get());
-            }
-        }
-
-        // Tier 2: Subpixel-tight dark charcoal contour around all edges so bright text stays crisp on pure white pages
-        // without creating a chunky blocky black outline.
-        ComPtr<ID2D1SolidColorBrush> contourBrush;
-        rt->CreateSolidColorBrush(D2D1::ColorF(0.03f, 0.04f, 0.07f, 0.27f * shadowAlpha), contourBrush.GetAddressOf());
-        if (contourBrush) {
-            const float r = 0.85f * s;
-            const float d = r * 0.71f;
-            const D2D1_POINT_2F contour[8] = {
-                {-r, 0.0f}, {r, 0.0f}, {0.0f, -r}, {0.0f, r},
-                {-d, -d}, {d, -d}, {-d, d}, {d, d}
-            };
-            for (const auto& o : contour) {
-                rt->DrawTextLayout(D2D1::Point2F(x + o.x, y + o.y), layout, contourBrush.Get());
-            }
-        }
-
-        // Tier 3: Grounded downward drop shadow for floating depth.
-        ComPtr<ID2D1SolidColorBrush> contactBrush;
-        rt->CreateSolidColorBrush(D2D1::ColorF(0.01f, 0.02f, 0.04f, 0.42f * shadowAlpha), contactBrush.GetAddressOf());
-        if (contactBrush) {
-            rt->DrawTextLayout(D2D1::Point2F(x, y + 1.45f * s), layout, contactBrush.Get());
-        }
-    }
-
-    void drawSoftShadowText(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
-                            float x, float y, float fontSize, float shadowAlpha,
-                            ID2D1Brush* fillBrush) {
-        drawSoftShadow(rt, layout, x, y, fontSize, shadowAlpha);
-        if (fillBrush) {
-            rt->DrawTextLayout(D2D1::Point2F(x, y), layout, fillBrush);
-        }
-    }
-
-    void drawActiveWordBloom(ID2D1RenderTarget* rt, IDWriteTextLayout* layout,
-                             float x, float y, float fontSize,
-                             const D2D1_COLOR_F& accentColor, float glowAlpha) {
-        if (!layout || glowAlpha <= 0.015f) return;
-        const float s = std::clamp(fontSize / 32.0f, 0.72f, 1.32f);
-        const float br = accentColor.r + (1.0f - accentColor.r) * 0.35f;
-        const float bg = accentColor.g + (1.0f - accentColor.g) * 0.35f;
-        const float bb = accentColor.b + (1.0f - accentColor.b) * 0.35f;
-        ComPtr<ID2D1SolidColorBrush> bloomBrush;
-        rt->CreateSolidColorBrush(D2D1::ColorF(br, bg, bb, 0.14f * glowAlpha), bloomBrush.GetAddressOf());
-        if (!bloomBrush) return;
-        const float d = 1.35f * s;
-        const D2D1_POINT_2F offsets[4] = {{-d, -d * 0.65f}, {d, -d * 0.65f}, {-d, d * 0.65f}, {d, d * 0.65f}};
-        for (const auto& o : offsets) {
-            rt->DrawTextLayout(D2D1::Point2F(x + o.x, y + o.y), layout, bloomBrush.Get());
-        }
-    }
-
-    void drawToolbarIcon(ID2D1RenderTarget* rt, const ButtonDef& btn,
-                         ID2D1Brush* brush, float alpha) {
-        const float cx = btn.x + btn.w * 0.5f;
-        const float cy = btn.y + btn.h * 0.5f;
-        const float sw = 1.6f;
-
-        auto drawLabel = [&](const wchar_t* text, float size) {
-            ComPtr<IDWriteTextFormat> fmt;
-            if (FAILED(dwriteFactory_->CreateTextFormat(
-                    L"Microsoft YaHei UI", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
-                    size, L"zh-CN", fmt.GetAddressOf()))) return;
-            fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            const D2D1_RECT_F r = D2D1::RectF(btn.x, btn.y, btn.x + btn.w, btn.y + btn.h);
-            rt->DrawTextW(text, static_cast<UINT32>(wcslen(text)), fmt.Get(), r, brush);
-        };
-
-        auto drawTriangle = [&](D2D1_POINT_2F p0, D2D1_POINT_2F p1, D2D1_POINT_2F p2) {
-            ComPtr<ID2D1PathGeometry> path;
-            if (FAILED(d2dFactory_->CreatePathGeometry(path.GetAddressOf()))) return;
-            ComPtr<ID2D1GeometrySink> sink;
-            if (FAILED(path->Open(sink.GetAddressOf()))) return;
-            sink->BeginFigure(p0, D2D1_FIGURE_BEGIN_FILLED);
-            sink->AddLine(p1);
-            sink->AddLine(p2);
-            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            sink->Close();
-            rt->FillGeometry(path.Get(), brush);
-        };
-
-        (void)alpha;
-        switch (btn.id) {
-            case ButtonId::Prev:
-                rt->FillRectangle(D2D1::RectF(cx - 5.5f, cy - 5.0f, cx - 3.7f, cy + 5.0f), brush);
-                drawTriangle({cx + 5.0f, cy - 5.0f}, {cx - 2.6f, cy}, {cx + 5.0f, cy + 5.0f});
-                break;
-            case ButtonId::Next:
-                rt->FillRectangle(D2D1::RectF(cx + 3.7f, cy - 5.0f, cx + 5.5f, cy + 5.0f), brush);
-                drawTriangle({cx - 5.0f, cy - 5.0f}, {cx + 2.6f, cy}, {cx - 5.0f, cy + 5.0f});
-                break;
-            case ButtonId::Toggle:
-                if (state_.playing) {
-                    rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 4.5f, cy - 5.2f, cx - 1.5f, cy + 5.2f), 1.0f, 1.0f), brush);
-                    rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx + 1.5f, cy - 5.2f, cx + 4.5f, cy + 5.2f), 1.0f, 1.0f), brush);
-                } else {
-                    drawTriangle({cx - 3.5f, cy - 5.5f}, {cx + 5.5f, cy}, {cx - 3.5f, cy + 5.5f});
-                }
-                break;
-            case ButtonId::FontDown:
-                drawLabel(L"A-", 11.5f);
-                break;
-            case ButtonId::FontUp:
-                drawLabel(L"A+", 11.5f);
-                break;
-            case ButtonId::Translation:
-                drawLabel(L"\x8BD1", 12.0f);  // Translation
-                break;
-            case ButtonId::Romanization:
-                drawLabel(L"\x97F3", 12.0f);  // Romanization
-                break;
-            case ButtonId::DualLine:
-                drawLabel(state_.dualLine ? L"\x53CC" : L"\x5355", 12.0f);  // Dual / Single
-                break;
-            case ButtonId::Lock: {
-                // Padlock body + shackle.
-                rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cx - 4.5f, cy - 0.5f, cx + 4.5f, cy + 5.2f), 1.5f, 1.5f), brush, sw);
-                ComPtr<ID2D1PathGeometry> arc;
-                if (SUCCEEDED(d2dFactory_->CreatePathGeometry(arc.GetAddressOf()))) {
-                    ComPtr<ID2D1GeometrySink> sink;
-                    if (SUCCEEDED(arc->Open(sink.GetAddressOf()))) {
-                        sink->BeginFigure({cx - 2.8f, cy - 0.5f}, D2D1_FIGURE_BEGIN_HOLLOW);
-                        sink->AddLine({cx - 2.8f, cy - 2.8f});
-                        sink->AddArc(D2D1::ArcSegment(
-                            {cx + 2.8f, cy - 2.8f}, D2D1::SizeF(2.8f, 2.8f), 0.0f,
-                            D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-                        sink->AddLine({cx + 2.8f, cy - 0.5f});
-                        sink->EndFigure(D2D1_FIGURE_END_OPEN);
-                        sink->Close();
-                        rt->DrawGeometry(arc.Get(), brush, sw);
-                    }
-                }
-                break;
-            }
-            case ButtonId::Close:
-                rt->DrawLine({cx - 4.2f, cy - 4.2f}, {cx + 4.2f, cy + 4.2f}, brush, sw);
-                rt->DrawLine({cx + 4.2f, cy - 4.2f}, {cx - 4.2f, cy + 4.2f}, brush, sw);
-                break;
-            default:
-                break;
-        }
-    }
-
     void renderMain() {
         if (!hwnd_ || !visible_ || widthPx_ <= 0 || heightPx_ <= 0) return;
         if (!renderTarget_ && !createRenderTarget()) return;
@@ -1167,7 +833,7 @@ private:
                     }
                     ComPtr<ID2D1SolidColorBrush> iconBrush;
                     renderTarget_->CreateSolidColorBrush(fgColor, iconBrush.GetAddressOf());
-                    if (iconBrush) drawToolbarIcon(renderTarget_.Get(), visualBtn, iconBrush.Get(), h);
+                    if (iconBrush) drawToolbarIcon(d2dFactory_.Get(), dwriteFactory_.Get(), renderTarget_.Get(), visualBtn, iconBrush.Get(), state_.playing, state_.dualLine);
                 }
             }
         }
@@ -1909,105 +1575,6 @@ HWND ensureUiWindow() {
 }
 
 }  // namespace
-
-std::vector<WordTiming> parseWordTimings(const std::string& encoded, size_t maxTextLen) {
-    std::vector<WordTiming> out;
-    if (encoded.empty() || maxTextLen == 0) return out;
-    std::string_view sv(encoded);
-    while (!sv.empty() && out.size() < 256) {
-        const size_t sep = sv.find(';');
-        std::string_view item = (sep == std::string_view::npos) ? sv : sv.substr(0, sep);
-        sv = (sep == std::string_view::npos) ? std::string_view{} : sv.substr(sep + 1);
-        if (item.empty()) continue;
-
-        long long nums[4]{};
-        size_t pos = 0;
-        bool valid = true;
-        for (int i = 0; i < 4; ++i) {
-            const size_t comma = item.find(',', pos);
-            const std::string_view part = (i == 3)
-                ? item.substr(pos)
-                : (comma == std::string_view::npos ? std::string_view{} : item.substr(pos, comma - pos));
-            if (part.empty()) { valid = false; break; }
-            const auto res = std::from_chars(part.data(), part.data() + part.size(), nums[i]);
-            if (res.ec != std::errc{} || res.ptr != part.data() + part.size()) { valid = false; break; }
-            if (i < 3) pos = comma + 1;
-        }
-        if (!valid) continue;
-        if (nums[0] < 0 || nums[1] <= 0 || nums[2] < 0 || nums[3] < nums[2]) continue;
-        if (static_cast<size_t>(nums[0]) >= maxTextLen) continue;
-        const size_t clampedLen = std::min(static_cast<size_t>(nums[1]), maxTextLen - static_cast<size_t>(nums[0]));
-        out.push_back({
-            static_cast<uint32_t>(nums[0]),
-            static_cast<uint32_t>(clampedLen),
-            nums[2],
-            std::max(nums[2] + 1, nums[3])
-        });
-    }
-    return out;
-}
-
-WordMotion computeWordMotion(long long startMs, long long endMs, double nowMs, float fontSize) {
-    WordMotion m{};
-    const double start = static_cast<double>(startMs);
-    const double end = std::max(start + 1.0, static_cast<double>(endMs));
-    if (nowMs <= start) return m;
-
-    const double duration = end - start;
-    const double fillRaw = std::clamp((nowMs - start) / duration, 0.0, 1.0);
-    m.fill = static_cast<float>(fillRaw);
-
-    const float baseLift = std::clamp(fontSize * 0.11f, 2.4f, 5.4f);
-    const float heldBoost = duration > 520.0
-        ? std::clamp(static_cast<float>((duration - 520.0) / 900.0), 0.0f, 1.0f)
-        : 0.0f;
-    const float peakLift = std::clamp(fontSize * (0.032f + 0.022f * heldBoost), 0.7f, 2.4f);
-
-    // Ensure short syllables glide smoothly upward instead of snapping.
-    const double liftDuration = std::clamp(duration * 1.15, 220.0, 460.0);
-    const float liftEase = easeOutCubic(static_cast<float>((nowMs - start) / liftDuration));
-
-    const double peakDuration = std::max(duration, 180.0);
-    const double peakRaw = std::clamp((nowMs - start) / peakDuration, 0.0, 1.0);
-    const float peak = (peakRaw > 0.0 && peakRaw < 1.0)
-        ? static_cast<float>(std::sin(peakRaw * 3.14159265358979323846))
-        : 0.0f;
-
-    m.lift = baseLift * liftEase + peakLift * peak;
-    m.glow = peak * (0.68f + 0.32f * heldBoost);
-    return m;
-}
-
-bool parseHexColor(const std::string& hex, uint8_t& r, uint8_t& g, uint8_t& b) {
-    std::string_view s(hex);
-    if (!s.empty() && s.front() == '#') s.remove_prefix(1);
-    auto nib = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return -1;
-    };
-    if (s.size() == 3) {
-        int r0 = nib(s[0]), g0 = nib(s[1]), b0 = nib(s[2]);
-        if (r0 < 0 || g0 < 0 || b0 < 0) return false;
-        r = static_cast<uint8_t>(r0 * 17);
-        g = static_cast<uint8_t>(g0 * 17);
-        b = static_cast<uint8_t>(b0 * 17);
-        return true;
-    }
-    if (s.size() == 6 || s.size() == 8) {
-        int vals[6];
-        for (int i = 0; i < 6; ++i) {
-            vals[i] = nib(s[static_cast<size_t>(i)]);
-            if (vals[i] < 0) return false;
-        }
-        r = static_cast<uint8_t>((vals[0] << 4) | vals[1]);
-        g = static_cast<uint8_t>((vals[2] << 4) | vals[3]);
-        b = static_cast<uint8_t>((vals[4] << 4) | vals[5]);
-        return true;
-    }
-    return false;
-}
 
 bool update(State state) {
     HWND hwnd = ensureUiWindow();

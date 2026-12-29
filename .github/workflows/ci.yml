@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Windows x64 Build & Test
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build DLL, Installer & Run Native Tests
+        run: |
+          .\build.ps1 --check-now-playing --check-plugins --check-updates --check-window-frame --check-chinese-text --check-desktop-lyrics --check-safe-mode
+
+      - name: Verify JavaScript Runtime & Unit Tests
+        run: |
+          node --check .\build\runtime.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm test
+
+      - name: Run Safe Mode & Installer WPF Tests
+        run: |
+          powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -STA -File .\test\installer.ps1
+
+      - name: Run Browser Interaction Tests
+        run: npm run test:browser
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: build/logs/
+          if-no-files-found: ignore

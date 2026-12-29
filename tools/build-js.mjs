@@ -25,7 +25,7 @@ function renderMusic(root) {
     'third_party/amll/ttml.js', ...modules.map(name => 'src/sdk/' + name + '.js'),
     'src/ui/local-files.js', 'src/ui/tray.js', 'src/ui/mini-player.js', 'src/ui/listen-together.js', 'src/ui/plugin-market.js', 'src/ui/control-center.js', 'src/ui/lyric-card.js', 'themes/AppleMusic/styles.js',
     'src/ui/comments.js', 'src/ui/queue.js', 'src/ui/recognition.js', 'themes/AppleMusic/album-styles.js', 'themes/AppleMusic/stage-styles.js', 'themes/AppleMusic/report-styles.js',
-    'themes/AppleMusic/liquid.js', 'themes/AppleMusic/stage.js', 'themes/AppleMusic/report.js', 'themes/AppleMusic/library.js', 'themes/AppleMusic/theme.js', 'src/ui/frontend.js',
+    'themes/AppleMusic/shared.js', 'themes/AppleMusic/liquid.js', 'themes/AppleMusic/stage.js', 'themes/AppleMusic/report.js', 'themes/AppleMusic/library.js', 'themes/AppleMusic/views.js', 'themes/AppleMusic/dialogs.js', 'themes/AppleMusic/theme.js', 'src/ui/frontend.js',
     'themes/Spotify/styles.js', 'themes/Spotify/styles-panels.js', 'themes/Spotify/styles-lyrics.js',
     'themes/Spotify/styles-report.js', 'themes/Spotify/shared.js',
     'themes/Spotify/report.js', 'themes/Spotify/lyrics.js', 'themes/Spotify/queue.js',

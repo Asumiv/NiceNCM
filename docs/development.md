@@ -204,7 +204,12 @@ native/
   proxy.cpp/.h         System32\msimg32.dll 加载与 5 个导出函数转发
   msimg32.def          DLL 导出表定义
   cef_hooks.cpp/.h     CEF 浏览器创建 / on_load_start Hook 与运行时注入
-  now_playing.cpp/.h   随机端口内部鉴权桥接与独立可配置端口的 NowPlaying HTTP/WebSocket 及文件输出
+  now_playing.cpp/.h   随机端口内部鉴权桥接与独立可配置端口的 NowPlaying 路由编排
+  now_playing_http.h   NowPlaying 内部 HTTP 解析、响应与 WebSocket 订阅推送层
+  now_playing_files.h  NowPlaying 内部目录解析、直播模板文件输出与封面下载队列
+  desktop_lyrics.cpp/.h        原生透明置顶桌面歌词窗口、Direct2D 渲染与跨线程桥接
+  desktop_lyrics_model.cpp/.h  桌面歌词逐字时间解析、动效物理曲线与色彩工具
+  desktop_lyrics_render.h      桌面歌词 DIB 绘制表面与阴影/工具栏图标绘制辅助
   chinese_text.h       基于 Win32 LCMapStringEx 的 UTF-8 繁转简工具
   smtc.cpp/.h          Windows SMTC（WinRT）原生媒体会话
   plugins.cpp/.h       本地插件目录扫描、包导入/卸载、插件数据文件读写与原生白名单接口
@@ -220,8 +225,9 @@ src/
   ui/                  多主题接管前端、控制中心、迷你播放器、托盘菜单与本地文件接管
 themes/
   Spotify/             Spotify 主题入口、样式、听歌报告、歌词、队列、浏览、曲库、菜单与评论模块
-  AppleMusic/          Apple Music 主题、沉浸歌词页、听歌报告与样式
+  AppleMusic/          Apple Music 主题入口、共享模板、视图渲染、弹窗菜单、沉浸歌词页、听歌报告与样式
 plugins/NiceNCM/       共用顶栏按钮、状态面板与控制中心入口
+.github/workflows/     Windows x64 自动构建测试（CI）与 Tag 草稿发布（Release）工作流
 docs/                  开发指南、验收清单与项目截图
 installer/             Windows WPF 安装器源码（C# / XAML / manifest / 构建脚本）
 third_party/           CEF 91 头文件、MinHook 1.3.4、AMLL TTML、fflate

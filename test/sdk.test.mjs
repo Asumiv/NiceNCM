@@ -2063,7 +2063,7 @@ test('读取喜欢歌曲 ID 绕过短期索引缓存，能及时同步其他主�
 });
 
 function appleThemeSource() {
-  return ['src/sdk/presentation.js', 'src/ui/queue.js', 'themes/AppleMusic/library.js', 'themes/AppleMusic/theme.js']
+  return ['src/sdk/presentation.js', 'src/ui/queue.js', 'themes/AppleMusic/shared.js', 'themes/AppleMusic/library.js', 'themes/AppleMusic/views.js', 'themes/AppleMusic/dialogs.js', 'themes/AppleMusic/theme.js']
     .map(file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')).join('\n');
 }
 test('Apple Music 主题在已有喜欢快照时启动即同步，进入喜欢页时也会触发刷新', async () => {

@@ -1,0 +1,101 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Draft Release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate Version Metadata
+        id: version
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = (Get-Content -LiteralPath .\package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+          $plugin = (Get-Content -LiteralPath .\plugins\NiceNCM\manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+          if ($pkg -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -or $plugin -cne $pkg) {
+            throw "Version mismatch: package.json=$pkg, manifest.json=$plugin"
+          }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$pkg") {
+            throw "Tag $($env:GITHUB_REF_NAME) does not match package version v$pkg"
+          }
+          "version=$pkg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "tag=v$pkg" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Build DLL, Installer & Run Native Tests
+        run: |
+          .\build.ps1 --check-now-playing --check-plugins --check-updates --check-window-frame --check-chinese-text --check-desktop-lyrics --check-safe-mode
+
+      - name: Run Unit, WPF & Browser Tests
+        run: |
+          node --check .\build\runtime.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -STA -File .\test\installer.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:browser
+
+      - name: Package Versioned Installer & SHA256 Checksums
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installerName = "NiceNCM-v$env:RELEASE_VERSION-Installer.exe"
+          .\installer\build.ps1 -OutputName $installerName
+          $files = @(
+            (Join-Path build $installerName),
+            (Join-Path build 'msimg32.dll')
+          )
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $file)"
+          }
+          $lines | Set-Content -LiteralPath .\build\SHA256SUMS.txt -Encoding ascii
+          Get-Content -LiteralPath .\build\SHA256SUMS.txt
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NiceNCM-v${{ steps.version.outputs.version }}-x64
+          path: |
+            build/NiceNCM-v${{ steps.version.outputs.version }}-Installer.exe
+            build/msimg32.dll
+            build/SHA256SUMS.txt
+
+      - name: Create Draft GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = "build/NiceNCM-v$env:RELEASE_VERSION-Installer.exe"
+          gh release create $env:RELEASE_TAG `
+            $installer `
+            build/SHA256SUMS.txt `
+            --draft `
+            --title "NiceNCM $env:RELEASE_TAG" `
+            --generate-notes
