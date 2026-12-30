@@ -31,9 +31,12 @@ function createYouTubeLibraryTools({ root, sdk, dialog, getModel, visit, notice,
   let hot = [], pending = false, disposed = false;
   const globalInput = $('#global-search'), clearBtn = $('#search-clear');
   const box = $('#search-box'), suggestions = $('#search-suggestions');
+  const kbdHint = $('.ytm-search-kbd');
 
   function syncClearButton() {
-    if (clearBtn) clearBtn.hidden = !globalInput.value;
+    const filled = !!globalInput.value;
+    if (clearBtn) clearBtn.hidden = !filled;
+    if (kbdHint) kbdHint.hidden = filled;
   }
 
   function search(word) {
@@ -52,7 +55,9 @@ function createYouTubeLibraryTools({ root, sdk, dialog, getModel, visit, notice,
     if (disposed || input.value.trim()) { panel.hidden = true; return; }
     const recent = history();
     const rows = words => words.map(word =>
-      '<button type="button" class="suggest-row" data-query="' + esc(word) + '">' + icon('recent') + '<span class="cut">' + esc(word) + '</span></button>'
+      '<div class="suggest-item"><button type="button" class="suggest-row" data-query="' + esc(word) + '">' +
+      icon('recent') + '<span class="cut">' + esc(word) + '</span></button>' +
+      '<button type="button" class="suggest-del" data-del-query="' + esc(word) + '" aria-label="删除搜索记录 ' + esc(word) + '" title="删除">' + icon('close') + '</button></div>'
     ).join('');
     const chips = words => '<div class="suggest-chips">' + words.map(word =>
       '<button type="button" class="suggest-chip" data-query="' + esc(word) + '">' + esc(word) + '</button>'
@@ -90,6 +95,12 @@ function createYouTubeLibraryTools({ root, sdk, dialog, getModel, visit, notice,
       if (!button) return;
       e.stopPropagation();
       if (button.dataset.query) return search(button.dataset.query);
+      if (button.dataset.delQuery) {
+        write('history', history().filter(q => q !== button.dataset.delQuery));
+        input.focus();
+        drawSuggestions(input, panel);
+        return;
+      }
       if (button.hasAttribute('data-clear-search')) {
         write('history', []);
         input.focus();
@@ -110,7 +121,7 @@ function createYouTubeLibraryTools({ root, sdk, dialog, getModel, visit, notice,
   box.addEventListener('focusout', e => { if (!box.contains(e.relatedTarget)) suggestions.hidden = true; });
   $('.ytm-search-form').onsubmit = e => { e.preventDefault(); search(globalInput.value); };
 
-  $('#small-search').onclick = () => {
+  function openCompactSearch() {
     dialog.className = 'ytm-modal';
     dialog.innerHTML = '<div class="ytm-modal-head"><h2>搜索音乐</h2></div>' +
       '<div class="ytm-field"><input type="search" id="compact-query" placeholder="搜索歌曲、专辑、艺人、歌单" maxlength="120"></div>' +
@@ -122,7 +133,19 @@ function createYouTubeLibraryTools({ root, sdk, dialog, getModel, visit, notice,
     dialog.querySelector('.ytm-btn-primary').onclick = e => { e.stopPropagation(); search(input.value); };
     dialog.showModal();
     input.focus();
-  };
+  }
+  $('#small-search').onclick = openCompactSearch;
+
+  function focusSearch() {
+    const visible = typeof globalInput?.getClientRects === 'function' ? globalInput.getClientRects().length > 0 : true;
+    if (visible) {
+      globalInput.focus();
+      globalInput.select?.();
+      suggest(globalInput, suggestions);
+    } else {
+      openCompactSearch();
+    }
+  }
 
   const valid = entry => entry && /^[1-9]\d*$/.test(String(entry.id)) && typeof entry.name === 'string';
   const shortcuts = () => read('links').filter(x => valid(x) && ['artist', 'album'].includes(x.page));
@@ -189,7 +212,7 @@ function createYouTubeLibraryTools({ root, sdk, dialog, getModel, visit, notice,
 
   return {
     drawShortcuts, sidebarPlaylists, togglePin, pinButton, shortcutButton, toggleShortcut,
-    readCollapsed, writeCollapsed, syncClearButton,
+    readCollapsed, writeCollapsed, syncClearButton, focusSearch,
     reset() { globalInput.value = ''; syncClearButton(); suggestions.hidden = true; suggestions.innerHTML = ''; },
     dispose() { disposed = true; }
   };

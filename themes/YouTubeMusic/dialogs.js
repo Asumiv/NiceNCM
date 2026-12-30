@@ -1,10 +1,11 @@
-// YouTube Music popups, song context menus, and playlist modals.
+// YouTube Music popups, song context menus, playlist editors, and confirmation modals.
 function createYouTubeDialogs({
   dialog, sdk, library, tools, getModel, getRoute, getOwner, ownPlaylist, albumDescription, savedAlbums
 }) {
   const { esc } = youtubeMusicShared;
   const { album } = sdk.presentation;
   let menuSong = null;
+  let pendingCloudSongs = [];
 
   function popup(content, anchor) {
     dialog.className = 'popup';
@@ -42,14 +43,18 @@ function createYouTubeDialogs({
     const liked = model.likes.ids.has(String(song.id));
     const online = !song.localPath && model.verified && typeof library.editTrack === 'function';
     const removable = online && route?.page === 'playlist' && ownPlaylist(model.playlist.meta);
+    const cloudRemovable = online && route?.page === 'cloud' && typeof library.deleteCloudSongs === 'function';
+    const shareable = !song.localPath && Number(song.id) > 0;
     const links = (album(song).id > 0 ? menuItem('album', '前往专辑', album(song).id) : '') +
       (song.ar || song.artists || []).filter(a => a.id > 0).map(a => menuItem('artist', '前往艺人 · ' + a.name, a.id)).join('');
     const content = '<strong class="cut">' + esc(song.name) + '</strong>' +
       '<button data-action="next">下一首播放</button>' +
-      (!song.localPath && song.id > 0 ? '<button data-action="comments">查看评论</button>' : '') +
+      (shareable ? '<button data-action="comments">查看评论</button>' : '') +
       (library.canLike(song) ? '<button data-action="like">' + (liked ? '取消喜欢' : '添加到喜欢的音乐') + '</button>' : '') +
       (online ? '<button data-action="add-to-playlist">保存到歌单…</button>' : '') +
       (removable ? '<button data-action="remove-from-playlist">从当前歌单移出</button>' : '') +
+      (cloudRemovable ? '<button class="danger-item" data-action="delete-cloud">从网盘删除</button>' : '') +
+      (shareable ? '<button data-action="copy-song-link">复制歌曲链接</button>' : '') +
       (links ? '<hr>' + links : '') +
       '<hr><button class="subtle" data-action="cancel">取消</button>';
     popup(content, anchor);
@@ -85,6 +90,19 @@ function createYouTubeDialogs({
     dialog.querySelector('.ytm-modal-panel:not([hidden]) input')?.focus();
   }
 
+  function openEditPlaylistModal(meta) {
+    if (!meta?.id) return;
+    dialog.className = 'ytm-modal';
+    dialog.innerHTML = `<div class="ytm-modal-head"><h2>编辑歌单信息</h2></div>
+      <div class="ytm-modal-panel">
+        <label class="ytm-field"><span class="ytm-field-label">歌单标题</span><input id="ytm-edit-pl-name" type="text" value="${esc(meta.name || '')}" maxlength="40" aria-label="歌单标题"></label>
+        <label class="ytm-field"><span class="ytm-field-label">歌单简介</span><textarea id="ytm-edit-pl-desc" maxlength="1000" placeholder="写点关于这份歌单的介绍…" aria-label="歌单简介">${esc(meta.description || '')}</textarea></label>
+        <div class="ytm-modal-actions"><button type="button" class="ytm-btn-sub" data-action="cancel">取消</button><button type="button" class="ytm-btn-primary" data-action="save-playlist-edit">保存修改</button></div>
+      </div>`;
+    dialog.showModal();
+    dialog.querySelector('#ytm-edit-pl-name')?.focus();
+  }
+
   function openClearRecentConfirm() {
     dialog.className = 'ytm-confirm-dialog';
     dialog.innerHTML = '<h2>清空最近播放？</h2><p>仅清空当前账号在本机的播放记录，待播队列和 Recap 听歌报告将保留。</p>' +
@@ -97,6 +115,17 @@ function createYouTubeDialogs({
     dialog.className = 'ytm-confirm-dialog';
     dialog.innerHTML = '<h2>删除这份歌单？</h2><p>将永久删除自建歌单「' + esc(meta.name || meta.id) + '」，且无法恢复。</p>' +
       '<div class="ytm-dialog-actions"><button class="ytm-btn-sub" data-action="cancel">取消</button><button class="ytm-danger" data-action="confirm-delete-playlist">确认删除</button></div>';
+    dialog.showModal();
+  }
+
+  function openDeleteCloudConfirm(songs) {
+    const list = (Array.isArray(songs) ? songs : [songs]).filter(Boolean);
+    if (!list.length) return;
+    pendingCloudSongs = list;
+    const summary = list.length === 1 ? '「' + esc(list[0].name || list[0].id) + '」' : '选中的 ' + list.length + ' 首网盘歌曲';
+    dialog.className = 'ytm-confirm-dialog';
+    dialog.innerHTML = '<h2>从音乐网盘删除？</h2><p>将永久删除' + summary + '，此操作无法撤销。</p>' +
+      '<div class="ytm-dialog-actions"><button class="ytm-btn-sub" data-action="cancel">取消</button><button class="ytm-danger" data-action="confirm-delete-cloud">确认删除</button></div>';
     dialog.showModal();
   }
 
@@ -120,7 +149,8 @@ function createYouTubeDialogs({
 
   return Object.freeze({
     popup, article, menu, openAlbumMenu, openPlaylistModal,
-    openClearRecentConfirm, openDeletePlaylistConfirm,
-    getMenuSong: () => menuSong
+    openEditPlaylistModal, openClearRecentConfirm, openDeletePlaylistConfirm, openDeleteCloudConfirm,
+    getMenuSong: () => menuSong,
+    getPendingCloudSongs: () => pendingCloudSongs
   });
 }

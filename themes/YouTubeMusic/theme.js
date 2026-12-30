@@ -23,6 +23,8 @@ const youtubeMusicTheme = (() => {
     let state = player.getState(), model = library.getState(), prefs = theme.settings.get();
     let route, history = [], cursor = -1, tracks = [], source, limit = 100, disposed = false, leaving = false;
     let timer, drag, seeking = false, recent, owner, currentAccent = '#ff0033';
+    let batchMode = false;
+    const selectedIds = new Set();
 
     function listeningEnabled() { return prefs.recordTime !== false; }
 
@@ -117,6 +119,13 @@ const youtubeMusicTheme = (() => {
     }
     const run = fn => Promise.resolve().then(fn).catch(notice);
 
+    function copyLink(url, successMsg, fallbackTitle) {
+      return run(async () => {
+        try { await navigator.clipboard.writeText(url); notice(successMsg); }
+        catch (_) { dialogs.article(fallbackTitle, url); const p = dialog.querySelector('p'); if (p) p.style.userSelect = 'text'; }
+      });
+    }
+
     const tools = createYouTubeLibraryTools({ root, sdk, dialog, getModel: () => model, visit, notice, esc, icon, cover });
     const pendingFollows = new Set();
     let catalog = null;
@@ -126,6 +135,7 @@ const youtubeMusicTheme = (() => {
       main, sdk, library, tools, reportView, pendingFollows,
       getRoute: () => route, getState: () => state, getModel: () => model,
       getPrefs: () => prefs, getCatalog: () => catalog, getLimit: () => limit, isDisposed: () => disposed,
+      getBatchMode: () => batchMode, getSelectedIds: () => selectedIds,
       historyStore, savedAlbums, syncListeningOwner,
       setList: (nextTracks, nextSource) => { tracks = nextTracks; source = nextSource; },
       run
@@ -172,9 +182,11 @@ const youtubeMusicTheme = (() => {
     }
 
     const stage = createYouTubeStage({
-      app, root, controls, music, presentation: sdk.presentation, esc, icon, cover, notice, settings: theme.settings,
+      app, root, sdk, library, controls, music, presentation: sdk.presentation, esc, icon, cover, notice, settings: theme.settings,
+      getLikes: () => model.likes,
       artistLinks: views.artistLinks, albumLink: views.albumLink,
       openComments: (song, pin) => comments?.open(song, pin),
+      copySongLink: song => song?.id > 0 && copyLink('https://music.163.com/song?id=' + encodeURIComponent(song.id), '已复制歌曲链接', '歌曲链接'),
       visit,
       onTabChange(tab) {
         if (tab === 'queue') queueView.draw(true);
@@ -240,7 +252,8 @@ const youtubeMusicTheme = (() => {
     function activeNav() {
       const pageMap = {
         daily: 'explore', dailyPlus: 'explore', radar: 'explore', heartmode: 'explore',
-        created: 'library', subscribed: 'library', albums: 'library', artists: 'library', songs: 'library', added: 'library', queue: 'library'
+        created: 'library', subscribed: 'library', albums: 'library', artists: 'library',
+        followedArtists: 'library', subscribedAlbums: 'library', songs: 'library', added: 'library', queue: 'library'
       };
       const primary = pageMap[route?.page] || route?.page;
       for (const btn of root.querySelectorAll('aside [data-page]')) {
@@ -257,9 +270,13 @@ const youtubeMusicTheme = (() => {
       $('#forward').disabled = cursor >= history.length - 1;
     }
 
-    const filterInput = $('#list-filter input');
+    const filterInput = $('#list-filter input'), filterClear = $('#list-filter-clear');
+    function syncFilterClear() {
+      if (filterClear) filterClear.hidden = !filterInput.value;
+    }
     function updateFilter() {
       route.query = filterInput.value.trim();
+      syncFilterClear();
       limit = route.limit = 100;
       main.scrollTop = 0;
       views.render();
@@ -274,6 +291,14 @@ const youtubeMusicTheme = (() => {
         updateFilter();
       }
     };
+    if (filterClear) {
+      filterClear.onclick = e => {
+        e.stopPropagation();
+        filterInput.value = '';
+        updateFilter();
+        filterInput.focus();
+      };
+    }
 
     function artistResources(page) {
       if (!artistTabs[page]) return [];
@@ -332,10 +357,10 @@ const youtubeMusicTheme = (() => {
       if (resource(route?.page) === 'catalog') views.render();
     }
 
-    function visit(page, id = '') {
+    function visit(page, id = '', extra = null) {
       if (route) route.scroll = main.scrollTop;
       history.splice(++cursor);
-      history.push({ page, id: String(id), scroll: 0 });
+      history.push({ page, id: String(id), scroll: 0, ...(extra || {}) });
       open(history[cursor]);
     }
     function travel(step) {
@@ -345,16 +370,23 @@ const youtubeMusicTheme = (() => {
     }
 
     function open(next) {
+      const changed = route && (route.page !== next.page || route.id !== next.id);
       route = next;
       limit = next.limit || 100;
+      batchMode = false;
+      selectedIds.clear();
       stage.show(false);
       closeComments();
+      if (changed && prefs.motion !== false && main.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        main.animate([{ opacity: .5, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
       const { page, id } = next, key = resource(page);
       activeNav();
       $('#global-search').value = searches.includes(page) ? id : '';
       tools.syncClearButton();
       $('#list-filter').hidden = !filters[page];
       filterInput.value = next.query || '';
+      syncFilterClear();
       filterInput.placeholder = page === 'cloud' ? '筛选歌名、艺人或文件名' : '筛选' + (filters[page] || '');
       main.scrollTop = 0;
 
@@ -364,17 +396,26 @@ const youtubeMusicTheme = (() => {
         if (!catalog || (!catalog.loading && catalog.error && !catalog.songs.length)) loadCatalog();
       } else if (page === 'liked') {
         if (!model.liked.loading) run(() => library.load('liked'));
+      } else if (page === 'roaming') {
+        const roamMode = next.roamMode || model.roaming?.meta?.mode || 'DEFAULT';
+        next.roamMode = roamMode;
+        if (!model.roaming || model.roaming.key !== roamMode || !model.roaming.loaded || model.roaming.error) {
+          run(() => library.load('roaming', roamMode));
+        }
       } else if (page === 'library') {
         for (const k of ['created', 'subscribed']) {
           if (!model[k].loaded && !model[k].loading) run(() => library.load(k));
         }
-      } else if (!views.hideRecommendations() && !['queue', 'listening', 'recent'].includes(key) &&
+      } else if (!views.hideRecommendations() && !['queue', 'listening', 'recent'].includes(key) && model[key] &&
         (model[key].key !== (id || key) || !model[key].loaded || model[key].error ||
         (key === 'dailyPlus' && !window.NiceNCM._dailyPlus.isToday(model[key])))) {
         run(() => library.load(key, id || key));
       }
       if (page === 'home' && prefs.showQuick !== false && !model.daily.loaded && !model.daily.loading && !model.daily.error) {
         run(() => library.load('daily'));
+      }
+      if (page === 'explore' && model.toplists && !model.toplists.loaded && !model.toplists.loading && !model.toplists.error) {
+        run(() => library.load('toplists'));
       }
       views.render();
       main.scrollTop = next.scroll;
@@ -444,6 +485,7 @@ const youtubeMusicTheme = (() => {
     }
 
     const seek = $('#seek'), elapsed = $('#elapsed'), total = $('#duration');
+    const scrubber = $('.ytm-scrubber'), seekTip = $('#seek-tip');
     function fill(input, value) {
       if (Number(input.value) !== value) input.value = value;
       const percent = 100 * Number(input.value) / (Number(input.max) || 1);
@@ -459,12 +501,32 @@ const youtubeMusicTheme = (() => {
         seek.setAttribute('aria-valuetext', now + ' / ' + end);
       }
     }
+    function updateSeekTip(ratio) {
+      if (!seekTip || seek.disabled) return;
+      const max = Number(seek.max) || 0;
+      if (!max) { seekTip.hidden = true; return; }
+      const clamped = Math.max(0, Math.min(1, ratio));
+      const width = scrubber?.clientWidth || innerWidth || 1;
+      const px = Math.max(28, Math.min(width - 28, clamped * width));
+      seekTip.textContent = time(clamped * max);
+      seekTip.style.left = px + 'px';
+      seekTip.hidden = false;
+    }
+    if (scrubber && seekTip) {
+      scrubber.addEventListener('pointermove', e => {
+        if (seek.disabled) { seekTip.hidden = true; return; }
+        const rect = scrubber.getBoundingClientRect();
+        if (!rect.width) return;
+        updateSeekTip((e.clientX - rect.left) / rect.width);
+      });
+      scrubber.addEventListener('pointerleave', () => { if (!seeking) seekTip.hidden = true; });
+    }
     function syncTime() {
       const { playback: audio, song, loading } = state;
       const duration = audio.duration || (song?.dt || song?.duration || 0) / 1000 || 0;
       const disabled = !duration || !!loading || !['playing', 'paused'].includes(audio.status);
       if (seek.disabled !== disabled) seek.disabled = disabled;
-      if (disabled) seeking = false;
+      if (disabled) { seeking = false; if (seekTip) seekTip.hidden = true; }
       if (seeking) return;
       if (Number(seek.max) !== (duration || 100)) seek.max = duration || 100;
       fill(seek, audio.current || 0);
@@ -478,6 +540,8 @@ const youtubeMusicTheme = (() => {
       button.title = liked ? '取消喜欢' : '添加到喜欢的音乐';
       button.setAttribute('aria-label', button.title);
       $('#track-menu').disabled = !song;
+      views.syncLikes();
+      stage.syncLikes?.();
     }
 
     function sync(next, first = false) {
@@ -533,11 +597,13 @@ const youtubeMusicTheme = (() => {
       seeking = true;
       fill(this, +this.value);
       paintTime(+this.value, +this.max);
+      updateSeekTip((+this.value) / (+this.max || 1));
       stage.preview?.(+this.value);
     };
     seek.onchange = function () {
       if (!seeking || this.disabled) return;
       seeking = false;
+      if (seekTip) seekTip.hidden = true;
       const seconds = +this.value, handle = state.playback.playId, song = state.song;
       run(async () => {
         if (handle !== state.playback.playId || song !== state.song) return;
@@ -545,8 +611,16 @@ const youtubeMusicTheme = (() => {
         catch (error) { if (!disposed && !seeking) { syncTime(); stage.sync(state); } throw error; }
       });
     };
-    seek.onpointercancel = () => { seeking = false; syncTime(); stage.sync(state); };
+    seek.onpointercancel = () => { seeking = false; if (seekTip) seekTip.hidden = true; syncTime(); stage.sync(state); };
     $('#volume').oninput = function () { fill(this, this.value); run(() => music.setVolume(+this.value)); };
+    $('.sound')?.addEventListener('wheel', e => {
+      if (!e.deltaY) return;
+      e.preventDefault();
+      const cur = Number(music.volume?.() ?? $('#volume').value) || 0;
+      const next = Math.max(0, Math.min(1, Math.round((cur + (e.deltaY < 0 ? 0.05 : -0.05)) * 100) / 100));
+      fill($('#volume'), next);
+      run(() => music.setVolume(next));
+    }, { passive: false });
     main.onchange = e => {
       if (e.target.id !== 'cloud-sort' || route.page !== 'cloud') return;
       route.sort = e.target.value;
@@ -592,10 +666,26 @@ const youtubeMusicTheme = (() => {
         });
       }
       if (d.list) return run(() => library.load(d.list, d.list, true));
+      if (d.openRoaming) return visit('roaming', '', { roamMode: d.openRoaming });
+      if (d.roamingMode) {
+        if (route?.page !== 'roaming') return;
+        route.roamMode = d.roamingMode;
+        return run(() => library.load('roaming', d.roamingMode));
+      }
       if (d.page) return visit(d.page, d.id);
       if (d.nowAlbum !== undefined) return albumOf(state.song);
       if (d.quickPlay !== undefined) return playQuick(+d.quickPlay);
       if (d.quickMenu !== undefined) return dialogs.menu(views.getQuickTracks()[+d.quickMenu], b);
+      if (d.quickLike !== undefined) {
+        const song = views.getQuickTracks()[+d.quickLike];
+        if (library.canLike(song)) return run(() => library.setLiked(song, !model.likes.ids.has(String(song.id))));
+        return;
+      }
+      if (d.likeRow !== undefined) {
+        const song = tracks[+d.likeRow];
+        if (library.canLike(song)) return run(() => library.setLiked(song, !model.likes.ids.has(String(song.id))));
+        return;
+      }
       if (d.play !== undefined) {
         if (b.classList.contains('index')) {
           if (route.page === 'album') views.selectRow(+d.play);
@@ -612,17 +702,17 @@ const youtubeMusicTheme = (() => {
       if (d.select !== undefined) return views.selectRow(+d.select);
       if (d.menu !== undefined) return dialogs.menu(tracks[+d.menu], b);
       if (d.expand !== undefined) return dialogs.article(model.album.meta.name, views.albumDescription(model.album.meta));
+      if (d.expandPlaylist !== undefined) return dialogs.article(model.playlist.meta?.name || '歌单简介', String(model.playlist.meta?.description || '').trim());
       if (d.save !== undefined) return saveAlbum();
-      if (d.share !== undefined) {
-        const link = 'https://music.163.com/album?id=' + encodeURIComponent(route.id);
-        return run(async () => {
-          try { await navigator.clipboard.writeText(link); notice('已复制专辑链接'); }
-          catch (_) { dialogs.article('专辑链接', link); dialog.querySelector('p').style.userSelect = 'text'; }
-        });
-      }
+      if (d.share !== undefined) return copyLink('https://music.163.com/album?id=' + encodeURIComponent(route.id), '已复制专辑链接', '专辑链接');
       if (d.albumMenu !== undefined) return dialogs.openAlbumMenu(b);
       if (d.action === 'next') return run(() => player.insertNext(dialogs.getMenuSong()));
       if (d.action === 'comments') return comments.open(dialogs.getMenuSong(), true);
+      if (d.action === 'copy-song-link') {
+        const song = dialogs.getMenuSong();
+        if (song?.id > 0) return copyLink('https://music.163.com/song?id=' + encodeURIComponent(song.id), '已复制歌曲链接', '歌曲链接');
+        return;
+      }
       if (d.action === 'like') {
         const song = dialogs.getMenuSong();
         return run(() => library.setLiked(song, !model.likes.ids.has(String(song.id))));
@@ -647,6 +737,87 @@ const youtubeMusicTheme = (() => {
         await library.editTrack({ id: route.id }, song, false);
         notice('已从歌单移出');
       });
+      if (d.action === 'delete-cloud') return dialogs.openDeleteCloudConfirm([dialogs.getMenuSong()]);
+      if (d.action === 'confirm-delete-cloud') return run(async () => {
+        const targets = dialogs.getPendingCloudSongs();
+        if (!targets.length) return;
+        await library.deleteCloudSongs(targets);
+        selectedIds.clear();
+        notice('已从音乐网盘删除 ' + targets.length + ' 首歌曲');
+      });
+      if (d.editPlaylist !== undefined) return dialogs.openEditPlaylistModal(model.playlist.meta);
+      if (d.action === 'save-playlist-edit') {
+        const name = dialog.querySelector('#ytm-edit-pl-name')?.value.trim();
+        const description = dialog.querySelector('#ytm-edit-pl-desc')?.value.trim() || '';
+        if (!name) return notice('请输入歌单标题');
+        return run(async () => {
+          const id = model.playlist.meta?.id || route?.id;
+          if (!id) return;
+          await library.updatePlaylist(id, { name, description });
+          notice('已更新歌单信息');
+        });
+      }
+      if (d.batchToggle !== undefined) {
+        batchMode = !batchMode;
+        selectedIds.clear();
+        views.render();
+        return;
+      }
+      if (d.batchPick !== undefined) {
+        const song = tracks[+d.batchPick];
+        if (!song) return;
+        const sid = String(song.id);
+        if (selectedIds.has(sid)) selectedIds.delete(sid);
+        else selectedIds.add(sid);
+        views.render();
+        return;
+      }
+      if (d.batchAll !== undefined) {
+        if (selectedIds.size === tracks.length) selectedIds.clear();
+        else for (const s of tracks) selectedIds.add(String(s.id));
+        views.render();
+        return;
+      }
+      if (d.batchNext !== undefined) return run(async () => {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)));
+        if (!chosen.length) return;
+        for (let i = chosen.length - 1; i >= 0; i--) await player.insertNext(chosen[i]);
+        batchMode = false;
+        selectedIds.clear();
+        views.render();
+        notice('已将 ' + chosen.length + ' 首歌曲加入下一首播放');
+      });
+      if (d.batchAdd !== undefined) return run(async () => {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)) && !s.localPath);
+        if (!chosen.length) return notice('所选歌曲中没有可保存到歌单的在线歌曲');
+        const lists = (await library.destinations()).filter(p => Number(p.specialType) !== 5);
+        if (!lists.length) return notice('暂无可用的自建歌单');
+        const items = lists.map(p => '<button data-batch-pick-playlist="' + esc(p.id) + '">' + esc(p.name) + '</button>').join('');
+        dialogs.popup('<strong class="cut">批量保存到歌单（' + chosen.length + ' 首）</strong>' + items + '<hr><button class="subtle" data-action="cancel">取消</button>', b);
+      });
+      if (d.batchPickPlaylist) return run(async () => {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)) && !s.localPath);
+        if (!chosen.length) return;
+        await library.editTracks({ id: d.batchPickPlaylist }, chosen, true);
+        batchMode = false;
+        selectedIds.clear();
+        views.render();
+        notice('已将 ' + chosen.length + ' 首歌曲保存到歌单');
+      });
+      if (d.batchRemove !== undefined) return run(async () => {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)) && !s.localPath);
+        if (!chosen.length || route?.page !== 'playlist') return;
+        await library.editTracks({ id: route.id }, chosen, false);
+        batchMode = false;
+        selectedIds.clear();
+        views.render();
+        notice('已从歌单移出 ' + chosen.length + ' 首歌曲');
+      });
+      if (d.batchDeleteCloud !== undefined) {
+        const chosen = tracks.filter(s => selectedIds.has(String(s.id)) && !s.localPath);
+        if (!chosen.length) return;
+        return dialogs.openDeleteCloudConfirm(chosen);
+      }
       if (d.about !== undefined) return dialogs.article(model.artist.meta.name, model.artist.meta.briefDesc);
       if (d.hot !== undefined) { route.showHot = !route.showHot; views.render(); return; }
       if (d.artistLoad) {
@@ -711,13 +882,16 @@ const youtubeMusicTheme = (() => {
       }
       if (d.retry !== undefined) return run(async () => {
         if (!model.verified && library.refresh) await library.refresh();
-        return library.load(resource(route.page), route.id || resource(route.page));
+        const key = resource(route.page);
+        const targetKey = route.page === 'roaming' ? (route.roamMode || 'DEFAULT') : (route.id || key);
+        return library.load(key, targetKey);
       });
       if (d.more !== undefined) {
         const key = resource(route.page);
         limit += 100;
         route.limit = limit;
-        if (model[key]?.more && Number(d.count) < limit) run(() => library.load(key, route.id || key, true));
+        const targetKey = route.page === 'roaming' ? (route.roamMode || 'DEFAULT') : (route.id || key);
+        if (model[key]?.more && Number(d.count) < limit) run(() => library.load(key, targetKey, true));
         views.render();
         return;
       }
@@ -787,12 +961,30 @@ const youtubeMusicTheme = (() => {
         if (!$('#comments-panel').hidden) { e.preventDefault(); return comments.close(true); }
         if (stage.fullscreen()) return stage.toggleFullscreen();
         if (stage.visible) return stage.show(false);
+        if (batchMode) { batchMode = false; selectedIds.clear(); views.render(); return; }
         return;
       }
       if (e.key === 'F11' && !e.repeat) { e.preventDefault(); return stage.toggleFullscreen(); }
-      if (e.composedPath()[0]?.matches?.('input,textarea,select')) return;
-      if (e.code === 'Space' && e.composedPath()[0]?.closest?.('#comments-panel button,#now button,#queue-panel button')) return;
-      if (e.code === 'Space' && !stage.visible && e.composedPath()[0]?.matches?.('button:focus-visible')) return;
+      const target = e.composedPath()[0];
+      const inField = target?.matches?.('input,textarea,select');
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        e.preventDefault();
+        if (stage.visible) stage.show(false);
+        return tools.focusSearch();
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyF' && !stage.visible && !$('#list-filter').hidden) {
+        e.preventDefault();
+        filterInput.focus();
+        filterInput.select?.();
+        return;
+      }
+      if (inField) return;
+      if (e.key === '/' && !e.ctrlKey && !e.altKey && !e.metaKey && !stage.visible) {
+        e.preventDefault();
+        return tools.focusSearch();
+      }
+      if (e.code === 'Space' && target?.closest?.('#comments-panel button,#now button,#queue-panel button')) return;
+      if (e.code === 'Space' && !stage.visible && target?.matches?.('button:focus-visible')) return;
       if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) toggle(); return; }
       if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.key === 'ArrowLeft') { e.preventDefault(); return travel(-1); }
       if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.key === 'ArrowRight') { e.preventDefault(); return travel(1); }
@@ -876,8 +1068,9 @@ const youtubeMusicTheme = (() => {
         if (patch.created || patch.subscribed || patch.liked || 'account' in patch) sidebar();
         const homeChanged = route?.page === 'home' &&
           ((prefs.showCreated && patch.created) || (prefs.showSubscribed && patch.subscribed) || (prefs.showQuick !== false && (patch.daily || patch.liked)));
+        const exploreChanged = route?.page === 'explore' && patch.toplists;
         const libChanged = route?.page === 'library' && (patch.created || patch.subscribed || patch.liked);
-        if (route && (accountChanged || homeChanged || libChanged || patch[resource(route.page)] || artistResources(route.page).some(name => patch[name]))) {
+        if (route && (accountChanged || homeChanged || exploreChanged || libChanged || patch[resource(route.page)] || artistResources(route.page).some(name => patch[name]))) {
           views.render();
         }
       })

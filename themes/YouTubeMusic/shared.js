@@ -71,8 +71,13 @@ const youtubeMusicShared = (() => {
     bars: 'M4 12v6M9.3 6v12M14.7 3v15M20 9v9',
     more: 'M12 5.2a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6Zm0 5.5a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6Zm0 5.5a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6Z',
     trending: 'M3.5 16.5 9.5 10.5l4 4 7-7M15.5 7.5h5v5',
-    lyrics: 'M5 3h14a2.5 2.5 0 0 1 2.5 2.5v10A2.5 2.5 0 0 1 19 18H9l-5 3.5V18a2.5 2.5 0 0 1-1.5-2.3V5.5A2.5 2.5 0 0 1 5 3Zm3 5.5h8M8 12.5h5.5',
-    related: 'M12 3a9 9 0 1 0 9 9M14.5 3.5l6 6M20.5 3.5h-6v6'
+    lyrics: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM6 11a6 6 0 0 0 12 0M12 17v4M8.5 21h7',
+    related: 'M12 3a9 9 0 1 0 9 9M14.5 3.5l6 6M20.5 3.5h-6v6',
+    edit: 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z',
+    trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6',
+    check: 'M5 12.5 9.5 17 19 7.5',
+    listCheck: 'M4 6h10M4 12h8M4 18h6m7-4 2 2 4-4',
+    share: 'M12 15V4m0 0-4 4m4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5'
   };
 
   const ytLogo = `<svg class="ytm-logo-svg" viewBox="0 0 28 28" aria-hidden="true">
@@ -104,6 +109,8 @@ const youtubeMusicShared = (() => {
     added: '最近添加',
     artists: '艺人',
     albums: '专辑',
+    followedArtists: '关注的歌手',
+    subscribedAlbums: '收藏的专辑',
     songs: '歌曲',
     daily: '每日推荐',
     dailyPlus: '每日拾音',
@@ -119,11 +126,20 @@ const youtubeMusicShared = (() => {
     subscribed: '收藏的歌单'
   };
 
+  const roamingModes = [
+    ['DEFAULT', '默认漫游'],
+    ['FAMILIAR', '熟悉旋律'],
+    ['EXPLORE', '探索发现'],
+    ['SCENE_RCMD', '场景漫游']
+  ];
+
   const searches = ['search', 'artistSearch', 'albumSearch', 'playlistCatalog'];
   const filters = {
     playlist: '歌单', liked: '喜欢的音乐', queue: '待播队列', songs: '媒体库歌曲', added: '最近添加',
     recent: '最近播放', artist: '热门歌曲', artistSongs: '已载入的歌曲', artistAlbums: '已载入的专辑',
-    album: '专辑曲目', artists: '艺人', albums: '专辑', created: '创建的歌单', subscribed: '收藏的歌单',
+    album: '专辑曲目', artists: '艺人', albums: '专辑',
+    followedArtists: '关注的歌手', subscribedAlbums: '收藏的专辑',
+    created: '创建的歌单', subscribed: '收藏的歌单',
     cloud: '网盘', daily: '每日推荐', dailyPlus: '每日拾音', radar: '私人雷达', heartmode: '心动模式',
     roaming: '私人漫游', library: '媒体库'
   };
@@ -162,6 +178,7 @@ const youtubeMusicShared = (() => {
             <form class="ytm-search-form">
               <span class="ytm-search-icon" aria-hidden="true">${icon('search')}</span>
               <input id="global-search" type="search" placeholder="搜索歌曲、专辑、艺人、歌单" aria-label="全站搜索" autocomplete="off" maxlength="120">
+              <kbd class="ytm-search-kbd" aria-hidden="true">/</kbd>
               <button id="search-clear" type="button" aria-label="清空搜索" title="清空搜索" hidden>${icon('close')}</button>
             </form>
             <div class="suggestions" id="search-suggestions" hidden></div>
@@ -169,10 +186,11 @@ const youtubeMusicShared = (() => {
           <label id="list-filter" hidden>
             ${icon('search')}
             <input type="search" aria-label="筛选当前列表" maxlength="120" autocomplete="off">
+            <button id="list-filter-clear" type="button" aria-label="清空筛选" title="清空筛选" hidden>${icon('close')}</button>
           </label>
         </div>
         <div class="ytm-header-right">
-          <button id="small-search" class="ytm-icon-btn" title="搜索" aria-label="搜索">${icon('search')}</button>
+          <button id="small-search" class="ytm-icon-btn" title="搜索 (/)" aria-label="搜索">${icon('search')}</button>
           <button id="plugin-entry" class="ytm-icon-btn" title="NiceNCM" aria-label="NiceNCM" aria-haspopup="dialog"></button>
           ${control('min', '最小化', 'min', 'win')}${control('max', '最大化', 'max', 'win')}${control('quit', '关闭', 'close', 'win')}
         </div>
@@ -218,10 +236,15 @@ const youtubeMusicShared = (() => {
         <div class="ambient"></div>
         <div class="stage-tools" data-window-drag>
           ${control('collapse', '收起播放页', 'caretDown', 'ytm-stage-btn')}
-          <div class="ytm-stage-mode-pill" aria-hidden="true"><span>歌曲</span></div>
-          <button id="translation" class="ytm-stage-btn" title="切换原文和辅助歌词">译</button>
-          <button id="lyrics-tune" class="ytm-stage-btn" aria-label="歌词校时与来源" title="歌词校时与来源" aria-haspopup="dialog"></button>
-          <button id="lyrics-share" class="ytm-stage-btn" aria-label="分享歌词" title="分享歌词" aria-haspopup="dialog"></button>
+          <div class="ytm-stage-mode-pill" role="group" aria-label="播放页视图模式">
+            <button type="button" data-stage-mode="split" aria-pressed="true">标准</button>
+            <button type="button" data-stage-mode="theater" aria-pressed="false">专注歌词</button>
+          </div>
+          <div class="ytm-lyrics-tools" id="stage-lyrics-tools">
+            <button id="translation" class="ytm-stage-btn" title="切换原文和辅助歌词">译</button>
+            <button id="lyrics-tune" class="ytm-stage-btn" aria-label="歌词校时与来源" title="歌词校时与来源" aria-haspopup="dialog"></button>
+            <button id="lyrics-share" class="ytm-stage-btn" aria-label="分享歌词" title="分享歌词" aria-haspopup="dialog"></button>
+          </div>
           ${control('lyrics-comments', '歌曲评论', 'comments', 'ytm-stage-btn')}
           <button id="stage-full" class="ytm-stage-btn" title="进入全屏" aria-label="进入全屏">${icon('expand')}${icon('shrink')}</button>
           ${control('stage-min', '最小化', 'min', 'win')}${control('stage-max', '最大化', 'max', 'win')}${control('stage-quit', '关闭', 'close', 'win')}
@@ -259,6 +282,7 @@ const youtubeMusicShared = (() => {
       <div id="toast" role="status" hidden></div>
       <footer class="ytm-bar">
         <div class="ytm-scrubber">
+          <div id="seek-tip" class="ytm-seek-tip" aria-hidden="true" hidden>0:00</div>
           <input id="seek" aria-label="播放进度" type="range" min="0" max="100" value="0" step="0.1">
         </div>
         <div class="ytm-bar-inner">
@@ -300,6 +324,6 @@ const youtubeMusicShared = (() => {
   }
 
   return Object.freeze({
-    fields, paths, ytLogo, esc, icon, control, names, searches, filters, artistTabs, resource, nav, cover, fileSize, renderShell
+    fields, paths, ytLogo, esc, icon, control, names, roamingModes, searches, filters, artistTabs, resource, nav, cover, fileSize, renderShell
   });
 })();

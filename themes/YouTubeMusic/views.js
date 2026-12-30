@@ -1,10 +1,11 @@
-// YouTube Music main-pane view renderers (Home, Explore, Library, Artist, Album, Playlist, Search, Cloud, Recap).
+// YouTube Music main-pane view renderers (Home, Explore, Charts, Library, Roaming, Artist, Album, Playlist, Search, Cloud, Recap).
 function createYouTubeViews({
   main, sdk, library, tools, reportView, pendingFollows,
   getRoute, getState, getModel, getPrefs, getCatalog, getLimit, isDisposed,
+  getBatchMode, getSelectedIds,
   historyStore, savedAlbums, syncListeningOwner, setList, run
 }) {
-  const { esc, icon, names, searches, artistTabs, resource, cover, fileSize } = youtubeMusicShared;
+  const { esc, icon, names, roamingModes, searches, artistTabs, resource, cover, fileSize } = youtubeMusicShared;
   const { album, artists, artwork, songInfo, time } = sdk.presentation;
   let currentRow = null;
   let tracks = [];
@@ -15,7 +16,7 @@ function createYouTubeViews({
     return !!(meta?.id && model.verified && String(meta.creator?.userId) === String(model.account?.userId) && !meta.subscribed && Number(meta.specialType) !== 5);
   }
   function albumDescription(meta) {
-    return meta.description?.trim() || meta.briefDesc?.trim() || '';
+    return meta?.description?.trim() || meta?.briefDesc?.trim() || '';
   }
   function hideRecommendations() {
     const route = getRoute(), prefs = getPrefs();
@@ -56,11 +57,39 @@ function createYouTubeViews({
     return n + ' 次播放';
   }
 
+  function buildCoverFallbacks() {
+    const model = getModel(), state = getState();
+    const bySong = new Map(), byAlbum = new Map();
+    const pools = [
+      state.song ? [state.song] : [],
+      state.queue || [],
+      model.daily?.items || [],
+      model.liked?.items || [],
+      model.playlist?.items || [],
+      model.album?.items || []
+    ];
+    for (const list of pools) {
+      for (const s of list) {
+        if (!s) continue;
+        const a = album(s);
+        const url = a.picUrl || songInfo(s, 400).coverUrl || '';
+        if (!url) continue;
+        if (s.id != null && !bySong.has(String(s.id))) bySong.set(String(s.id), url);
+        if (a.id > 0 && !byAlbum.has(String(a.id))) byAlbum.set(String(a.id), url);
+      }
+    }
+    return { bySong, byAlbum };
+  }
+
   function grid(items, page) {
     return '<div class="grid">' + items.map(item => {
       const isArtist = page === 'artist';
       const url = artwork(item.picUrl || item.coverImgUrl || item.img1v1Url, 400);
-      const sub = item.artist?.name || item.creator?.nickname || (item.trackCount ? item.trackCount + ' 首歌曲' : '') || formatCount(item.playCount);
+      const sub = item.artist?.name || item.creator?.nickname ||
+        (isArtist && Number(item.albumSize) > 0 ? item.albumSize + ' 张专辑' : '') ||
+        (item.trackCount ? item.trackCount + ' 首歌曲' : '') ||
+        item.updateFrequency ||
+        formatCount(item.playCount);
       return '<button class="' + (isArtist ? 'is-artist-card' : '') + '" data-page="' + page + '" data-id="' + esc(item.id) + '" title="' + esc(item.name) + '">' +
         '<span class="tile-art">' + cover(url, page) +
         (!isArtist ? '<span class="play-badge" aria-hidden="true">' + icon('play') + '</span>' : '') + '</span>' +
@@ -88,26 +117,53 @@ function createYouTubeViews({
     return picked;
   }
 
+  function quickOverlayMarkup(active) {
+    if (active) {
+      return '<span class="ytm-qp-play is-eq" aria-hidden="true">' + icon('bars') + '</span>';
+    }
+    return '<span class="ytm-qp-play" aria-hidden="true">' + icon('play') + '</span>';
+  }
+
   function renderQuickPicks() {
     quickTracks = collectQuickPicks();
     if (!quickTracks.length) return '';
-    const currentId = getState().song ? String(getState().song.id) : '';
+    const model = getModel(), state = getState();
+    const currentId = state.song ? String(state.song.id) : '';
+    const { bySong, byAlbum } = buildCoverFallbacks();
     const header = '<div class="ytm-section-head"><div class="ytm-section-copy"><span class="ytm-kicker">从歌曲开始开启电台</span><h2>快速精选</h2></div>' +
       '<div class="ytm-section-ops"><button class="ytm-pill-outline" data-quick-play="0">全部播放</button>' +
       (quickTracks.length > 12 ? '<button id="qp-prev" class="ytm-round-btn" title="上一页" aria-label="快速精选上一页">' + icon('back') + '</button>' +
       '<button id="qp-next" class="ytm-round-btn" title="下一页" aria-label="快速精选下一页">' + icon('forward') + '</button>' : '') +
       '</div></div>';
     const cards = quickTracks.map((song, i) => {
-      const active = currentId && String(song.id) === currentId;
-      const al = album(song).name;
+      const sid = String(song.id);
+      const active = !!currentId && sid === currentId;
+      const al = album(song);
+      const artUrl = songInfo(song, 120).coverUrl || bySong.get(sid) || byAlbum.get(String(al.id)) || '';
+      const liked = model.likes.ids.has(sid);
+      const canLike = library.canLike(song);
       return '<div class="ytm-qp-item' + (active ? ' current' : '') + '" data-quick-index="' + i + '">' +
         '<button class="ytm-qp-art" data-quick-play="' + i + '" aria-label="播放 ' + esc(song.name) + '">' +
-        cover(songInfo(song, 120).coverUrl) + '<span class="ytm-qp-play" aria-hidden="true">' + icon('play') + '</span></button>' +
+        cover(artUrl) + quickOverlayMarkup(active) + '</button>' +
         '<div class="ytm-qp-info"><button class="ytm-qp-title cut" data-quick-play="' + i + '">' + esc(song.name) + '</button>' +
-        '<div class="ytm-qp-sub cut">' + artistLinks(song) + (al ? ' • ' + albumLink(song) : '') + '</div></div>' +
-        '<button class="ytm-qp-more" data-quick-menu="' + i + '" aria-label="更多操作" title="更多操作">' + icon('more') + '</button></div>';
+        '<div class="ytm-qp-sub cut">' + artistLinks(song) + (al.name ? ' • ' + albumLink(song) : '') + '</div></div>' +
+        '<div class="ytm-qp-ops">' +
+        (canLike ? '<button class="ytm-qp-like" data-quick-like="' + i + '" aria-pressed="' + liked + '" title="' + (liked ? '取消喜欢' : '喜欢歌曲') + '" aria-label="' + (liked ? '取消喜欢 ' : '喜欢 ') + esc(song.name) + '">' + icon('thumbUp') + '</button>' : '') +
+        '<button class="ytm-qp-more" data-quick-menu="' + i + '" aria-label="更多操作" title="更多操作">' + icon('more') + '</button></div></div>';
     }).join('');
-    return header + '<div class="ytm-quick-picks">' + cards + '</div>';
+    return header + '<div class="ytm-qp-wrap"><div class="ytm-quick-picks' + (quickTracks.length > 12 ? ' has-right-fade' : '') + '">' + cards + '</div></div>';
+  }
+
+  function syncQuickScroll() {
+    const strip = main.querySelector('.ytm-quick-picks');
+    if (!strip) return;
+    const prev = main.querySelector('#qp-prev'), next = main.querySelector('#qp-next');
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    const atStart = strip.scrollLeft <= 2;
+    const atEnd = maxScroll <= 2 || strip.scrollLeft >= maxScroll - 2;
+    if (prev) prev.disabled = atStart;
+    if (next) next.disabled = atEnd;
+    strip.classList.toggle('has-right-fade', !atEnd);
   }
 
   function homeLists(page) {
@@ -136,9 +192,13 @@ function createYouTubeViews({
 
     const albums = new Map();
     if (prefs.showRecent !== false) {
+      const { bySong, byAlbum } = buildCoverFallbacks();
       for (const song of historyStore().list()) {
         const a = album(song);
-        if (a.id > 0 && !albums.has(a.id)) albums.set(a.id, { ...a, artist: { name: artists(song) } });
+        if (a.id > 0 && !albums.has(String(a.id))) {
+          const picUrl = a.picUrl || songInfo(song, 400).coverUrl || bySong.get(String(song.id)) || byAlbum.get(String(a.id)) || '';
+          albums.set(String(a.id), { ...a, picUrl, artist: { name: artists(song) } });
+        }
         if (albums.size >= 6) break;
       }
     }
@@ -162,7 +222,8 @@ function createYouTubeViews({
   }
 
   function exploreContent(items, loading) {
-    const state = getState(), limit = getLimit();
+    const model = getModel(), state = getState(), limit = getLimit();
+    const toplists = model.toplists?.items || [];
     const head = '<div class="page-title"><h1>探索</h1><div class="library-tools">' +
       '<button class="ytm-round-btn" data-refresh="recommended" title="刷新探索内容" aria-label="刷新探索内容"' +
       (loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>';
@@ -172,6 +233,24 @@ function createYouTubeViews({
       '<button class="ytm-explore-card" data-page="radar">' + icon('roaming') + '<span><b>私人雷达</b><small>常听风格与宝藏新歌</small></span></button>' +
       '<button class="ytm-explore-card" data-page="heartmode">' + icon('heart') + '<span><b>心动模式</b><small>延续红心歌曲的独特氛围</small></span></button>' +
       '</div>';
+    const roamColors = ['#ff0033', '#3ea6ff', '#00c896', '#c084fc'];
+    const roamStrip = '<div class="ytm-section-head"><div class="ytm-section-copy"><span class="ytm-kicker">即时电台</span><h2>心情与漫游</h2></div></div>' +
+      '<div class="ytm-roam-strip">' +
+      roamingModes.map(([id, label], idx) =>
+        '<button class="ytm-roam-pill" style="--pill-accent:' + roamColors[idx % roamColors.length] + '" data-open-roaming="' + id + '">' + esc(label) + '</button>'
+      ).join('') + '</div>';
+    const charts = toplists.length
+      ? '<div class="ytm-section-head"><div class="ytm-section-copy"><span class="ytm-kicker">热度风向</span><h2>官方排行榜</h2></div>' +
+        '<div class="ytm-section-ops"><button class="ytm-round-btn" data-refresh="toplists" title="刷新排行榜" aria-label="刷新排行榜"' +
+        (model.toplists.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>' +
+        '<div class="ytm-charts-grid">' + toplists.slice(0, 12).map((item, idx) =>
+          '<button class="ytm-chart-card' + (idx < 3 ? ' is-top' : '') + '" data-page="playlist" data-id="' + esc(item.id) + '" title="' + esc(item.name) + '">' +
+          '<span class="ytm-chart-rank">' + String(idx + 1).padStart(2, '0') + '</span>' +
+          cover(artwork(item.coverImgUrl || item.picUrl, 160)) +
+          '<span class="ytm-chart-copy"><b class="cut">' + esc(item.name) + '</b><small class="cut">' +
+          esc(item.updateFrequency || formatCount(item.playCount) || '官方榜单') + '</small></span></button>'
+        ).join('') + '</div>'
+      : '';
     const playlists = items.length
       ? '<div class="ytm-section-head"><div class="ytm-section-copy"><span class="ytm-kicker">热门与精选</span><h2>发现歌单</h2></div></div>' +
         grid(items.slice(0, limit), 'playlist')
@@ -179,14 +258,22 @@ function createYouTubeViews({
     const qAlbums = new Map();
     for (const song of state.queue) {
       const a = album(song);
-      if (a.id > 0 && !qAlbums.has(a.id)) qAlbums.set(a.id, { ...a, artist: { name: artists(song) } });
+      if (a.id > 0 && !qAlbums.has(String(a.id))) qAlbums.set(String(a.id), { ...a, artist: { name: artists(song) } });
       if (qAlbums.size >= 6) break;
     }
     const queueShelf = qAlbums.size
       ? '<div class="ytm-section-head"><div class="ytm-section-copy"><span class="ytm-kicker">待播队列</span><h2>队列中的专辑</h2></div></div>' +
         grid([...qAlbums.values()], 'album')
       : '';
-    return head + cards + playlists + queueShelf;
+    return head + cards + charts + playlists + roamStrip + queueShelf;
+  }
+
+  function libraryTabs() {
+    return '<div class="tabs">' +
+      chip('library', '全部歌单') + chip('created') + chip('subscribed') + chip('liked') +
+      chip('followedArtists') + chip('subscribedAlbums') + chip('recent') +
+      chip('albums') + chip('artists') + chip('songs') + chip('cloud') + chip('queue') +
+      '</div>';
   }
 
   function libraryHub() {
@@ -202,10 +289,6 @@ function createYouTubeViews({
       '<button class="ytm-pill-outline" data-new-list>' + icon('plus') + '新建歌单</button>' +
       '<button class="ytm-round-btn" data-refresh="created" title="刷新媒体库" aria-label="刷新媒体库"' +
       (model.created.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>';
-    const tabs = '<div class="tabs">' +
-      chip('library', '全部歌单') + chip('created') + chip('subscribed') + chip('liked') +
-      chip('recent') + chip('albums') + chip('artists') + chip('songs') + chip('cloud') + chip('queue') +
-      '</div>';
     const likedCard = !route.query ? '<button data-page="liked" title="喜欢的音乐"><span class="tile-art">' +
       cover(artwork(likedMeta?.coverImgUrl || likedMeta?.picUrl, 400), 'playlist') +
       '<span class="play-badge" aria-hidden="true">' + icon('play') + '</span></span>' +
@@ -217,7 +300,7 @@ function createYouTubeViews({
       '<b class="cut">' + esc(item.name) + '</b><small class="cut">' + esc(item.creator?.nickname || (item.trackCount ? item.trackCount + ' 首歌曲' : '歌单')) + '</small></button>'
     ).join('');
     const countLine = '<p class="list-count">' + (route.query ? '匹配 ' + filtered.length + ' 份歌单' : '共 ' + combined.length + ' 份歌单') + '</p>';
-    return head + tabs + countLine +
+    return head + libraryTabs() + countLine +
       (likedCard || playlistCards ? '<div class="grid">' + likedCard + playlistCards + '</div>' : '<p class="empty">没有找到匹配的歌单</p>');
   }
 
@@ -225,6 +308,10 @@ function createYouTubeViews({
     const route = getRoute(), model = getModel();
     const url = artwork(meta.picUrl || meta.coverImgUrl || meta.img1v1Url, 800) || (tracks[0] && songInfo(tracks[0], 800).coverUrl);
     const title = names[page] || meta.name || '音乐';
+    const batchActive = !!getBatchMode?.();
+    const batchBtn = tracks.length
+      ? '<button data-batch-toggle aria-pressed="' + batchActive + '">' + icon('listCheck') + (batchActive ? '完成多选' : '多选') + '</button>'
+      : '';
     if (page === 'album') {
       const people = meta.artists?.length ? meta.artists : meta.artist ? [meta.artist] : tracks[0]?.ar || [];
       const by = people.map(a => a.id ? '<button class="by cut entity" data-page="artist" data-id="' + esc(a.id) + '">' + esc(a.name) + '</button>' : esc(a.name)).join(' / ');
@@ -236,6 +323,7 @@ function createYouTubeViews({
         <div class="by cut">${by}</div><p>${esc(subtitle)}</p>
         <div class="actions"><button data-play="0"${tracks.length ? '' : ' disabled'}>${icon('play')}播放</button>
         <button data-shuffle${tracks.length ? '' : ' disabled'}>${icon('shuffle')}随机播放</button>
+        ${batchBtn}
         <button data-album-menu title="更多操作" aria-label="专辑更多操作">${icon('more')}</button></div></div></div>`;
     }
     const kindLabel = ({
@@ -246,6 +334,8 @@ function createYouTubeViews({
     const plusNote = page === 'dailyPlus' && meta.day ? ' • ' + meta.day : '';
     const tagline = page === 'dailyPlus' ? '<p class="daily-tagline">' + icon('sparkle') +
       '<span>从你的每一次聆听中，<strong>找到下一首心动。</strong></span></p>' : '';
+    const plDescText = page === 'playlist' ? String(meta.description || '').trim() : '';
+    const plDesc = plDescText ? '<button class="ytm-pl-desc" data-expand-playlist title="查看完整歌单简介">' + esc(plDescText) + '</button>' : '';
     const swap = page === 'dailyPlus' ? '<button data-swap' + (model.dailyPlus.loading ? ' disabled' : '') + '>换一批</button>' : '';
     const cloudNote = page === 'cloud' && meta.used != null ? (' • 已用 ' + fileSize(meta.used) + (meta.capacity ? ' / ' + fileSize(meta.capacity) : '')) : '';
     const recentNote = page === 'recent' ? ' • 本机最近 100 首' : '';
@@ -254,16 +344,44 @@ function createYouTubeViews({
     const isOwnedPl = page === 'playlist' && ownPlaylist(meta);
     const isSubPl = page === 'playlist' && !!(meta?.subscribed || model.subscribed.items.some(p => String(p.id) === String(meta?.id)));
     const playlistBtn = page === 'playlist' && model.verified && meta?.id ? tools.pinButton(route.id) + (
-      isOwnedPl && typeof library.removePlaylist === 'function' ? '<button data-delete-playlist>删除歌单</button>' :
-      (!isOwnedPl && Number(meta.specialType) !== 5 && String(meta.creator?.userId) !== String(model.account?.userId) && typeof library.setPlaylistSubscribed === 'function'
-        ? '<button data-subscribe-playlist="' + (isSubPl ? '0' : '1') + '">' + (isSubPl ? '已收藏' : '收藏歌单') + '</button>' : '')
+      isOwnedPl
+        ? (typeof library.updatePlaylist === 'function' ? '<button data-edit-playlist>' + icon('edit') + '编辑歌单</button>' : '') +
+          (typeof library.removePlaylist === 'function' ? '<button data-delete-playlist>删除歌单</button>' : '')
+        : (!isOwnedPl && Number(meta.specialType) !== 5 && String(meta.creator?.userId) !== String(model.account?.userId) && typeof library.setPlaylistSubscribed === 'function'
+          ? '<button data-subscribe-playlist="' + (isSubPl ? '0' : '1') + '">' + (isSubPl ? '已收藏' : '收藏歌单') + '</button>' : '')
     ) : '';
     return `<div class="hero"><div class="halo">${url ? '<img src="' + esc(url) + '" alt="">' : ''}</div>${cover(url)}
       <div class="info"><span class="ytm-hero-kind">${kindLabel}</span><h1 title="${esc(title)}">${esc(title)}</h1>
-      ${tagline}${meta.creator ? '<div class="by cut">' + esc(meta.creator.nickname) + '</div>' : ''}
+      ${tagline}${meta.creator ? '<div class="by cut">' + esc(meta.creator.nickname) + '</div>' : ''}${plDesc}
       <p>${tracks.length} 首歌曲${esc(cloudNote + plusNote + recentNote)}</p>
       <div class="actions"><button data-play="0"${disabled}>${icon('play')}播放</button>
-      <button data-shuffle${disabled}>${icon('shuffle')}随机播放</button>${playlistBtn}${swap}${clear}</div></div></div>`;
+      <button data-shuffle${disabled}>${icon('shuffle')}随机播放</button>${batchBtn}${playlistBtn}${swap}${clear}</div></div></div>`;
+  }
+
+  function roamingModeBar() {
+    const current = getRoute()?.roamMode || getModel().roaming?.meta?.mode || 'DEFAULT';
+    return '<div class="roam-modes" role="group" aria-label="漫游模式">' +
+      roamingModes.map(([id, label]) => '<button type="button" class="chip' + (current === id ? ' active' : '') +
+        '" data-roaming-mode="' + id + '" aria-pressed="' + (current === id) + '">' + esc(label) + '</button>').join('') +
+      '</div>';
+  }
+
+  function batchToolbar(page) {
+    if (!getBatchMode?.() || !tracks.length) return '';
+    const model = getModel(), selected = getSelectedIds?.() || new Set();
+    const count = selected.size;
+    const allSelected = count > 0 && count === tracks.length;
+    const isOwnedPl = page === 'playlist' && ownPlaylist(model.playlist.meta);
+    const onlineVerified = model.verified && typeof library.editTracks === 'function';
+    const isCloud = page === 'cloud' && model.verified && typeof library.deleteCloudSongs === 'function';
+    return '<div class="ytm-batch-bar" role="region" aria-label="批量操作">' +
+      '<span class="ytm-batch-count">已选 ' + count + ' / ' + tracks.length + ' 首</span>' +
+      '<button type="button" data-batch-all>' + (allSelected ? '取消全选' : '全选') + '</button>' +
+      '<button type="button" data-batch-next' + (count ? '' : ' disabled') + '>下一首播放</button>' +
+      (onlineVerified ? '<button type="button" data-batch-add' + (count ? '' : ' disabled') + '>保存到歌单…</button>' : '') +
+      (isOwnedPl && onlineVerified ? '<button type="button" class="danger" data-batch-remove' + (count ? '' : ' disabled') + '>移出歌单</button>' : '') +
+      (isCloud ? '<button type="button" class="danger" data-batch-delete-cloud' + (count ? '' : ' disabled') + '>从网盘删除</button>' : '') +
+      '<button type="button" data-batch-toggle>完成</button></div>';
   }
 
   function cloudTools(data) {
@@ -287,54 +405,94 @@ function createYouTubeViews({
     return '<span class="num">' + (i + 1) + '</span><span class="hover-play" aria-hidden="true">' + icon('play') + '</span>';
   }
 
+  function rowOpsMarkup(song, i) {
+    const liked = getModel().likes.ids.has(String(song.id));
+    const canLike = library.canLike(song);
+    return '<div class="row-ops">' +
+      (canLike ? '<button class="row-like" data-like-row="' + i + '" aria-pressed="' + liked + '" title="' + (liked ? '取消喜欢' : '喜欢歌曲') + '" aria-label="' + (liked ? '取消喜欢 ' : '喜欢 ') + esc(song.name) + '">' + icon('thumbUp') + '</button>' : '') +
+      '<button data-menu="' + i + '" aria-label="更多操作" title="更多操作">' + icon('more') + '</button></div>';
+  }
+
   function rows(start, end) {
     const route = getRoute(), model = getModel();
+    const batch = !!getBatchMode?.();
+    const selected = getSelectedIds?.() || new Set();
     let html = start === 0 && route.page !== 'album'
       ? '<div class="list-head" aria-hidden="true"><span>#</span><span class="head-song"><span>歌曲</span><span class="album-col">专辑</span><span>时长</span></span><span></span></div>'
       : '';
     for (let i = start; i < Math.min(tracks.length, end); i++) {
       const s = tracks[i];
+      const checked = batch && selected.has(String(s.id));
+      const checkBtn = '<button class="index" data-batch-pick="' + i + '" aria-label="选择 ' + esc(s.name) + '"><span class="batch-check" aria-checked="' + checked + '">' + (checked ? '✓' : '') + '</span></button>';
       if (route.page === 'album') {
-        html += `<div class="row" data-index="${i}"><button class="index" data-play="${i}" aria-label="播放 ${esc(s.name)}">${indexMarkup(i)}</button>
-          <button class="song" data-select="${i}"><span class="cut">${esc(s.name)}</span>
-          <time>${time((s.dt || s.duration || 0) / 1000)}</time></button><button data-menu="${i}" aria-label="更多操作">${icon('more')}</button></div>`;
+        html += `<div class="row${checked ? ' selected' : ''}" data-index="${i}">${batch ? checkBtn : '<button class="index" data-play="' + i + '" aria-label="播放 ' + esc(s.name) + '">' + indexMarkup(i) + '</button>'}
+          <button class="song" ${batch ? 'data-batch-pick="' + i + '"' : 'data-select="' + i + '"'}><span class="cut">${esc(s.name)}</span>
+          <time>${time((s.dt || s.duration || 0) / 1000)}</time></button>${rowOpsMarkup(s, i)}</div>`;
         continue;
       }
       const reason = route.page === 'dailyPlus' && model.dailyPlus.meta?.reasons?.[s.id];
       const file = route.page === 'cloud' && s.cloud;
       const details = file ? [file.format, file.bitrate && file.bitrate + ' kbps', file.size && fileSize(file.size), file.fileName].filter(Boolean).join(' • ') : '';
-      html += '<div class="row with-art" data-index="' + i + '"><button class="index" data-play="' + i + '" aria-label="播放 ' + esc(s.name) + '">' + indexMarkup(i) + '</button>' +
-        '<div class="song"><button class="song-play" data-play="' + i + '">' + cover(songInfo(s, 100).coverUrl, 'thumb') +
+      html += '<div class="row with-art' + (checked ? ' selected' : '') + '" data-index="' + i + '">' +
+        (batch ? checkBtn : '<button class="index" data-play="' + i + '" aria-label="播放 ' + esc(s.name) + '">' + indexMarkup(i) + '</button>') +
+        '<div class="song"><button class="song-play" ' + (batch ? 'data-batch-pick="' + i + '"' : 'data-play="' + i + '"') + '>' + cover(songInfo(s, 100).coverUrl, 'thumb') +
         '<span class="cut title">' + esc(s.name) + '</span></button><small class="cut song-by">' + artistLinks(s) +
         (reason ? ' • <span class="plus-reason">' + esc(reason) + '</span>' : '') +
         (details ? ' • <span title="' + esc(details) + '">' + esc(details) + '</span>' : '') + '</small>' +
         '<span class="cut album-col">' + albumLink(s) + '</span><time>' + time((s.dt || s.duration || 0) / 1000) + '</time></div>' +
-        '<button data-menu="' + i + '" aria-label="更多操作">' + icon('more') + '</button></div>';
+        rowOpsMarkup(s, i) + '</div>';
     }
     return html;
   }
 
   function highlight() {
     const state = getState();
+    const batch = !!getBatchMode?.();
     const currentId = state.song ? String(state.song.id) : '';
     if (currentRow) {
       currentRow.classList.remove('current');
-      currentRow.firstElementChild.innerHTML = indexMarkup(Number(currentRow.dataset.index), false);
+      if (!batch) currentRow.firstElementChild.innerHTML = indexMarkup(Number(currentRow.dataset.index), false);
     }
     const i = currentId ? tracks.findIndex(s => String(s.id) === currentId) : -1;
     currentRow = main.querySelector('[data-index="' + i + '"]');
     if (currentRow) {
       currentRow.classList.add('current');
-      currentRow.firstElementChild.innerHTML = indexMarkup(i, true);
+      if (!batch) currentRow.firstElementChild.innerHTML = indexMarkup(i, true);
     }
     for (const item of main.querySelectorAll('.ytm-qp-item')) {
       const idx = Number(item.dataset.quickIndex);
-      item.classList.toggle('current', !!currentId && String(quickTracks[idx]?.id) === currentId);
+      const isCur = !!currentId && String(quickTracks[idx]?.id) === currentId;
+      item.classList.toggle('current', isCur);
+      const badge = item.querySelector('.ytm-qp-play');
+      if (badge) {
+        badge.classList.toggle('is-eq', isCur);
+        badge.innerHTML = icon(isCur ? 'bars' : 'play');
+      }
+    }
+  }
+
+  function syncLikes() {
+    const ids = getModel().likes.ids;
+    for (const btn of main.querySelectorAll('[data-like-row]')) {
+      const song = tracks[+btn.dataset.likeRow];
+      if (!song) continue;
+      const liked = ids.has(String(song.id));
+      btn.setAttribute('aria-pressed', String(liked));
+      btn.title = liked ? '取消喜欢' : '喜欢歌曲';
+      btn.disabled = !library.canLike(song);
+    }
+    for (const btn of main.querySelectorAll('[data-quick-like]')) {
+      const song = quickTracks[+btn.dataset.quickLike];
+      if (!song) continue;
+      const liked = ids.has(String(song.id));
+      btn.setAttribute('aria-pressed', String(liked));
+      btn.title = liked ? '取消喜欢' : '喜欢歌曲';
+      btn.disabled = !library.canLike(song);
     }
   }
 
   function refreshCurrentRow() {
-    if (currentRow) currentRow.firstElementChild.innerHTML = indexMarkup(Number(currentRow.dataset.index), true);
+    if (currentRow && !getBatchMode?.()) currentRow.firstElementChild.innerHTML = indexMarkup(Number(currentRow.dataset.index), true);
   }
 
   function selectRow(i) {
@@ -429,9 +587,10 @@ function createYouTubeViews({
       : key === 'catalog' ? { key, items: catalog[page], loading: catalog.loading, error: catalog.error, source: 'youtube:' + page }
       : key === 'queue' ? { items: state.queue, source: state.source }
       : model[key];
-    const valid = key === 'queue' || data.key === (id || key);
+    const expectedKey = page === 'roaming' ? (route.roamMode || model.roaming?.meta?.mode || 'DEFAULT') : (id || key);
+    const valid = key === 'queue' || (data && data.key === expectedKey);
     let items = valid ? data.items : [], html = '', collection = false;
-    let source = data.source;
+    let source = data?.source;
     tracks = [];
     quickTracks = [];
 
@@ -441,10 +600,10 @@ function createYouTubeViews({
     }
     if (page === 'home') {
       collection = true;
-      html = homeContent(items, data.loading);
+      html = homeContent(items, data?.loading);
     } else if (page === 'explore') {
       collection = true;
-      html = exploreContent(items, data.loading);
+      html = exploreContent(items, data?.loading);
     }
     if (page === 'albums' || page === 'artists') {
       const unique = new Map(page === 'albums' ? savedAlbums().map(a => [String(a.id), a]) : []);
@@ -455,8 +614,12 @@ function createYouTubeViews({
         }
       }
       items = [...unique.values()];
-      html = '<div class="page-title"><h1>' + names[page] + '</h1></div><div class="tabs">' +
-        chip('library', '全部歌单') + chip('albums') + chip('artists') + chip('songs') + chip('liked') + '</div>';
+      html = '<div class="page-title"><h1>' + names[page] + '</h1></div>' + libraryTabs();
+    }
+    if (page === 'followedArtists' || page === 'subscribedAlbums') {
+      html = '<div class="page-title"><h1>' + names[page] + '</h1><div class="library-tools">' +
+        '<button class="ytm-round-btn" data-refresh="' + page + '" title="刷新" aria-label="刷新"' +
+        (data?.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>' + libraryTabs();
     }
     const lists = page === 'created' || page === 'subscribed';
     if (lists) {
@@ -464,11 +627,13 @@ function createYouTubeViews({
       html = '<div class="page-title"><h1>' + names[page] + '</h1><div class="library-tools">' +
         (page === 'created' ? '<button class="ytm-pill-outline" data-new-list>' + icon('plus') + '新建歌单</button>' : '') +
         '<button class="ytm-round-btn" data-refresh="' + page + '" title="刷新歌单" aria-label="刷新歌单"' +
-        (data.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>' +
-        '<div class="tabs">' + chip('library', '全部歌单') + chip('created') + chip('subscribed') + chip('liked') + '</div>';
+        (data?.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>' + libraryTabs();
     }
 
-    const kind = lists ? 'playlist' : ({ playlistCatalog: 'playlist', albums: 'album', artists: 'artist', albumSearch: 'album', artistSearch: 'artist' })[page];
+    const kind = lists ? 'playlist' : ({
+      playlistCatalog: 'playlist', albums: 'album', subscribedAlbums: 'album',
+      artists: 'artist', followedArtists: 'artist', albumSearch: 'album', artistSearch: 'artist'
+    })[page];
     if (page === 'cloud') {
       items = sdk.cloud.select(items, route.query, route.sort);
       if (route.query || (route.sort && route.sort !== 'default')) source = null;
@@ -493,17 +658,19 @@ function createYouTubeViews({
       collection = true;
       if (lists) html += '<p class="list-count">' + (route.query ? '已载入的歌单中匹配 ' : '已载入 ') + items.length + ' 份歌单</p>';
       html += grid(items.slice(0, limit), kind);
-    } else if (!collection && (items.length || ['cloud', 'recent'].includes(page) || (valid && data.meta && ['playlist', 'album', 'liked'].includes(page)))) {
+    } else if (!collection && (items.length || ['cloud', 'recent', 'roaming'].includes(page) || (valid && data?.meta && ['playlist', 'album', 'liked'].includes(page)))) {
       tracks = items;
-      if (!searches.includes(page)) html += hero(page, data.meta || {});
+      if (!searches.includes(page)) html += hero(page, data?.meta || {});
+      if (page === 'roaming') html += roamingModeBar();
       if (page === 'cloud') html += cloudTools(data);
+      html += batchToolbar(page);
       if (items.length) html += rows(0, limit);
-      if (page === 'album' && !route.query && items.length <= limit) html += albumNotes(data.meta || {});
+      if (page === 'album' && !route.query && items.length <= limit) html += albumNotes(data?.meta || {});
     }
 
     setList(tracks, source);
-    if (!valid || data.loading) html += '<p class="empty">' + ((key === 'catalog' && catalog.status) || '正在载入…') + '</p>';
-    else if (data.error) {
+    if (!valid || data?.loading) html += '<p class="empty">' + ((key === 'catalog' && catalog.status) || '正在载入…') + '</p>';
+    else if (data?.error) {
       const code = data.error.code;
       const msg = code === 'LOGIN_REQUIRED' ? '请先在网易云原版登录'
         : code === 'NETWORK_INIT_FAILED' || code === 'ENCRYPT_UNAVAILABLE' ? '桌面端网络初始化失败，请点击重试或先切回原版刷新'
@@ -514,15 +681,20 @@ function createYouTubeViews({
     } else if (!items.length && key !== 'recommended') {
       html += '<p class="empty">' + (route.query ? '没有找到匹配的内容' : page === 'recent' ? '暂无播放记录' : '暂无内容') + '</p>';
     }
-    if ((items.length > limit || data.more) && (page !== 'home' || prefs.showRecommended !== false)) {
-      html += '<button class="chip" data-more data-count="' + items.length + '"' + (data.loading ? ' disabled' : '') + '>' + (data.loading ? '正在加载…' : '加载更多') + '</button>';
+    if ((items.length > limit || data?.more) && (page !== 'home' || prefs.showRecommended !== false)) {
+      html += '<button class="chip" data-more data-count="' + items.length + '"' + (data?.loading ? ' disabled' : '') + '>' + (data?.loading ? '正在加载…' : '加载更多') + '</button>';
     }
     main.innerHTML = html;
     if (!collection || page === 'home') highlight();
+    if (page === 'home') {
+      const strip = main.querySelector('.ytm-quick-picks');
+      if (strip) strip.addEventListener('scroll', syncQuickScroll, { passive: true });
+      syncQuickScroll();
+    }
   }
 
   return Object.freeze({
-    render, highlight, refreshCurrentRow, selectRow,
+    render, highlight, syncLikes, syncQuickScroll, refreshCurrentRow, selectRow,
     artistLinks, albumLink, albumDescription, ownPlaylist, hideRecommendations, cloudPending,
     getQuickTracks: () => quickTracks
   });
