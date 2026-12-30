@@ -873,7 +873,7 @@ const appleMusicTheme = (() => {
     run(async () => {
       await music.initialized;
       if (disposed) return;
-      if (!route) albumOf(player.getState().song);
+      if (!route) visit('home');
       const initial = ['created', 'subscribed'];
       if (model.verified && (model.liked.loaded || resource(route?.page) === 'liked')) initial.push('liked');
       await Promise.all(initial.map(k => library.load(k)));

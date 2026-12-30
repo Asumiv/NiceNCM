@@ -225,6 +225,12 @@
     sdk.playlists.listCreated=async()=>({items:[{id:80,name:"红心",specialType:5},{id:81,name:"晚风"},{id:82,name:"雨后"}]});
     sdk.playlists.listSubscribed=async()=>({items:[{id:91,name:"夜航",creator:{nickname:"南风"}},{id:92,name:"清晨"}]});
   }
+  if(location.hash==="#apple-home"){
+    sdk.recommendations.getRecommendedPlaylists=async()=>Array.from({length:9},(_,i)=>({
+      id:i+901,name:["是名王菲 - EP","A-List 国语流行：2026 年度最佳","跟随 JAY-Z 的脚步，迈向第 61 届超级碗中场秀","年度最热歌曲：全球","年度最热歌曲：中国大陆","年度热歌","电台热播","年度人气歌词","年度热门歌曲"][i],
+      playCount:120000+i,creator:{nickname:i===0?"王菲":"歌单作者"}
+    }));
+  }
   if (apple) {
     album.description=("这是一张多首歌曲重新编排录制的专辑。\n\n专辑曲目\n01 第一首\n02 第二首\n"+"长段落".repeat(40)+"\n").repeat(12);
     root.host.id = "nicencm-apple";
@@ -531,6 +537,7 @@
     if(location.hash.startsWith("#apple-artist")){
       const albums=Array.from({length:14},(_,i)=>({...album,id:3+i,name:"专辑 "+(i+1)}));
       sdk.artists.getAlbums=async(id,{offset,limit})=>({items:albums.slice(offset,offset+limit),more:offset+limit<albums.length});
+      await click("#now [data-now-album]");
       await click(".hero [data-page=artist]");
       check($(".artist-hero h1").textContent===artist.name && $(".artist-hero p").textContent.includes("123 位粉丝"),"艺人资料");
       check($(".artist-bio").textContent===artist.briefDesc && !$("main 原文"),"艺人简介转义");
@@ -575,6 +582,7 @@
         result.textContent="PASS";return;
       }
       await checkSongComments();
+      await click("#now [data-now-album]");
       $(".row[data-index='1']").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true}));
       await click("[data-action=comments]");
       check($("#comment-song").textContent.includes(tracks[1].name)&&!plays.length,"右键查看指定歌曲评论");
@@ -664,11 +672,7 @@
       result.textContent="PASS"; return;
     }
     if(location.hash==="#apple-home"){
-      sdk.recommendations.getRecommendedPlaylists=async()=>Array.from({length:9},(_,i)=>({
-        id:i+901,name:["是名王菲 - EP","A-List 国语流行：2026 年度最佳","跟随 JAY-Z 的脚步，迈向第 61 届超级碗中场秀","年度最热歌曲：全球","年度最热歌曲：中国大陆","年度热歌","电台热播","年度人气歌词","年度热门歌曲"][i],
-        playCount:120000+i,creator:{nickname:i===0?"王菲":"歌单作者"}
-      }));
-      await click('aside [data-page="home"]');
+      check($(".page-title h1").textContent==="主页" && $('aside [data-page="home"]').classList.contains("active"),"Apple Music 启动默认停在主页");
       check(root.querySelectorAll(".featured button").length===3 && root.querySelectorAll(".grid [data-page=playlist]").length===6,"横幅和网格分配歌单");
       check($("main").scrollWidth<=$("main").clientWidth+1 && $("footer").scrollWidth<=$("footer").clientWidth+1,"主页宽度适配");
       settings.set("showCreated",true);
@@ -706,8 +710,7 @@
       check(root.querySelectorAll('main .row').length===55,"合并红心与自建歌单");
       await click('main .row .song');
       check(plays[1].queue.every((s,i)=>s.id===10+i),"按歌名自然排序并保留无时间的歌曲");
-      await click("#back");
-      await click("#back");
+      await click("#now [data-now-album]");
       await click("[data-album-menu]");
       await click("[data-save]");
       try{
@@ -758,8 +761,10 @@
       plain.remove(); probe.remove(); result.textContent="PASS"; return;
     }
     if (apple) {
-      check($(".am") && !$(".app") && $("aside input") && $(".hero h1").textContent===album.name, "独立专辑页");
+      check($(".am") && !$(".app") && $("aside input") && $(".page-title h1").textContent==="主页" && $('aside [data-page="home"]').classList.contains("active"), "默认打开主页");
       check(getComputedStyle($("aside .active")).backgroundColor !== "rgba(0, 0, 0, 0)", "侧栏选中背景");
+      await click("#now [data-now-album]");
+      check($(".hero h1").textContent===album.name, "独立专辑页");
       check($("footer").scrollWidth <= $("footer").clientWidth+1 && $("main").scrollWidth <= $("main").clientWidth+1, "无横向溢出");
       check(root.querySelectorAll(".row").length===3 && $(".current .song").textContent.includes(tracks[0].name), "专辑曲目");
       const art=$(".hero .cover").getBoundingClientRect();

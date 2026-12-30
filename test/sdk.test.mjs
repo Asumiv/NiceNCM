@@ -2175,6 +2175,111 @@ test('Apple Music 主题在已有喜欢快照时启动即同步，进入喜欢�
   }
 });
 
+test('Apple Music 主题在已有恢复播放曲目时打开默认进入主页', async () => {
+  const source = appleThemeSource();
+  const loaded = [];
+  const makeEl = () => {
+    const listeners = new Map(), attrs = new Map(), classes = new Set();
+    return {
+      innerHTML: '', textContent: '', value: '', hidden: false, disabled: false, scrollTop: 0,
+      dataset: {}, style: { setProperty() {}, removeProperty() {} },
+      classList: {
+        toggle(k, v) { v === undefined ? (classes.has(k) ? classes.delete(k) : classes.add(k)) : (v ? classes.add(k) : classes.delete(k)); },
+        add(k) { classes.add(k); }, remove(k) { classes.delete(k); }, contains(k) { return classes.has(k); }
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); }, getAttribute(k) { return attrs.get(k) ?? null; }, removeAttribute(k) { attrs.delete(k); },
+      addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+      removeEventListener(type, fn) { listeners.set(type, (listeners.get(type) || []).filter(item => item !== fn)); },
+      insertAdjacentHTML(pos, html) { this.innerHTML += html; },
+      querySelector() { return null; }, querySelectorAll() { return []; },
+      append() {}, replaceChildren() {}, remove() {}, closest() { return null; }, cloneNode() { return makeEl(); },
+      firstElementChild: { style: {}, innerHTML: '' }
+    };
+  };
+  const elements = new Map();
+  const bySelector = sel => {
+    if (!elements.has(sel)) elements.set(sel, makeEl());
+    return elements.get(sel);
+  };
+  const navHome = makeEl();
+  navHome.dataset.page = 'home';
+  const navAlbums = makeEl();
+  navAlbums.dataset.page = 'albums';
+  const root = {
+    innerHTML: '',
+    querySelector: bySelector,
+    querySelectorAll(sel) { return sel === 'aside [data-page]' ? [navHome, navAlbums] : []; }
+  };
+  const restoredSong = { id: 101, name: '星际漫游', ar: [{ id: 1, name: '林海' }], al: { id: 3, name: '银河', picUrl: 'https://p.example/al.jpg' }, dt: 240000 };
+  const model = {
+    account: { userId: '42', profile: { nickname: 'Tester' } },
+    verified: true,
+    likes: { ids: new Set(), pending: new Set(), loaded: true, error: null },
+    created: { key: 'created', loaded: true, loading: false, items: [], more: false, error: null },
+    subscribed: { key: 'subscribed', loaded: true, loading: false, items: [], more: false, error: null },
+    liked: { key: 'liked', loaded: false, loading: false, items: [], meta: null, error: null },
+    recommended: { key: 'recommended', loaded: false, loading: false, items: [], error: null },
+    playlist: { key: '', loaded: false, loading: false, items: [], error: null },
+    album: { key: '', loaded: false, loading: false, items: [], error: null },
+    queue: { key: 'queue', loaded: true, loading: false, items: [restoredSong], error: null }
+  };
+  const context = {
+    appleMusicStyles: '', appleStageStyles: '', appleAlbumStyles: '',
+    createAppleStage: () => ({ show() {}, sync() {}, fullscreen: () => false, toggleFullscreen() {}, visible: false, dispose() {} }),
+    ResizeObserver: class { observe() {} disconnect() {} },
+    Intl, Map, Set, URL, Promise, Math, Date, Number, String, Array, Object, JSON,
+    setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: fn => setTimeout(fn, 0), cancelAnimationFrame: clearTimeout,
+    localStorage: { getItem: () => null, setItem() {} },
+    document: { createElement: makeEl },
+    window: {
+      matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+      addEventListener() {}, removeEventListener() {},
+      localStorage: { getItem: () => null, setItem() {} },
+      NiceNCM: { _recentTracks: () => ({ list: () => [], record: () => false }) }
+    }
+  };
+  const appleTheme = vm.runInNewContext(source + '\nappleMusicTheme;', context);
+  const cleanup = appleTheme.mount({
+    root,
+    sdk: {
+      window: { observeState: () => ({ dispose() {}, toggleMaximize() {} }) },
+      presentation: {
+        album: song => song?.al || {},
+        artists: song => (song?.ar || []).map(a => a.name).join(' / '),
+        artwork: url => url || '',
+        songInfo: song => ({ coverUrl: song?.al?.picUrl || '' }),
+        time: () => '0:00'
+      }
+    },
+    music: {
+      initialized: Promise.resolve(model.account),
+      onError: () => () => {},
+      volume: () => 0.7,
+      player: {
+        getState: () => ({ song: restoredSong, queue: [restoredSong], source: null, shuffle: false, repeatOne: false, dynamic: false, loading: false, playback: { status: 'paused', current: 30, duration: 240, volume: 0.7 } }),
+        subscribe: () => () => {}
+      },
+      library: {
+        getState: () => model,
+        subscribe: () => () => {},
+        canLike: () => true,
+        load: async name => { loaded.push(name); }
+      }
+    },
+    theme: {
+      settings: { get: () => ({ appearance: 'dark', accent: 'blue', playlistOrder: 'original', motion: false }), subscribe: () => () => {} }
+    }
+  });
+  try {
+    await waitFor(() => loaded.includes('recommended'), { message: 'startup should open home and load recommended' });
+    assert.ok(!loaded.includes('album'), '启动不应默认跳转到当前歌曲专辑页');
+    assert.ok(navHome.classList.contains('active') && !navAlbums.classList.contains('active'), '侧栏应高亮主页入口');
+    assert.ok(bySelector('main').innerHTML.includes('<h1>主页</h1>'), '主区域应渲染 Apple Music 主页');
+  } finally {
+    cleanup();
+  }
+});
+
 test('Apple Music 主题支持外观细项设置与侧栏听歌报告视图', async () => {
   const listeningSrc = readFileSync(new URL('../src/sdk/listening.js', import.meta.url), 'utf8');
   const reportSrc = readFileSync(new URL('../themes/AppleMusic/report.js', import.meta.url), 'utf8');
