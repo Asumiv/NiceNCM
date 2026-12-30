@@ -114,7 +114,6 @@ const appleMusicShared = (() => {
           <button id="translation" title="切换原文和辅助歌词">译</button>
           <button id="lyrics-tune" aria-label="歌词校时与来源" title="歌词校时与来源" aria-haspopup="dialog"></button>
           <button id="lyrics-share" aria-label="分享歌词" title="分享歌词" aria-haspopup="dialog"></button>
-          ${control('lyrics-comments','歌曲评论','comments')}
           ${control('stage-min','最小化','min','win')}${control('stage-max','最大化','max','win')}${control('stage-quit','关闭','close','win')}
         </div>
         <div class="sleeve"></div>

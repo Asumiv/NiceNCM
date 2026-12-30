@@ -418,7 +418,7 @@ header button{flex:none}
 /* Song comments share the right-hand slot with lyrics and Up Next. */
 .am.with-comments{--queue-width:min(calc(100vw - 36px),var(--comment-width,clamp(344px,30vw,440px)))}
 .am.immersive.with-comments{--queue-width:min(43vw,var(--comment-width,clamp(344px,30vw,440px)))}
-.am.with-comments #comments-toggle,.stage-tools #lyrics-comments[aria-expanded=true]{color:var(--accent);background:var(--soft-strong)}
+.am.with-comments #comments-toggle{color:var(--accent);background:var(--soft-strong)}
 #comments-panel{
   display:flex;flex-direction:column;position:absolute;z-index:4;inset:50px var(--float) var(--height) auto;
   width:var(--queue-width);border-radius:calc(var(--radius) + 8px);overflow:hidden;

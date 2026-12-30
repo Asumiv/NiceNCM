@@ -588,7 +588,8 @@
       check($("#comment-song").textContent.includes(tracks[1].name)&&!plays.length,"右键查看指定歌曲评论");
       await click("#comment-close");
       await click("#cover-full");
-      await click("#lyrics-comments");
+      check(!$("#lyrics-comments"),"播放器顶部不再显示重复评论入口");
+      await click("#comments-toggle");
       check($(".am.immersive.with-comments")&&!$("#comments-panel").hidden,"播放器内联评论");
       check($("#comments-panel").scrollWidth<=$("#comments-panel").clientWidth+1,"评论面板宽度");
       result.textContent="PASS";return;
@@ -1285,7 +1286,7 @@
     await click("#comment-close");
     const lyricsView=apple?".stage":"#lyrics-view";
     await click(apple?"#lyrics":"#lyrics-toggle");
-    await click("#lyrics-comments");
+    await click(apple?"#comments-toggle":"#lyrics-comments");
     check(!$("#comments-panel").hidden && !$(lyricsView).hidden,"歌词页打开评论");
     $("#comment-close").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,composed:true}));
     check($("#comments-panel").hidden && !$(lyricsView).hidden,"Esc 只关闭评论");

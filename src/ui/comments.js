@@ -3,7 +3,7 @@
   ns._mountComments = function ({shadow, api, current, verified, account, toggleQueue, cover, artists, escape, icon, onVisibility, onResize}) {
     const $ = selector => shadow.querySelector(selector);
     const panel = $("#comments-panel");
-    const triggers = [$("#comments-toggle"),$("#lyrics-comments")];
+    const triggers = [$("#comments-toggle"),$("#lyrics-comments")].filter(Boolean);
     const bubble = icon("comments");
     panel.innerHTML = `
       <div class="comment-resize" title="拖动调整宽度"></div>
@@ -302,7 +302,7 @@
       song=null; pages={}; view=null;
       scroll.textContent=""; $("#comment-song").textContent="";
       clearEditor();
-      if (restore) (origin?.getClientRects().length ? origin : triggers[0]).focus({preventScroll:true});
+      if (restore) (origin?.getClientRects().length ? origin : triggers[0])?.focus({preventScroll:true});
     }
     async function vote(id) {
       if (!verified()) return feedback("请先在网易云音乐登录后再点赞。");

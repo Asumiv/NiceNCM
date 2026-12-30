@@ -134,7 +134,7 @@ const appleMusicTheme = (() => {
         app.classList.remove('quiet');
       }
     });
-    for (const trigger of root.querySelectorAll('#comments-toggle,#lyrics-comments')) {
+    for (const trigger of root.querySelectorAll('#comments-toggle')) {
       trigger.setAttribute('aria-controls', 'comments-panel');
       trigger.setAttribute('aria-expanded', 'false');
     }
