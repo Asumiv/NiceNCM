@@ -135,12 +135,11 @@ h1,h2,h3,p{margin:0}
 .ytm-body{display:grid;grid-template-columns:var(--sidebar) minmax(0,1fr);min-height:0;position:relative}
 .ytm.collapsed .ytm-body{grid-template-columns:72px minmax(0,1fr)}
 .ytm-sidebar{
-  display:flex;flex-direction:column;min-height:0;overflow-y:auto;overflow-x:hidden;
-  padding:10px 10px calc(var(--player-h) + 14px);
-  background:var(--bg);border-right:1px solid var(--line);scrollbar-width:none
+  display:flex;flex-direction:column;min-height:0;overflow:hidden;
+  padding:10px 10px var(--player-h);
+  background:var(--bg);border-right:1px solid var(--line)
 }
-.ytm-sidebar::-webkit-scrollbar{display:none}
-.ytm-primary-nav{display:flex;flex-direction:column;gap:2px}
+.ytm-primary-nav{display:flex;flex-direction:column;gap:2px;flex:none}
 .ytm-nav-item{
   width:100%;height:44px;padding:0 14px;gap:18px;justify-content:flex-start;
   border-radius:8px;font-size:14.5px;font-weight:500;color:var(--ink-soft)
@@ -152,8 +151,15 @@ h1,h2,h3,p{margin:0}
 .ytm-sub-nav{height:38px;font-size:13.5px;gap:14px;color:var(--sub)}
 .ytm-sub-nav svg{width:18px;height:18px;color:var(--sub)}
 .ytm-sub-nav.active svg{color:var(--accent)}
-.ytm-side-sep{height:1px;background:var(--line);margin:14px 10px 16px;flex:none}
-.ytm-side-extra{display:flex;flex-direction:column;min-height:0}
+.ytm-side-sep{height:1px;background:var(--line);margin:14px 10px 14px;flex:none}
+.ytm-side-extra{
+  display:block;flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  margin-right:-6px;padding:0 6px 10px 0
+}
+.ytm-side-extra::-webkit-scrollbar{width:5px}
+.ytm-side-extra::-webkit-scrollbar-thumb{background:transparent;border-radius:99px}
+.ytm-side-extra:hover::-webkit-scrollbar-thumb{background:rgba(144,144,144,.32)}
+.ytm-side-extra:hover::-webkit-scrollbar-thumb:hover{background:rgba(144,144,144,.52)}
 .ytm-new-playlist-btn{
   width:100%;height:38px;margin-bottom:14px;padding:0 16px;gap:8px;
   border-radius:999px;background:var(--chip-bg);color:var(--ink);font-size:13.5px;font-weight:600
@@ -167,7 +173,7 @@ h1,h2,h3,p{margin:0}
 .ytm-lists-head button{height:24px;padding:0 8px;border-radius:999px;font-size:12px;color:var(--sub)}
 .ytm-lists-head button:enabled:hover{color:var(--ink)}
 #lists{display:flex;flex-direction:column;gap:2px}
-.list-link{display:flex;align-items:center;border-radius:8px;min-width:0}
+.list-link{display:flex;align-items:center;border-radius:8px;min-width:0;flex:none}
 .list-link:hover{background:var(--soft)}
 #lists .list-link [data-page]{flex:1;height:44px;padding:0 8px 0 10px;gap:11px;justify-content:flex-start;text-align:left;border-radius:8px}
 #lists .list-link [data-page]:hover{background:none}
@@ -180,10 +186,11 @@ h1,h2,h3,p{margin:0}
 #lists .list-link:hover [data-pin],#lists .list-link:focus-within [data-pin],#lists .list-link [aria-pressed=true]{opacity:1}
 #lists .list-link [aria-pressed=true]{color:var(--accent)}
 #lists [data-pin] svg{width:13px;height:13px}
-.ytm-load-more-side{height:34px;margin-top:4px;font-size:12.5px;color:var(--sub);justify-content:flex-start;padding:0 12px}
+.ytm-load-more-side{height:34px;margin-top:4px;font-size:12.5px;color:var(--sub);justify-content:flex-start;padding:0 12px;flex:none}
 #library-account{
-  display:flex;align-items:center;gap:10px;margin-top:auto;padding:12px 6px 2px;
-  border-top:1px solid var(--line-soft);color:var(--sub);font-size:12.5px
+  position:relative;z-index:2;flex:none;
+  display:flex;align-items:center;gap:10px;padding:10px 6px 12px;
+  border-top:1px solid var(--line-soft);background:var(--bg);color:var(--sub);font-size:12.5px
 }
 .ytm-acc-avatar{width:26px;height:26px;border-radius:50%;background:var(--chip-bg);display:grid;place-items:center;flex:none}
 .ytm-acc-avatar svg{width:15px;height:15px}
@@ -192,7 +199,8 @@ h1,h2,h3,p{margin:0}
 #library-account .ytm-icon-btn svg{width:15px;height:15px}
 
 /* Collapsed 72px YouTube Music Rail Mode */
-.ytm.collapsed .ytm-sidebar{padding:10px 6px calc(var(--player-h) + 14px);align-items:center}
+.ytm.collapsed .ytm-sidebar{padding:10px 6px calc(var(--player-h) + 14px);align-items:center;overflow-y:auto;scrollbar-width:none}
+.ytm.collapsed .ytm-sidebar::-webkit-scrollbar{display:none}
 .ytm.collapsed .ytm-primary-nav{width:100%;gap:6px}
 .ytm.collapsed .ytm-nav-item{flex-direction:column;justify-content:center;gap:5px;height:56px;padding:6px 4px;border-radius:10px;font-size:10.5px;text-align:center}
 .ytm.collapsed .ytm-nav-item span{max-width:100%;line-height:1.15}
