@@ -1,11 +1,11 @@
 const youtubeStageStyles = `
-/* Slide-Up YouTube Music Watch / Player Page & Fullscreen Cinema Mode */
+/* Slide-Up YouTube Music Watch / Player Page, Theater Lyrics & Fullscreen Cinema Mode */
 .ytm:fullscreen{width:100vw;height:100vh}
 .stage{
   position:fixed;left:0;right:0;top:var(--header-h);bottom:var(--player-h);z-index:7;
   display:flex;flex-direction:column;overflow:hidden;isolation:isolate;
   background:#030303;color:#ffffff;
-  animation:ytmStageUp .3s cubic-bezier(.18,.84,.22,1)
+  animation:ytmStageUp .28s cubic-bezier(.18,.84,.22,1)
 }
 .ytm.light:not(.stage-fullscreen) .stage{
   background:#fafafa;color:#0f0f0f;
@@ -14,22 +14,33 @@ const youtubeStageStyles = `
 .ytm:not(.light) .stage,.ytm.stage-fullscreen .stage{
   --stage-sub:rgba(255,255,255,.68);--stage-line:rgba(255,255,255,.12);--stage-soft:rgba(255,255,255,.09);--stage-soft-strong:rgba(255,255,255,.16)
 }
-@keyframes ytmStageUp{from{opacity:.2;transform:translateY(28px)}}
+@keyframes ytmStageUp{from{transform:translateY(28px)}}
+
+/* Rich Multi-Layer Cover-Adaptive Ambient Atmosphere */
 .ambient,.fog,.ambient:after{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-.ambient{z-index:-1;background:radial-gradient(ellipse 68% 72% at 24% 38%,rgba(var(--accent-rgb),.18),transparent 70%),#08080a}
-.ytm.light:not(.stage-fullscreen) .ambient{background:radial-gradient(ellipse 68% 72% at 24% 38%,rgba(var(--accent-rgb),.11),transparent 70%),#f5f5f7}
-.fog{transform:scale(1.16);opacity:clamp(0,calc(var(--haze,.44) * 1.55),.92)}
+.ambient{
+  z-index:-1;
+  background:radial-gradient(ellipse 68% 72% at 24% 38%,rgba(var(--accent-rgb),.18),transparent 70%),
+    radial-gradient(ellipse 58% 66% at 80% 72%,rgba(62,166,255,.09),transparent 70%),#070709
+}
+.ytm.light:not(.stage-fullscreen) .ambient{
+  background:radial-gradient(ellipse 68% 72% at 24% 38%,rgba(var(--accent-rgb),.10),transparent 70%),
+    radial-gradient(ellipse 60% 60% at 80% 72%,rgba(62,166,255,.06),transparent 70%),#f6f6f8
+}
+.fog{transform:scale(1.16);opacity:clamp(0,calc(var(--haze,.44) * 1.65),.94)}
 .ytm.light:not(.stage-fullscreen) .fog{opacity:clamp(0,calc(var(--haze,.44) * .42),.32)}
 .fog:not(.ready){visibility:hidden}
-.fog.ready{animation:ytmBloom .9s ease both}
+.fog.ready{animation:ytmBloom .95s ease both}
 @keyframes ytmBloom{from{opacity:0}}
-.fog canvas,.fog img{position:absolute;inset:-24%;width:148%;height:148%;object-fit:cover;animation:ytmDrift 26s ease-in-out infinite alternate}
-.fog :is(canvas,img):nth-child(2){opacity:.78;animation:ytmDriftB 18s ease-in-out infinite alternate;animation-delay:-6s}
-@keyframes ytmDrift{0%{transform:translate(-3%,-2%) scale(1.06) rotate(-6deg)}100%{transform:translate(4%,3%) scale(1.14) rotate(8deg)}}
-@keyframes ytmDriftB{0%{transform:translate(5%,-4%) scale(1.08) rotate(10deg)}100%{transform:translate(-5%,4%) scale(1.02) rotate(-10deg)}}
+.fog canvas,.fog img{position:absolute;inset:-24%;width:148%;height:148%;object-fit:cover;animation:ytmDrift 28s ease-in-out infinite alternate}
+.fog :is(canvas,img):nth-child(2){opacity:.78;animation:ytmDriftB 20s ease-in-out infinite alternate;animation-delay:-6s}
+.fog :is(canvas,img):nth-child(3){opacity:.62;animation:ytmDriftC 24s ease-in-out infinite alternate;animation-delay:-12s}
+@keyframes ytmDrift{0%{transform:translate(-3%,-2%) scale(1.06) rotate(-5deg)}100%{transform:translate(4%,3%) scale(1.14) rotate(7deg)}}
+@keyframes ytmDriftB{0%{transform:translate(5%,-4%) scale(1.08) rotate(9deg)}100%{transform:translate(-5%,4%) scale(1.02) rotate(-9deg)}}
+@keyframes ytmDriftC{0%{transform:translate(-4%,5%) scale(1.04) rotate(6deg)}100%{transform:translate(4%,-4%) scale(1.12) rotate(-8deg)}}
 .stage.paused .fog :is(canvas,img),.stage.still .fog :is(canvas,img),.stage.no-haze .fog :is(canvas,img),.stage.no-blur .fog :is(canvas,img){animation-play-state:paused}
-.ambient:after{content:"";background:linear-gradient(180deg,rgba(3,3,3,.38),rgba(3,3,3,.64) 68%,rgba(3,3,3,.82))}
-.ytm.light:not(.stage-fullscreen) .ambient:after{background:linear-gradient(180deg,rgba(250,250,250,.55),rgba(250,250,250,.78) 68%,rgba(250,250,250,.92))}
+.ambient:after{content:"";background:linear-gradient(180deg,rgba(4,4,6,.36),rgba(4,4,6,.62) 64%,rgba(4,4,6,.84))}
+.ytm.light:not(.stage-fullscreen) .ambient:after{background:linear-gradient(180deg,rgba(250,250,252,.52),rgba(250,250,252,.78) 66%,rgba(250,250,252,.94))}
 
 /* Stage Top Bar */
 .stage-tools{
@@ -44,13 +55,18 @@ const youtubeStageStyles = `
 .ytm-stage-btn.on,.ytm-stage-btn.on:enabled:hover{background:#ffffff;color:#0f0f0f}
 .ytm.light:not(.stage-fullscreen) .ytm-stage-btn.on,.ytm.light:not(.stage-fullscreen) .ytm-stage-btn.on:enabled:hover{background:#0f0f0f;color:#ffffff}
 .ytm-stage-mode-pill{
-  margin-left:8px;margin-right:auto;display:inline-flex;align-items:center;
+  margin-left:8px;margin-right:auto;display:inline-flex;align-items:center;gap:2px;
   padding:3px;border-radius:999px;background:var(--stage-soft);border:1px solid var(--stage-line)
 }
-.ytm-stage-mode-pill span{
-  padding:4px 16px;border-radius:999px;font-size:12.5px;font-weight:700;
-  background:var(--stage-soft-strong);color:inherit;letter-spacing:.02em
+.ytm-stage-mode-pill button{
+  height:28px;padding:0 15px;border-radius:999px;font-size:12.5px;font-weight:700;
+  color:var(--stage-sub);background:transparent;letter-spacing:.02em
 }
+.ytm-stage-mode-pill button:enabled:hover{color:inherit;background:transparent}
+.ytm-stage-mode-pill button[aria-pressed=true]{
+  background:var(--stage-soft-strong);color:inherit;box-shadow:0 1px 4px rgba(0,0,0,.22)
+}
+.ytm-lyrics-tools{display:inline-flex;align-items:center;gap:8px}
 #translation{font-size:13px;font-weight:700}
 .stage-tools .win{display:none;width:34px;height:28px;border-radius:6px;color:var(--stage-sub)}
 .stage-tools .win svg{width:14px;height:14px}
@@ -78,6 +94,19 @@ const youtubeStageStyles = `
 .ytm-stage-caption{width:min(440px,38vw,100%);text-align:center}
 .ytm-stage-title{font-size:20px;font-weight:800;letter-spacing:-.02em;line-height:1.3}
 .ytm-stage-sub{font-size:14px;color:var(--stage-sub);margin-top:4px}
+
+/* Focused Lyrics (Theater) Mode inside Windowed Watch Page */
+.stage.theater .ytm-stage-grid{
+  grid-template-columns:minmax(240px,36%) minmax(0,64%);
+  gap:clamp(28px,4.5vw,72px);padding:8px clamp(28px,5vw,84px) 22px;align-items:center
+}
+.stage.theater .sleeve{width:min(360px,29vw,48vh)}
+.stage.theater .ytm-stage-caption{width:min(360px,29vw,100%)}
+.stage.theater .ytm-stage-right{height:100%}
+.stage.theater .ytm-stage-tabs{display:none}
+.stage.theater .verses{
+  font-size:calc(clamp(24px,2.45vw,44px) * var(--scale,1));font-weight:800;line-height:1.26;padding:30vh 16px 50vh 8px
+}
 
 /* Right 3-Tab Panel (UP NEXT / LYRICS / RELATED) */
 .ytm-stage-right{
@@ -109,7 +138,7 @@ const youtubeStageStyles = `
 .ytm-queue-chips .chip.active{background:var(--accent);color:#ffffff}
 #queue-panel .queue-tools{--queue-radius:8px;margin:6px 0 6px}
 #queue-panel #queue-detail{padding:0 2px 6px}
-.q-list{position:relative;overflow-y:auto;overflow-x:hidden;overflow-anchor:none;flex:1;min-height:0;padding:4px 0 12px}
+.q-list{position:relative;overflow-y:auto;overflow-x:hidden;overflow-anchor:none;flex:1;min-height:0;padding:0 0 10px}
 #queue-tracks{position:relative}
 #queue-tracks>button{
   position:absolute;left:0;width:100%;height:58px;padding:6px 10px;gap:12px;
@@ -121,7 +150,7 @@ const youtubeStageStyles = `
 #queue-tracks small{display:block;font-size:12px;color:var(--stage-sub);margin-top:2px}
 #queue-tracks .active{background:var(--stage-soft-strong);box-shadow:inset 3px 0 0 var(--accent)}
 #queue-tracks .active b{color:inherit;font-weight:750}
-#queue-tracks .active>svg{margin-left:auto;width:16px;height:16px;color:inherit}
+#queue-tracks .active>svg{margin-left:auto;width:16px;height:16px;color:var(--accent)}
 #queue-tracks button:not(.active)>svg,#queue-tracks button.active time{display:none}
 #queue-tracks time{margin-left:auto;font-size:12px;color:var(--stage-sub);font-variant-numeric:tabular-nums}
 
@@ -149,13 +178,17 @@ const youtubeStageStyles = `
 .verse:enabled:hover{background:var(--stage-soft)}
 .verse.singing .phrase{transform:scale(1.01)}
 .singing .syllable{
+  display:inline;
   background:linear-gradient(100deg,#ffffff calc(var(--sung,0%) * 1.2 - 20%),rgba(255,255,255,.35) calc(var(--sung,0%) * 1.2));
-  -webkit-background-clip:text;background-clip:text;color:transparent
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  transition:filter .18s ease
 }
+.singing .syllable.held{filter:drop-shadow(0 0 10px rgba(255,255,255,.32))}
 .ytm.light:not(.stage-fullscreen) .singing .syllable{
   background:linear-gradient(100deg,#0f0f0f calc(var(--sung,0%) * 1.2 - 20%),rgba(15,15,15,.32) calc(var(--sung,0%) * 1.2));
   -webkit-background-clip:text;background-clip:text;color:transparent
 }
+.ytm.light:not(.stage-fullscreen) .singing .syllable.held{filter:none}
 .word-group{white-space:nowrap}
 .verses .intro{display:flex;align-items:center;gap:.24em;height:1.8em;transition:opacity .4s}
 .intro:not(.singing){visibility:hidden}
@@ -169,8 +202,10 @@ const youtubeStageStyles = `
 .blank button{display:inline-flex;margin-top:12px;height:34px;padding:0 16px;border-radius:999px;background:var(--stage-soft-strong);color:inherit;font-size:13px;font-weight:650}
 .lyric-source{margin-top:22px;padding:0 10px;font-size:12px;font-weight:500;opacity:.55}
 
-/* Related Tab */
+/* Rich Related Tab */
 .ytm-related{overflow-y:auto;padding:8px 4px 20px;gap:18px}
+#ytm-rel-async{display:flex;flex-direction:column;gap:18px}
+#ytm-rel-async:empty{display:none}
 .ytm-rel-card{
   display:flex;align-items:center;gap:14px;padding:12px;border-radius:10px;
   background:var(--stage-soft);border:1px solid var(--stage-line);text-align:left;width:100%;justify-content:flex-start
@@ -180,10 +215,36 @@ const youtubeStageStyles = `
 .ytm-rel-card-info{min-width:0;flex:1}
 .ytm-rel-card-info small{display:block;font-size:11.5px;color:var(--stage-sub);margin-bottom:2px}
 .ytm-rel-card-info b{display:block;font-size:14.5px;font-weight:700}
+.ytm-rel-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ytm-rel-action{
+  height:38px;padding:0 10px;border-radius:999px;background:var(--stage-soft);
+  border:1px solid var(--stage-line);font-size:12.5px;font-weight:650;gap:6px;white-space:nowrap
+}
+.ytm-rel-action:enabled:hover{background:var(--stage-soft-strong)}
+.ytm-rel-action[aria-pressed=true]{color:var(--accent);border-color:rgba(var(--accent-rgb),.45);background:rgba(var(--accent-rgb),.14)}
+.ytm-rel-action[aria-pressed=true] svg{fill:var(--accent);stroke:var(--accent)}
+.ytm-rel-action svg{width:16px;height:16px}
 .ytm-rel-section h4{margin:0 0 10px;font-size:13px;font-weight:700;letter-spacing:.03em;color:var(--stage-sub)}
 .ytm-rel-artists{display:flex;flex-wrap:wrap;gap:8px}
 .ytm-rel-artists button{height:34px;padding:0 14px;border-radius:999px;background:var(--stage-soft);border:1px solid var(--stage-line);font-size:13px;font-weight:600}
 .ytm-rel-artists button:enabled:hover{background:var(--stage-soft-strong)}
+.ytm-rel-albums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.ytm-rel-album{
+  display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px;border-radius:8px;
+  background:var(--stage-soft);text-align:left
+}
+.ytm-rel-album:enabled:hover{background:var(--stage-soft-strong)}
+.ytm-rel-album .cover{width:100%;border-radius:6px}
+.ytm-rel-album b{font-size:12.5px;font-weight:650;color:inherit}
+.ytm-rel-album small{font-size:11px;color:var(--stage-sub)}
+.ytm-rel-similar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ytm-rel-sim{
+  display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px 6px;border-radius:8px;
+  text-align:center
+}
+.ytm-rel-sim:enabled:hover{background:var(--stage-soft)}
+.ytm-rel-sim .cover{width:56px;height:56px;border-radius:50%}
+.ytm-rel-sim b{font-size:12px;font-weight:600;max-width:100%}
 .ytm-rel-tracks{display:flex;flex-direction:column;gap:4px}
 .ytm-rel-track{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;height:52px;padding:6px 8px;border-radius:6px;text-align:left}
 .ytm-rel-track:enabled:hover{background:var(--stage-soft)}
@@ -192,11 +253,6 @@ const youtubeStageStyles = `
 .ytm-rel-track b{display:block;font-size:13.5px;font-weight:600}
 .ytm-rel-track small{display:block;font-size:12px;color:var(--stage-sub)}
 .ytm-rel-track time{font-size:12px;color:var(--stage-sub);font-variant-numeric:tabular-nums}
-.ytm-rel-comments-cta{
-  height:40px;width:100%;border-radius:999px;background:var(--stage-soft-strong);
-  font-size:13.5px;font-weight:650;gap:8px
-}
-.ytm-rel-comments-cta svg{width:17px;height:17px}
 
 /* Fullscreen Cinema Mode */
 .ytm.stage-fullscreen .ytm-header,.ytm.stage-fullscreen .ytm-body{visibility:hidden}
@@ -219,12 +275,30 @@ const youtubeStageStyles = `
 .ytm.stage-fullscreen.quiet .ytm-bar{transform:translateY(100%);opacity:0;pointer-events:none}
 .ytm.with-comments.on-stage .ytm-stage-grid{padding-right:calc(var(--comment-w,380px) + 24px)}
 
-@media(max-width:960px){
-  .ytm-stage-grid{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:14px;padding:4px 20px 14px}
-  .ytm-stage-left{flex-direction:row;justify-content:flex-start;gap:14px;padding:4px 0}
-  .sleeve{width:76px;flex:none}
-  .ytm-stage-caption{width:auto;flex:1;text-align:left;min-width:0}
-  .ytm-stage-title{font-size:17px}
-  .ytm.with-comments.on-stage .ytm-stage-grid{padding-right:20px}
+/* Compact Narrow & Short-Viewport Stage Breakpoints (Zero Queue Clipping!) */
+@media(max-width:960px),(max-height:660px){
+  .stage-tools{padding:6px 14px 4px;gap:6px}
+  .ytm-stage-btn{width:30px;height:30px}
+  .ytm-stage-btn svg{width:15px;height:15px}
+  .ytm-stage-mode-pill button{height:24px;padding:0 11px;font-size:12px}
+  .ytm-stage-grid,.stage.theater .ytm-stage-grid{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:8px;padding:2px 16px 8px}
+  .ytm-stage-left{flex-direction:row;justify-content:flex-start;gap:12px;padding:0}
+  .sleeve,.stage.theater .sleeve{width:46px;flex:none}
+  .ytm-stage-caption,.stage.theater .ytm-stage-caption{width:auto;flex:1;text-align:left;min-width:0}
+  .ytm-stage-title{font-size:15px}
+  .ytm-stage-sub{font-size:12px;margin-top:1px}
+  .ytm-stage-tabs{margin-bottom:4px}
+  .ytm-stage-tabs [role=tab]{height:36px;font-size:12.5px}
+  .ytm-queue-modes{padding:0 2px 2px}
+  .ytm-queue-chips .chip{height:26px;padding:0 10px;font-size:11.5px}
+  #queue-panel .queue-tools{margin:4px 0 3px}
+  #queue-panel #queue-detail{padding:0 2px 4px}
+  .ytm-rel-albums{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ytm-rel-similar{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .ytm.with-comments.on-stage .ytm-stage-grid{padding-right:16px}
+}
+@media(max-height:540px){
+  .ytm-stage-left{display:none}
+  .ytm-stage-grid,.stage.theater .ytm-stage-grid{grid-template-rows:minmax(0,1fr);gap:0}
 }
 `;
