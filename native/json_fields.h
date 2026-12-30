@@ -91,16 +91,22 @@ inline bool parseJsonStringAt(const std::string& source, size_t quote,
                 uint32_t codePoint = 0;
                 if (!readHex4(source, index + 1, codePoint)) return false;
                 index += 4;
-                if (codePoint >= 0xd800 && codePoint <= 0xdbff &&
-                    index + 6 < source.size() && source[index + 1] == '\\' &&
-                    source[index + 2] == 'u') {
-                    uint32_t low = 0;
-                    if (readHex4(source, index + 3, low) &&
-                        low >= 0xdc00 && low <= 0xdfff) {
-                        codePoint = 0x10000 + ((codePoint - 0xd800) << 10) +
-                                    (low - 0xdc00);
-                        index += 6;
+                if (codePoint == 0) return false;
+                if (codePoint >= 0xd800 && codePoint <= 0xdbff) {
+                    if (index + 6 >= source.size() || source[index + 1] != '\\' ||
+                        source[index + 2] != 'u') {
+                        return false;
                     }
+                    uint32_t low = 0;
+                    if (!readHex4(source, index + 3, low) ||
+                        low < 0xdc00 || low > 0xdfff) {
+                        return false;
+                    }
+                    codePoint = 0x10000 + ((codePoint - 0xd800) << 10) +
+                                (low - 0xdc00);
+                    index += 6;
+                } else if (codePoint >= 0xdc00 && codePoint <= 0xdfff) {
+                    return false;
                 }
                 appendUtf8(output, codePoint);
                 break;

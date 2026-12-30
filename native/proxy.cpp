@@ -57,9 +57,9 @@ bool initialize() {
     }
 
     wchar_t realPath[MAX_PATH];
-    const int pathLength = swprintf_s(realPath, L"%s\\msimg32.dll",
-                                      systemDirectory);
-    if (pathLength <= 0) return false;
+    const int pathLength = _snwprintf_s(realPath, ARRAYSIZE(realPath), _TRUNCATE,
+                                        L"%s\\msimg32.dll", systemDirectory);
+    if (pathLength <= 0 || static_cast<size_t>(pathLength) >= ARRAYSIZE(realPath)) return false;
 
     HMODULE realModule = LoadLibraryW(realPath);
     if (realModule == nullptr) return false;

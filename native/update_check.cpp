@@ -403,7 +403,12 @@ std::string extractAssetSha256(std::string_view apiJson, std::string_view assetN
     while (objStart > 0) {
         --objStart;
         const char c = apiJson[objStart];
-        if (c == '"' && (objStart == 0 || apiJson[objStart - 1] != '\\')) inStr = !inStr;
+        if (c == '"') {
+            size_t slashes = 0;
+            size_t k = objStart;
+            while (k > 0 && apiJson[k - 1] == '\\') { ++slashes; --k; }
+            if ((slashes % 2) == 0) inStr = !inStr;
+        }
         if (inStr) continue;
         if (c == '}') ++depth;
         else if (c == '{') {
@@ -430,23 +435,30 @@ std::string extractAssetSha256(std::string_view apiJson, std::string_view assetN
     }
     if (depth != 0) return {};
     const std::string_view object = apiJson.substr(objStart, objEnd - objStart);
-    size_t digestPos = object.find("\"digest\"");
-    if (digestPos == std::string_view::npos) return {};
-    digestPos = object.find("sha256:", digestPos);
-    if (digestPos == std::string_view::npos) return {};
-    digestPos += 7;
-    if (digestPos + 64 > object.size()) return {};
-    std::string hex;
-    hex.reserve(64);
-    for (size_t i = 0; i < 64; ++i) {
-        const char c = object[digestPos + i];
-        if (c >= '0' && c <= '9') hex.push_back(c);
-        else if (c >= 'a' && c <= 'f') hex.push_back(c);
-        else if (c >= 'A' && c <= 'F') hex.push_back(static_cast<char>(c - 'A' + 'a'));
-        else return {};
+    size_t digestPos = 0;
+    while ((digestPos = object.find("\"digest\"", digestPos)) != std::string_view::npos) {
+        size_t cursor = digestPos + 8;
+        while (cursor < object.size() && (object[cursor] == ' ' || object[cursor] == '\t' || object[cursor] == '\r' || object[cursor] == '\n')) ++cursor;
+        if (cursor >= object.size() || object[cursor] != ':') { digestPos += 8; continue; }
+        ++cursor;
+        while (cursor < object.size() && (object[cursor] == ' ' || object[cursor] == '\t' || object[cursor] == '\r' || object[cursor] == '\n')) ++cursor;
+        if (cursor >= object.size() || object[cursor] != '"') return {};
+        ++cursor;
+        if (cursor + 7 + 64 >= object.size() || object.substr(cursor, 7) != "sha256:") return {};
+        cursor += 7;
+        std::string hex;
+        hex.reserve(64);
+        for (size_t i = 0; i < 64; ++i) {
+            const char c = object[cursor + i];
+            if (c >= '0' && c <= '9') hex.push_back(c);
+            else if (c >= 'a' && c <= 'f') hex.push_back(c);
+            else if (c >= 'A' && c <= 'F') hex.push_back(static_cast<char>(c - 'A' + 'a'));
+            else return {};
+        }
+        if (object[cursor + 64] != '"') return {};
+        return hex;
     }
-    if (digestPos + 64 < object.size() && object[digestPos + 64] != '"') return {};
-    return hex;
+    return {};
 }
 
 bool verifyInstallerBytes(std::string_view bytes, std::string_view tag, std::string_view expectedSha256,
@@ -747,6 +759,13 @@ void runInstallWorker(std::string tag) {
         g_install.busy = false;
     };
 
+    struct ComGuard {
+        bool initialized;
+        ComGuard() : initialized(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))) {}
+        ~ComGuard() { if (initialized) CoUninitialize(); }
+    } comGuard;
+
+    try {
     const std::wstring dir = downloadsDirectory();
     if (dir.empty()) {
         setFailed("no_downloads_dir");
@@ -767,6 +786,8 @@ void runInstallWorker(std::string tag) {
         {"github", false}
     };
     for (const auto& [sourceName, useMirror] : candidates) {
+        // Never execute an unverified installer fetched from a third-party mirror.
+        if (useMirror && expectedSha256.empty()) continue;
         const auto url = installerDownloadUrl(tag, useMirror);
         if (url.empty()) { lastError = "invalid_tag"; continue; }
         {
@@ -817,8 +838,6 @@ void runInstallWorker(std::string tag) {
     std::wstring params;
     if (!clientDir.empty()) params = L"--auto-update \"" + clientDir + L"\"";
 
-    const auto apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    const bool comInitialized = SUCCEEDED(apartment);
     SHELLEXECUTEINFOW exec{};
     exec.cbSize = sizeof(exec);
     exec.fMask = SEE_MASK_NOASYNC;
@@ -829,7 +848,6 @@ void runInstallWorker(std::string tag) {
     exec.nShow = SW_SHOWNORMAL;
     const BOOL ok = ShellExecuteExW(&exec);
     const DWORD shellErr = ok ? 0 : GetLastError();
-    if (comInitialized) CoUninitialize();
 
     if (!ok) {
         if (shellErr == ERROR_CANCELLED) {
@@ -845,6 +863,9 @@ void runInstallWorker(std::string tag) {
     g_install.path = targetUtf8;
     g_install.error.clear();
     g_install.busy = false;
+    } catch (...) {
+        setFailed("internal_error");
+    }
 }
 
 // The bridge accepts identifiers only. URLs are assembled here, never supplied by the page.
@@ -992,7 +1013,15 @@ std::string startInstall(std::string_view tag) {
         g_install.busy = true;
         snapshot = serializeInstallState(g_install);
     }
-    std::thread(runInstallWorker, std::string(tag)).detach();
+    try {
+        std::thread(runInstallWorker, std::string(tag)).detach();
+    } catch (...) {
+        std::lock_guard lock(g_installMutex);
+        g_install.state = "error";
+        g_install.error = "thread_failed";
+        g_install.busy = false;
+        return serializeInstallState(g_install);
+    }
     return snapshot;
 }
 

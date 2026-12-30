@@ -234,16 +234,18 @@ bool downloadCover(const std::string& url, std::string& bytes) {
             bytes.clear();
             char buffer[16384];
             DWORD read = 0;
-            ok = true;
+            ok = false;
             while (WinHttpReadData(request, buffer, sizeof(buffer), &read)) {
-                if (read == 0) break;
+                if (read == 0) {
+                    ok = !bytes.empty();
+                    break;
+                }
                 if (bytes.size() + read > kMaxCoverBytes) {
                     ok = false;
                     break;
                 }
                 bytes.append(buffer, read);
             }
-            if (bytes.empty()) ok = false;
         }
     }
     if (request != nullptr) WinHttpCloseHandle(request);

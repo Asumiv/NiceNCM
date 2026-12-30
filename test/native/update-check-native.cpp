@@ -187,6 +187,10 @@ int main(int argc, char** argv) {
     const std::string expectedDigest = "940caecf349762f1677dedc917707065a6986842cfc7374a159b86a62cd69424";
     assert(extractAssetSha256(sampleApi, "NiceNCM-v0.15.2-Installer.exe") == expectedDigest);
     assert(extractAssetSha256(sampleApi, "Other.exe").empty());
+    const std::string escapedBackslashApi = R"({"assets":[{"note":"ok\\","digest":"sha256:940caecf349762f1677dedc917707065a6986842cfc7374a159b86a62cd69424","name":"NiceNCM-v0.15.2-Installer.exe"}]})";
+    assert(extractAssetSha256(escapedBackslashApi, "NiceNCM-v0.15.2-Installer.exe") == expectedDigest);
+    const std::string nullDigestApi = R"({"assets":[{"digest":null,"label":"sha256:940caecf349762f1677dedc917707065a6986842cfc7374a159b86a62cd69424","name":"NiceNCM-v0.15.2-Installer.exe"}]})";
+    assert(extractAssetSha256(nullDigestApi, "NiceNCM-v0.15.2-Installer.exe").empty());
 
     // Build a synthetic x64 PE payload with NiceNCM installer and version markers.
     std::string fakeExe(70 * 1024, '\0');

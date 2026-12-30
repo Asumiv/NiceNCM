@@ -235,7 +235,7 @@ cef_load_handler_t* CEF_CALLBACK HookGetLoadHandler(cef_client_t* self) {
     }
 
     cef_load_handler_t* handler = original != nullptr ? original(self) : nullptr;
-    if (handler == nullptr || handler->on_load_start == &HookOnLoadStart) {
+    if (handler == nullptr) {
         return handler;
     }
 

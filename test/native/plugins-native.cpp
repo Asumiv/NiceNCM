@@ -64,6 +64,10 @@ int main() {
     assert(rejected(query(R"("op":"importPackage","filename":"bad.txt","data":"UEsDBA==")")));
     assert(rejected(query(R"("op":"importPackage","filename":"notzip.zip","data":"bm90emlw")")));
     assert(rejected(query(R"("op":"removePlugin","name":"../escape")")));
+    assert(rejected(query(R"("op":"removePlugin","name":"..\u0000a")")));
+    assert(rejected(query(R"("op":"importPackage","filename":"evil.exe\u0000.zip","data":"UEsDBA==")")));
+    assert(rejected(query(R"("op":"packageDigest","filename":"msimg32.dll\u0000.plugin")")));
+    assert(rejected(query(R"("op":"write","path":"sub/a\u0000b.txt","data":"AA==")")));
     assert(query(R"("op":"remove","path":"sub/ok")") == success);
     assert(query(R"("op":"remove","path":"sub")") == success);
     auto path = dataRoot(L"Demo");

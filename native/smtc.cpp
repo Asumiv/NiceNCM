@@ -37,6 +37,7 @@ struct Bridge {
     long long owner{}, track{};
     Clock::time_point lastSeen{};
     bool waiting{};
+    bool transitioning{};
 };
 
 Bridge& bridge() {
@@ -49,7 +50,7 @@ void send(const char* action, long long position = 0) noexcept {
     try {
         auto& b = bridge();
         std::lock_guard lock(b.mutex);
-        if (!b.track) return;
+        if (!b.track || b.transitioning) return;
         if (b.commands.size() >= 16) b.commands.pop_front();
         b.commands.push_back("{\"action\":\"" + std::string(action) +
             "\",\"track\":" + std::to_string(b.track) +
@@ -169,7 +170,10 @@ void worker() {
         }
         if (b.owner != state.owner || b.track != state.track) {
             b.commands.clear();
-            b.track = 0;
+            b.transitioning = true;
+            if (b.owner != state.owner || state.track == 0) {
+                b.track = 0;
+            }
         }
         lock.unlock();
         bool ok = false;
@@ -182,6 +186,7 @@ void worker() {
         } catch (...) {}
         if (!ok) session.close();
         lock.lock();
+        b.transitioning = false;
         b.owner = state.owner;
         b.track = ok ? state.track : 0;
         b.lastSeen = Clock::now();

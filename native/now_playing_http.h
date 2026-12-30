@@ -404,6 +404,10 @@ bool readHttpRequest(SOCKET socket, HttpRequest& request, int& status, bool inte
         const size_t end = lowerHeaders.find("\r\n", cursor);
         const std::string number = trim(lowerHeaders.substr(
             cursor, end == std::string::npos ? std::string::npos : end - cursor));
+        if (number.empty() || !std::all_of(number.begin(), number.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+            status = 400;
+            return false;
+        }
         try {
             contentLength = static_cast<size_t>(std::stoull(number));
         } catch (...) {

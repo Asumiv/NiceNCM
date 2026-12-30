@@ -130,8 +130,9 @@ void writeFile(const fs::path& path, const std::wstring& content) {
 
 void validateSingleName(const std::wstring& name) {
     require(!name.empty() && name.size() <= 128 && name != L"." && name != L"..");
+    require(name.find(L'\0') == std::wstring::npos);
     require(name.back() != L'.' && name.back() != L' ');
-    require(name.find_first_of(L"\\/:*?\"<>|~\0") == std::wstring::npos);
+    require(name.find_first_of(L"\\/:*?\"<>|~") == std::wstring::npos);
     const auto stem = name.substr(0, name.find(L'.'));
     for (const auto reserved : {L"CON", L"NUL", L"PRN", L"AUX", L"CONIN$", L"CONOUT$"})
         require(_wcsicmp(stem.c_str(), reserved) != 0);
@@ -215,18 +216,25 @@ std::wstring readClipboardText() {
 std::wstring writeClipboardText(const std::wstring& text) {
     require(text.size() <= maxClipboardChars);
     require(OpenClipboard(nullptr) != FALSE);
-    EmptyClipboard();
+    if (!EmptyClipboard()) {
+        CloseClipboard();
+        throw std::runtime_error("clipboard clear");
+    }
     const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
     const HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
     if (!mem) {
         CloseClipboard();
         throw std::runtime_error("clipboard alloc");
     }
-    if (auto* dest = static_cast<wchar_t*>(GlobalLock(mem))) {
-        memcpy(dest, text.c_str(), text.size() * sizeof(wchar_t));
-        dest[text.size()] = L'\0';
-        GlobalUnlock(mem);
+    auto* dest = static_cast<wchar_t*>(GlobalLock(mem));
+    if (!dest) {
+        GlobalFree(mem);
+        CloseClipboard();
+        throw std::runtime_error("clipboard lock");
     }
+    memcpy(dest, text.c_str(), text.size() * sizeof(wchar_t));
+    dest[text.size()] = L'\0';
+    GlobalUnlock(mem);
     if (!SetClipboardData(CF_UNICODETEXT, mem)) {
         GlobalFree(mem);
         CloseClipboard();

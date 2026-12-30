@@ -157,6 +157,13 @@ public static class Installer
     public static string Install(string dir) { return Apply(dir, Operation.Install, null, false); }
 
     // Only act on the selected installation in the current desktop session.
+    static bool ProcessHasExited(Process process)
+    {
+        try { return process.HasExited; }
+        catch (InvalidOperationException) { return true; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
+
     static bool ClientRunning(string exe, Action<Process> action = null)
     {
         bool found = false;
@@ -169,7 +176,7 @@ public static class Installer
             {
                 try
                 {
-                    if (client.HasExited || client.SessionId != session) continue;
+                    if (ProcessHasExited(client) || client.SessionId != session) continue;
                     var module = client.MainModule;
                     if (module == null) throw new IOException("无法确认网易云音乐路径，请先退出客户端。");
                     if (!String.Equals(module.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
@@ -179,7 +186,7 @@ public static class Installer
                 catch (Exception ex)
                 {
                     if (!(ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception)) throw;
-                    if (!client.HasExited)
+                    if (!ProcessHasExited(client))
                         throw new IOException("无法操作网易云音乐，请从托盘退出客户端后重试。", ex);
                 }
             }
@@ -564,6 +571,7 @@ public static class Installer
         };
         install.Click += run;
         remove.Click += run;
+        restore.Click += run;
         refresh();
         if (autoUpdate)
         {

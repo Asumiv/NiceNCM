@@ -350,11 +350,11 @@ void websocketSession(SOCKET socket, uint64_t generation) {
     std::jthread writer([&](std::stop_token stop) { subscriber.run(stop); });
     std::string incoming;
     char buffer[4096];
-    while (g_running.load() && g_webApi.load()) {
+    while (g_running.load() && g_webApi.load() && generation == g_apiGeneration.load()) {
         const int received = recv(socket, buffer, sizeof(buffer), 0);
         if (received > 0) {
             incoming.append(buffer, static_cast<size_t>(received));
-            if (incoming.size() > 65536) break;
+            if (incoming.size() > 65536 + 14) break;
             bool closed = false;
             while (incoming.size() >= 2) {
                 const unsigned char b0 = static_cast<unsigned char>(incoming[0]);
@@ -551,14 +551,19 @@ bool fullscreenFrame(bool enter) {
     // Recheck after CEF's resize even if the earlier corner request arrived too soon.
     window_frame::refreshFullscreen(window);
     if (saved.window == window) return true;
+    if (saved.window && IsWindow(saved.window)) {
+        if (saved.hasCorners) DwmSetWindowAttribute(saved.window, DWMWA_WINDOW_CORNER_PREFERENCE, &saved.corners, sizeof(DWORD));
+        if (saved.hasBorder) DwmSetWindowAttribute(saved.window, DWMWA_BORDER_COLOR, &saved.border, sizeof(DWORD));
+    }
     saved = {};
     saved.window = window;
     saved.original = bounds;
     const DWORD square = DWMWCP_DONOTROUND, none = DWMWA_COLOR_NONE;
     saved.hasCorners = SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &saved.corners, sizeof(DWORD)));
-    saved.hasBorder = SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_BORDER_COLOR, &saved.border, sizeof(DWORD)));
     if (saved.hasCorners) DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &square, sizeof(square));
-    if (saved.hasBorder) DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &none, sizeof(none));
+    // DWMWA_BORDER_COLOR is write-only on Windows 11 (DwmGetWindowAttribute returns E_INVALIDARG).
+    saved.border = DWMWA_COLOR_DEFAULT;
+    saved.hasBorder = SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &none, sizeof(none)));
     RECT client{};
     if (GetClientRect(window, &client)) {
         POINT origin{};

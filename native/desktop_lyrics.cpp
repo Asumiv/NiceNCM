@@ -63,6 +63,7 @@ struct Work {
 struct Bridge {
     std::mutex mutex;
     std::condition_variable outgoing;
+    std::condition_variable readyCv;
     std::deque<std::shared_ptr<Work>> jobs;
     std::deque<std::string> commands;
     long long owner{};
@@ -228,11 +229,14 @@ public:
         applyLockStyle(state_.locked);
         if (!wasVisible || prevLocked != state_.locked) {
             if (state_.locked) {
+                if (hwnd_ && GetCapture() == hwnd_) ReleaseCapture();
                 hovered_ = false;
+                trackingLeave_ = false;
                 hoverAlpha_ = 0.0f;
                 hoveredButton_ = ButtonId::None;
                 pressedButton_ = ButtonId::None;
                 dragging_ = false;
+                dragMoved_ = false;
             }
         }
 
@@ -293,7 +297,13 @@ private:
     }
 
     int computePixelWidth() const {
-        const RECT work = primaryWorkArea();
+        RECT work = primaryWorkArea();
+        if (hwnd_) {
+            HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST);
+            MONITORINFO info{};
+            info.cbSize = sizeof(info);
+            if (mon && GetMonitorInfoW(mon, &info)) work = info.rcWork;
+        }
         const float maxDip = std::max(380.0f, static_cast<float>(work.right - work.left) / dpiScale_ - 32.0f);
         const float dipW = std::min(kDefaultWidthDip, maxDip);
         return std::max(320, static_cast<int>(std::lround(dipW * dpiScale_)));
@@ -1025,7 +1035,11 @@ private:
 
         const HRESULT endHr = renderTarget_->EndDraw();
         if (endHr == D2DERR_RECREATE_TARGET) {
-            createRenderTarget();
+            if (!retryingRender_ && createRenderTarget()) {
+                retryingRender_ = true;
+                renderMain();
+                retryingRender_ = false;
+            }
             return;
         }
 
@@ -1176,7 +1190,11 @@ private:
 
         const HRESULT endHr = renderTarget_->EndDraw();
         if (endHr == D2DERR_RECREATE_TARGET) {
-            createRenderTarget();
+            if (!retryingUnlockRender_ && createRenderTarget()) {
+                retryingUnlockRender_ = true;
+                renderUnlockPill();
+                retryingUnlockRender_ = false;
+            }
             return;
         }
 
@@ -1362,7 +1380,12 @@ private:
             }
             case WM_CAPTURECHANGED:
                 dragging_ = false;
+                dragMoved_ = false;
                 pressedButton_ = ButtonId::None;
+                if (visible_) {
+                    renderMain();
+                    updateTimers();
+                }
                 return 0;
             case WM_TIMER:
                 if (wParam == kTimerFrame) {
@@ -1420,6 +1443,10 @@ private:
                     widthPx_ = computePixelWidth();
                     heightPx_ = computePixelHeight();
                     setClampedPosition(posX_, posY_);
+                    if (dragging_) {
+                        GetCursorPos(&dragStartCursor_);
+                        dragStartWin_ = {posX_, posY_};
+                    }
                     if (visible_) {
                         renderMain();
                         if (state_.locked && unlockVisible_) showUnlockPill();
@@ -1462,16 +1489,25 @@ private:
                     renderUnlockPill();
                 }
                 return 0;
-            case WM_LBUTTONUP:
+            case WM_LBUTTONUP: {
                 state_.locked = false;
                 hideUnlockPill();
                 applyLockStyle(false);
-                hovered_ = true;
-                hoverAlpha_ = 1.0f;
+                POINT pt{};
+                const RECT mainRc{posX_, posY_, posX_ + widthPx_, posY_ + heightPx_};
+                const bool overMain = GetCursorPos(&pt) && PtInRect(&mainRc, pt);
+                hovered_ = overMain;
+                hoverAlpha_ = overMain ? 1.0f : 0.0f;
+                trackingLeave_ = false;
+                if (overMain && hwnd_) {
+                    TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd_, 0};
+                    if (TrackMouseEvent(&tme)) trackingLeave_ = true;
+                }
                 renderMain();
                 updateTimers();
                 pushCommand(R"({"action":"lock","value":false})");
                 return 0;
+            }
             default:
                 break;
         }
@@ -1572,50 +1608,66 @@ private:
     bool unlockHovered_{false};
     bool unlockTrackingLeave_{false};
     int lockLeaveTicks_{0};
+    bool retryingRender_{false};
+    bool retryingUnlockRender_{false};
 };
 
-void uiThreadMain(std::promise<HWND> ready) {
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    OverlayWindow overlay;
-    if (!overlay.init()) {
-        ready.set_value(nullptr);
-        CoUninitialize();
-        return;
-    }
-    ready.set_value(overlay.hwnd());
+void uiThreadMain() {
+    const bool comInit = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+    {
+        OverlayWindow overlay;
+        if (!overlay.init()) {
+            overlay.shutdown();
+            auto& b = bridge();
+            {
+                std::lock_guard lock(b.mutex);
+                b.mainHwnd = nullptr;
+                b.threadId = 0;
+                b.threadStarted = false;
+            }
+            b.readyCv.notify_all();
+        } else {
+            auto& b = bridge();
+            {
+                std::lock_guard lock(b.mutex);
+                b.mainHwnd = overlay.hwnd();
+                b.threadId = GetCurrentThreadId();
+            }
+            b.readyCv.notify_all();
 
-    MSG msg{};
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+            MSG msg{};
+            while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            overlay.shutdown();
+            {
+                std::lock_guard lock(b.mutex);
+                b.mainHwnd = nullptr;
+                b.threadId = 0;
+                b.threadStarted = false;
+            }
+            b.readyCv.notify_all();
+        }
     }
-    overlay.shutdown();
-    CoUninitialize();
+    if (comInit) CoUninitialize();
 }
 
 HWND ensureUiWindow() {
     auto& b = bridge();
     std::unique_lock lock(b.mutex);
     if (b.mainHwnd) return b.mainHwnd;
-    if (b.threadStarted) return nullptr;
-    b.threadStarted = true;
-    std::promise<HWND> ready;
-    auto future = ready.get_future();
-    lock.unlock();
-    try {
-        std::thread(uiThreadMain, std::move(ready)).detach();
-    } catch (...) {
-        lock.lock();
-        b.threadStarted = false;
-        return nullptr;
+    if (!b.threadStarted) {
+        b.threadStarted = true;
+        try {
+            std::thread(uiThreadMain).detach();
+        } catch (...) {
+            b.threadStarted = false;
+            b.readyCv.notify_all();
+            return nullptr;
+        }
     }
-    HWND hwnd = nullptr;
-    if (future.wait_for(5s) == std::future_status::ready) {
-        hwnd = future.get();
-    }
-    lock.lock();
-    b.mainHwnd = hwnd;
-    if (hwnd) b.threadId = GetWindowThreadProcessId(hwnd, nullptr);
+    b.readyCv.wait_for(lock, 5s, [&] { return b.mainHwnd != nullptr || !b.threadStarted; });
     return b.mainHwnd;
 }
 

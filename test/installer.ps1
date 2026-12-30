@@ -73,6 +73,10 @@ try {
     [IO.File]::WriteAllText($settings, 'keep')
     $installed = Get-InstallerTestWindow $dir
     Assert-InstallerTest ($installed.FindName('RestoreOriginal').IsEnabled -and $installed.FindName('RestoreOriginal').Visibility -eq 'Visible') 'No recovery action'
+    $storeProp = [Windows.UIElement].GetProperty('EventHandlersStore', [Reflection.BindingFlags]'Instance,NonPublic')
+    $store = $storeProp.GetValue($installed.FindName('RestoreOriginal'))
+    $restoreHandlers = if ($store) { $store.GetRoutedEventHandlers([Windows.Controls.Primitives.ButtonBase]::ClickEvent) } else { @() }
+    Assert-InstallerTest ($restoreHandlers.Length -ge 1) 'RestoreOriginal button is missing Click handler'
     [IO.File]::AppendAllText($target, 'older build')
     Invoke-InstallerTest $dir 'AutoUpdate'
     Assert-InstallerTest ((Get-FixtureHash $backup) -eq $foreignHash -and (Get-FixtureHash $target) -eq $payloadHash) 'Update changed backup'
