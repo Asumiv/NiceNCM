@@ -17,6 +17,8 @@ const youtubeReportStyles = `
 .ytm-seg button[aria-pressed=true]{background:var(--primary-bg);color:var(--primary-ink)}
 .ytm-rp-nav{display:inline-flex;align-items:center;gap:6px}
 .ytm-rp-nav button{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);color:var(--ink-soft)}
+.ytm-rp-nav button.ytm-rp-today{width:auto;height:32px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:650;color:var(--accent);border-color:rgba(var(--accent-rgb),.38);background:rgba(var(--accent-rgb),.1)}
+.ytm-rp-nav button.ytm-rp-today:enabled:hover{background:rgba(var(--accent-rgb),.18)}
 .ytm-rp-nav span{min-width:96px;text-align:center;font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums}
 .ytm-rp-share{
   height:36px;padding:0 16px;border-radius:999px;font-size:13px;font-weight:700;gap:7px;
@@ -80,10 +82,17 @@ const youtubeReportStyles = `
 .ytm-rp-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .ytm-rp-initial{font-size:18px;font-weight:800}
 
-/* Charts: Monotone Trend SVG & 24h Rhythm */
+/* Charts: Monotone Trend SVG & Crisp Unstretched Overlay Dots */
+.ytm-rp-chart-stage{position:relative;width:100%;height:146px}
 .ytm-rp-chart svg{display:block;width:100%;height:146px;overflow:visible}
-.ytm-rp-chart-dot{fill:var(--surface);stroke:var(--accent);stroke-width:2;transition:r .14s ease}
-.ytm-rp-chart-dot.peak{fill:var(--accent);stroke:var(--ink);stroke-width:1.8}
+.ytm-rp-chart-dots{position:absolute;inset:0;pointer-events:none}
+.ytm-rp-dot{
+  position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);
+  background:var(--surface);border:2px solid var(--accent);pointer-events:auto;
+  transition:transform .14s ease
+}
+.ytm-rp-dot:hover{transform:translate(-50%,-50%) scale(1.35)}
+.ytm-rp-dot.peak{width:10px;height:10px;background:var(--accent);border:2px solid var(--ink);box-shadow:0 0 0 3px rgba(var(--accent-rgb),.24)}
 .ytm-rp-axis{display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
 .ytm-rp-hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));align-items:end;gap:4px;height:112px;padding-top:12px}
 .ytm-rp-hbar{position:relative;height:100%;display:flex;align-items:flex-end}
@@ -115,7 +124,9 @@ const youtubeReportStyles = `
   border-radius:10px;background:var(--surface-2);border:1px solid var(--line-soft);min-height:104px
 }
 .ytm-rp-month-card:enabled:hover{border-color:var(--accent);background:var(--soft-strong)}
+.ytm-rp-month-card.is-current{border-color:rgba(var(--accent-rgb),.5)}
 .ytm-rp-month-card.empty{opacity:.42}
+.ytm-rp-month-card:disabled{opacity:.28}
 .ytm-rp-month-head{width:100%;display:flex;align-items:center;justify-content:space-between}
 .ytm-rp-month-head strong{font-size:15px;font-weight:800}
 .ytm-rp-month-head span{font-size:12px;color:var(--accent);font-weight:700;font-variant-numeric:tabular-nums}
@@ -132,15 +143,18 @@ const youtubeReportStyles = `
 }
 .ytm-rp-cal-day:enabled:hover{transform:translateY(-1px);border-color:var(--line)}
 .ytm-rp-cal-day.has{color:var(--ink);background:rgba(var(--accent-rgb),var(--heat,.22))}
+.ytm-rp-cal-day.is-today{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .ytm-rp-cal-day.selected{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.ytm-rp-cal-day:disabled{opacity:.28}
 .ytm-rp-day-detail{margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)}
 
 /* Milestones & Memories */
-.ytm-rp-badges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
+.ytm-rp-badges{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:20px}
 .ytm-rp-badge{
   padding:16px 18px;border-radius:10px;background:var(--surface);border:1px solid var(--line);
-  display:flex;align-items:center;gap:14px
+  display:flex;align-items:center;gap:14px;min-width:0
 }
+.ytm-rp-badge-copy{min-width:0;flex:1}
 .ytm-rp-badge-icon{width:42px;height:42px;border-radius:10px;display:grid;place-items:center;background:rgba(var(--accent-rgb),.16);color:var(--accent);flex:none}
 .ytm-rp-badge b{display:block;font-size:15px;font-weight:750}
 .ytm-rp-badge small{display:block;font-size:12px;color:var(--sub);margin-top:2px}
@@ -156,6 +170,7 @@ dialog.ytm-poster-dialog{width:min(480px,92vw);padding:20px;border-radius:16px}
 .ytm-poster-wrap{display:grid;place-items:center;background:var(--bg);border-radius:12px;padding:12px;border:1px solid var(--line-soft)}
 .ytm-poster-wrap canvas{width:100%;max-height:58vh;height:auto;object-fit:contain;border-radius:8px}
 .ytm-poster-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:14px}
+#ytm-poster-status{margin-right:auto;font-size:12px;color:var(--sub)}
 .ytm-poster-actions a,.ytm-poster-actions button{
   display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 18px;border-radius:999px;
   font-size:13px;font-weight:700;text-decoration:none;width:auto

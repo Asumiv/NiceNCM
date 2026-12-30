@@ -325,6 +325,9 @@ test('YouTube Music 主题完整支持外观设置、侧栏折叠、首页/探�
     clickNav('library');
     assert.ok(mainEl.innerHTML.includes('媒体库') && mainEl.innerHTML.includes('通勤循环') && mainEl.innerHTML.includes('深夜合成波') && mainEl.innerHTML.includes('关注的歌手'), '媒体库应整合自建/收藏歌单与云端歌手/专辑入口');
 
+    clickNav('added');
+    assert.ok(mainEl.innerHTML.includes('class="tabs"') && mainEl.innerHTML.includes('最近添加'), '最近添加子页应保留媒体库标签栏');
+
     clickNav('followedArtists');
     assert.ok(mainEl.innerHTML.includes('Neon Wave'), '关注的歌手视图应展示歌手列表');
 
@@ -334,9 +337,36 @@ test('YouTube Music 主题完整支持外观设置、侧栏折叠、首页/探�
     clickNav('roaming');
     assert.ok(mainEl.innerHTML.includes('roam-modes') && mainEl.innerHTML.includes('熟悉旋律'), '私人漫游页应渲染漫游模式切换胶囊');
 
+    // Verify Continue Listening banner appears on Home for restored paused playback.
+    playerState.playback = { ...playerState.playback, restored: true, status: 'paused' };
+    clickNav('home');
+    assert.ok(mainEl.innerHTML.includes('ytm-resume') && mainEl.innerHTML.includes('继续收听'), '恢复上次暂停曲目时首页应显示继续收听横幅');
+    playerState.playback = { ...playerState.playback, restored: false };
+
     // Navigate to YouTube Music Recap listening report.
     clickNav('listening');
     assert.ok(mainEl.innerHTML.includes('YOUTUBE MUSIC RECAP') && mainEl.innerHTML.includes('Midnight Signal'), 'Recap 总览应渲染头号单曲与眉标');
+    assert.ok(mainEl.innerHTML.includes('data-rp-shift="1" aria-label="下一周期" disabled'), '当前周期应禁用向前翻到未来周期');
+    assert.ok(mainEl.innerHTML.includes('ytm-rp-dot'), '趋势图应使用等比 HTML 圆点覆盖层避免拉伸');
+
+    appEl.dispatch('click', {
+      target: { closest: () => ({ disabled: false, dataset: { rpShift: '-1' }, classList: { contains: () => false }, closest() { return this; } }) }
+    });
+    assert.ok(mainEl.innerHTML.includes('data-rp-today'), '切到历史周期后应显示回到当前周期按钮');
+
+    appEl.dispatch('click', {
+      target: { closest: () => ({ disabled: false, dataset: { rpToday: '' }, classList: { contains: () => false }, closest() { return this; } }) }
+    });
+    assert.ok(mainEl.innerHTML.includes('data-rp-shift="1" aria-label="下一周期" disabled'), '点击回到当前周期后应恢复最新周期');
+
+    appEl.dispatch('click', {
+      target: { closest: () => ({ disabled: false, dataset: { rpPage: 'memories' }, classList: { contains: () => false }, closest() { return this; } }) }
+    });
+    assert.ok(mainEl.innerHTML.includes('喜欢的音乐 1 首'), '成就页应展示喜欢的音乐里程碑');
+
+    appEl.dispatch('click', {
+      target: { closest: () => ({ disabled: false, dataset: { rpPage: 'overview' }, classList: { contains: () => false }, closest() { return this; } }) }
+    });
 
     appEl.dispatch('click', {
       target: { closest: () => ({ disabled: false, dataset: { rpKind: 'year' }, classList: { contains: () => false }, closest() { return this; } }) }

@@ -5,6 +5,7 @@ function createYouTubeReport({
   onPlayTrack, onOpenArtist, onClearError
 }) {
   const periodNames = { week: '周报', month: '月报', year: '年报' };
+  const todayNames = { week: '本周', month: '本月', year: '本年' };
   const dateLabel = key => Number(key.slice(5, 7)) + ' 月 ' + Number(key.slice(8)) + ' 日';
   const palettes = [
     ['#ff0033', '#ff4d7d'],
@@ -111,16 +112,38 @@ function createYouTubeReport({
     return (start.getMonth() + 1) + '/' + start.getDate() + ' – ' + (last.getMonth() + 1) + '/' + last.getDate();
   }
 
+  function isCurrentOrFuturePeriod() {
+    const api = window.NiceNCM?._listening;
+    if (!api) return true;
+    const curStart = api.bounds(reportKind, reportAnchor).start.getTime();
+    const nowStart = api.bounds(reportKind, new Date()).start.getTime();
+    return curStart >= nowStart;
+  }
+
   function movePeriod(direction) {
     const api = window.NiceNCM?._listening;
     if (!api) return;
+    if (direction > 0 && isCurrentOrFuturePeriod()) return;
     const date = api.bounds(reportKind, reportAnchor).start;
     if (reportKind === 'week') date.setDate(date.getDate() + direction * 7);
     if (reportKind === 'month') date.setMonth(date.getMonth() + direction);
     if (reportKind === 'year') date.setFullYear(date.getFullYear() + direction);
-    reportAnchor = date;
+    const nowStart = api.bounds(reportKind, new Date()).start;
+    reportAnchor = date > nowStart ? nowStart : date;
     reportDay = 0;
     trackPage = 0;
+  }
+
+  function fitText(ctx, text, maxWidth) {
+    const raw = String(text ?? '');
+    if (!raw || ctx.measureText(raw).width <= maxWidth) return raw;
+    let lo = 0, hi = raw.length;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (ctx.measureText(raw.slice(0, mid) + '…').width <= maxWidth) lo = mid;
+      else hi = mid - 1;
+    }
+    return raw.slice(0, Math.max(0, lo)) + '…';
   }
 
   function peakHourLabel(hours) {
@@ -177,40 +200,52 @@ function createYouTubeReport({
   }
 
   function trendChart(data) {
-    const values = reportKind === 'year' ? data.months : data.days;
-    const labels = reportKind === 'year'
+    const api = window.NiceNCM?._listening;
+    const now = new Date();
+    const todayStr = api ? api.dayKey(now) : '';
+    const allValues = reportKind === 'year' ? data.months : data.days;
+    const allLabels = reportKind === 'year'
       ? Array.from({ length: 12 }, (_, i) => (i + 1) + ' 月')
       : (data.dates || []);
-    const max = Math.max(1, ...values);
-    const hasData = values.some(Boolean);
+    let endCount = allValues.length;
+    if (reportKind === 'year' && reportAnchor.getFullYear() === now.getFullYear()) {
+      endCount = Math.min(allValues.length, now.getMonth() + 1);
+    } else if (reportKind !== 'year' && todayStr && Array.isArray(data.dates)) {
+      const idx = data.dates.indexOf(todayStr);
+      if (idx >= 0) endCount = idx + 1;
+    }
+    const totalSlots = Math.max(1, allValues.length - 1);
+    const plotted = allValues.slice(0, endCount);
+    const max = Math.max(1, ...plotted);
+    const hasData = plotted.some(Boolean);
     const topPad = 18, baseline = 132, spanY = baseline - topPad;
-    const pts = values.map((v, i) => [
-      16 + (968 * i) / Math.max(1, values.length - 1),
+    const pts = plotted.map((v, i) => [
+      16 + (968 * i) / totalSlots,
       baseline - (spanY * v) / max
     ]);
     const path = hasData ? monotonePath(pts, topPad, baseline) : '';
     const area = hasData ? path + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + baseline + ' L' + pts[0][0].toFixed(1) + ',' + baseline + ' Z' : '';
-    const peakIdx = hasData ? values.indexOf(Math.max(...values)) : -1;
+    const peakIdx = hasData ? plotted.indexOf(Math.max(...plotted)) : -1;
     const axisLabels = reportKind === 'year'
       ? ['1月', '4月', '7月', '10月', '12月']
       : [data.dates[0]?.slice(5) || '', data.dates[Math.floor(data.dates.length / 2)]?.slice(5) || '', data.dates[data.dates.length - 1]?.slice(5) || ''];
     const uid = 'ytm-grad-' + reportKind;
-    const gridLines = '<line x1="16" y1="' + topPad + '" x2="984" y2="' + topPad + '" stroke="var(--line-soft)" stroke-dasharray="4 5"/>' +
-      '<line x1="16" y1="' + (topPad + spanY / 2) + '" x2="984" y2="' + (topPad + spanY / 2) + '" stroke="var(--line-soft)" stroke-dasharray="4 5"/>' +
-      '<line x1="16" y1="' + baseline + '" x2="984" y2="' + baseline + '" stroke="var(--line)"/>';
-    const dots = hasData ? pts.map(([x, y], idx) => {
-      if (!values[idx] && idx !== peakIdx) return '';
+    const gridLines = '<line x1="16" y1="' + topPad + '" x2="984" y2="' + topPad + '" stroke="var(--line-soft)" stroke-dasharray="4 5" vector-effect="non-scaling-stroke"/>' +
+      '<line x1="16" y1="' + (topPad + spanY / 2) + '" x2="984" y2="' + (topPad + spanY / 2) + '" stroke="var(--line-soft)" stroke-dasharray="4 5" vector-effect="non-scaling-stroke"/>' +
+      '<line x1="16" y1="' + baseline + '" x2="984" y2="' + baseline + '" stroke="var(--line)" vector-effect="non-scaling-stroke"/>';
+    const dotsHtml = hasData ? '<div class="ytm-rp-chart-dots">' + pts.map(([x, y], idx) => {
+      if (!plotted[idx] && idx !== peakIdx) return '';
       const isPeak = idx === peakIdx;
-      const tip = (labels[idx] || '') + ' · ' + compactDuration(values[idx]);
-      return '<circle class="ytm-rp-chart-dot' + (isPeak ? ' peak' : '') + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (isPeak ? '5.2' : '3.4') + '"><title>' + esc(tip) + '</title></circle>';
-    }).join('') : '';
-    return '<div class="ytm-rp-chart"><svg viewBox="0 0 1000 146" preserveAspectRatio="none" aria-hidden="true">' +
+      const tip = (allLabels[idx] || '') + ' · ' + compactDuration(plotted[idx]);
+      return '<span class="ytm-rp-dot' + (isPeak ? ' peak' : '') + '" style="left:' + (x / 10).toFixed(2) + '%;top:' + ((y / 146) * 100).toFixed(2) + '%" title="' + esc(tip) + '"></span>';
+    }).join('') + '</div>' : '';
+    return '<div class="ytm-rp-chart"><div class="ytm-rp-chart-stage"><svg viewBox="0 0 1000 146" preserveAspectRatio="none" aria-hidden="true">' +
       '<defs><linearGradient id="' + uid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity=".36"/><stop offset="100%" stop-color="var(--accent)" stop-opacity=".02"/></linearGradient></defs>' +
       gridLines +
       (hasData
-        ? '<path d="' + area + '" fill="url(#' + uid + ')"/><path d="' + path + '" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' + dots
+        ? '<path d="' + area + '" fill="url(#' + uid + ')"/><path d="' + path + '" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>'
         : '') +
-      '</svg><div class="ytm-rp-axis">' + axisLabels.map(t => '<span>' + esc(t) + '</span>').join('') + '</div></div>';
+      '</svg>' + dotsHtml + '</div><div class="ytm-rp-axis">' + axisLabels.map(t => '<span>' + esc(t) + '</span>').join('') + '</div></div>';
   }
 
   function hoursChart(hours) {
@@ -226,29 +261,42 @@ function createYouTubeReport({
   }
 
   function renderMonthWall(year) {
+    const now = new Date();
+    const curYear = now.getFullYear(), curMonth = now.getMonth();
     const cards = [];
     for (let m = 0; m < 12; m++) {
+      const future = year > curYear || (year === curYear && m > curMonth);
+      const isCur = year === curYear && m === curMonth;
       const snap = store.month(year, m);
       const top = snap.tracks[0];
-      cards.push('<button class="ytm-rp-month-card' + (snap.ms ? '' : ' empty') + '" data-rp-month="' + m + '">' +
-        '<div class="ytm-rp-month-head"><strong>' + (m + 1) + ' 月</strong><span>' + (snap.ms ? compactDuration(snap.ms) : '无记录') + '</span></div>' +
-        '<div class="ytm-rp-month-top cut">' + esc(top ? top.name : '暂无听歌记录') + '</div>' +
-        '<div class="ytm-rp-month-sub">' + (snap.tracks.length ? snap.tracks.length + ' 首曲目' : '点击查看') + '</div></button>');
+      cards.push('<button class="ytm-rp-month-card' + (snap.ms ? '' : ' empty') + (isCur ? ' is-current' : '') +
+        '" data-rp-month="' + m + '"' + (future ? ' disabled' : '') + (isCur ? ' aria-current="date"' : '') + '>' +
+        '<div class="ytm-rp-month-head"><strong>' + (m + 1) + ' 月</strong><span>' +
+        (future ? '未来' : snap.ms ? compactDuration(snap.ms) : '无记录') + '</span></div>' +
+        '<div class="ytm-rp-month-top cut">' + esc(top ? top.name : future ? '尚未到达' : '暂无听歌记录') + '</div>' +
+        '<div class="ytm-rp-month-sub">' + (snap.tracks.length ? snap.tracks.length + ' 首曲目' : future ? '敬请期待' : '点击查看') + '</div></button>');
     }
     return '<div class="ytm-rp-card" style="margin-bottom:20px"><div class="ytm-rp-card-head"><h2>月度 Recap 卡片墙</h2><small>点击任意月份下钻查看详情</small></div>' +
       '<div class="ytm-rp-months">' + cards.join('') + '</div></div>';
   }
 
   function renderCalendar(data, artIndex) {
+    const api = window.NiceNCM?._listening;
+    const todayStr = api ? api.dayKey(new Date()) : '';
     const maxDay = Math.max(1, ...data.days);
     const firstDate = data.dates?.[0] ? new Date(data.dates[0] + 'T00:00:00') : new Date(reportAnchor.getFullYear(), reportAnchor.getMonth(), 1);
     const leadPad = (firstDate.getDay() + 6) % 7;
     const pads = Array.from({ length: leadPad }, () => '<span class="ytm-rp-cal-pad" aria-hidden="true"></span>').join('');
     const cells = data.days.map((ms, idx) => {
       const dayNum = idx + 1;
+      const key = data.dates[idx] || '';
+      const isFuture = !!todayStr && key > todayStr;
+      const isToday = !!todayStr && key === todayStr;
       const heat = ms ? (0.18 + 0.65 * (ms / maxDay)).toFixed(2) : '0';
       return '<button class="ytm-rp-cal-day' + (ms ? ' has' : '') + (reportDay === dayNum ? ' selected' : '') +
-        '" data-rp-day="' + dayNum + '" style="--heat:' + heat + '" title="' + esc(data.dates[idx]) + ' · ' + compactDuration(ms) + '">' + dayNum + '</button>';
+        (isToday ? ' is-today' : '') + '" data-rp-day="' + dayNum + '" style="--heat:' + heat + '"' +
+        (isFuture ? ' disabled' : '') + (isToday ? ' aria-current="date"' : '') +
+        ' title="' + esc(key) + ' · ' + (isFuture ? '未来日期' : compactDuration(ms)) + '">' + dayNum + '</button>';
     }).join('');
     let detail = '';
     if (reportDay > 0) {
@@ -349,10 +397,18 @@ function createYouTubeReport({
 
   function renderMemoriesTab(artIndex) {
     const hist = store.history();
+    const likedCount = getModel?.()?.likes?.ids?.size || 0;
+    const nextGoal = (val, steps) => steps.find(s => val < s) || steps[steps.length - 1];
+    const streakGoal = nextGoal(hist.longest, [7, 14, 30, 60, 100, 365]);
+    const hours = Math.floor(hist.ms / 3600000);
+    const hourGoal = nextGoal(hours, [10, 50, 100, 300, 500, 1000]);
+    const likeGoal = nextGoal(likedCount, [50, 100, 300, 500, 1000, 3000]);
+    const pct = (val, goal) => Math.min(100, Math.max(val > 0 ? 4 : 0, Math.round((val / Math.max(1, goal)) * 100)));
     const badges = '<div class="ytm-rp-badges">' +
-      '<div class="ytm-rp-badge"><span class="ytm-rp-badge-icon">' + flameSvg + '</span><div><b>最长连续 ' + hist.longest + ' 天</b><small>持之以恒的聆听节律</small></div></div>' +
-      '<div class="ytm-rp-badge"><span class="ytm-rp-badge-icon">' + trophySvg + '</span><div><b>本机累计 ' + shortDuration(hist.ms) + '</b><small>共记录 ' + hist.tracks.size + ' 首不同曲目</small></div></div>' +
-      '<div class="ytm-rp-badge"><span class="ytm-rp-badge-icon">' + sparkSvg + '</span><div><b>' + esc(hist.first ? hist.first.name : '等待首曲') + '</b><small>' + (hist.first ? '最早记录于 ' + hist.first.firstDay : '尚未有历史起点') + '</small></div></div></div>';
+      '<div class="ytm-rp-badge"><span class="ytm-rp-badge-icon">' + flameSvg + '</span><div class="ytm-rp-badge-copy"><b>最长连续 ' + hist.longest + ' 天</b><small>目标 ' + streakGoal + ' 天 • 持之以恒的聆听节律</small><span class="ytm-rp-bar-wrap"><i style="width:' + pct(hist.longest, streakGoal) + '%"></i></span></div></div>' +
+      '<div class="ytm-rp-badge"><span class="ytm-rp-badge-icon">' + trophySvg + '</span><div class="ytm-rp-badge-copy"><b>本机累计 ' + shortDuration(hist.ms) + '</b><small>共记录 ' + hist.tracks.size + ' 首不同曲目 • 目标 ' + hourGoal + ' 小时</small><span class="ytm-rp-bar-wrap"><i style="width:' + pct(hours, hourGoal) + '%"></i></span></div></div>' +
+      '<div class="ytm-rp-badge"><span class="ytm-rp-badge-icon">' + icon('thumbUp') + '</span><div class="ytm-rp-badge-copy"><b>喜欢的音乐 ' + likedCount + ' 首</b><small>目标 ' + likeGoal + ' 首 • 你的红心珍藏</small><span class="ytm-rp-bar-wrap"><i style="width:' + pct(likedCount, likeGoal) + '%"></i></span></div></div>' +
+      '<div class="ytm-rp-badge"><span class="ytm-rp-badge-icon">' + sparkSvg + '</span><div class="ytm-rp-badge-copy"><b class="cut">' + esc(hist.first ? hist.first.name : '等待首曲') + '</b><small>' + (hist.first ? '最早记录于 ' + hist.first.firstDay : '尚未有历史起点') + '</small></div></div></div>';
     const memList = hist.memories.length
       ? hist.memories.slice(0, 8).map((t, i) =>
         '<button class="ytm-rp-rank-row" data-rp-play="' + esc(t.id) + '" data-rp-name="' + esc(t.name) + '">' +
@@ -436,7 +492,7 @@ function createYouTubeReport({
       ctx.fillText(label, x + 26, 278);
       ctx.fillStyle = ink;
       ctx.font = '900 38px ' + fontFamily;
-      ctx.fillText(String(val).slice(0, 12), x + 26, 336);
+      ctx.fillText(fitText(ctx, String(val), 244), x + 26, 336);
     });
 
     // #1 Spotlight Card
@@ -469,10 +525,10 @@ function createYouTubeReport({
     ctx.fillText('#1 头号单曲', 256, 452);
     ctx.fillStyle = ink;
     ctx.font = '800 38px ' + fontFamily;
-    ctx.fillText(String(topTrack?.name || '等待你的首曲').slice(0, 20), 256, 502);
+    ctx.fillText(fitText(ctx, String(topTrack?.name || '等待你的首曲'), 720), 256, 502);
     ctx.fillStyle = sub;
     ctx.font = '500 24px ' + fontFamily;
-    ctx.fillText(topTrack ? (topTrack.artists.join(' / ') + ' • ' + compactDuration(topTrack.ms)).slice(0, 34) : '本机听歌统计自动生成', 256, 540);
+    ctx.fillText(fitText(ctx, topTrack ? (topTrack.artists.join(' / ') + ' • ' + compactDuration(topTrack.ms)) : '本机听歌统计自动生成', 720), 256, 540);
 
     // TOP 5 TRACKS with visual duration bars
     ctx.fillStyle = accent;
@@ -484,13 +540,14 @@ function createYouTubeReport({
       ctx.fillStyle = idx < 3 ? accent : sub;
       ctx.font = '900 32px ' + fontFamily;
       ctx.fillText(String(idx + 1).padStart(2, '0'), 76, y);
-      ctx.fillStyle = ink;
-      ctx.font = '700 30px ' + fontFamily;
-      ctx.fillText(String(t.name || '').slice(0, 24), 142, y - 4);
       ctx.fillStyle = sub;
       ctx.font = '600 23px ' + fontFamily;
       const dur = compactDuration(t.ms);
-      ctx.fillText(dur, 1004 - ctx.measureText(dur).width, y - 4);
+      const durW = ctx.measureText(dur).width;
+      ctx.fillText(dur, 1004 - durW, y - 4);
+      ctx.fillStyle = ink;
+      ctx.font = '700 30px ' + fontFamily;
+      ctx.fillText(fitText(ctx, String(t.name || ''), Math.max(180, 840 - durW)), 142, y - 4);
       ctx.fillStyle = cardLine;
       roundRect(ctx, 142, y + 14, 862, 6, 3);
       ctx.fill();
@@ -506,8 +563,8 @@ function createYouTubeReport({
       ctx.fillText('TOP ARTISTS', 76, 1142);
       let ax = 76;
       lastData.artists.slice(0, 3).forEach((a, idx) => {
-        const text = (idx + 1) + '. ' + String(a.name || '').slice(0, 12);
         ctx.font = '700 24px ' + fontFamily;
+        const text = fitText(ctx, (idx + 1) + '. ' + String(a.name || ''), 246);
         const w = Math.min(290, ctx.measureText(text).width + 44);
         if (ax + w > 1008) return;
         ctx.fillStyle = cardBg;
@@ -535,13 +592,34 @@ function createYouTubeReport({
   }
 
   function openPoster() {
-    if (!lastData) return;
+    if (!lastData || (!lastData.ms && !lastData.tracks.length)) return;
+    const fileLabel = (lastLabel || 'Recap').replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^-+|-+$/g, '') || 'Recap';
     dialog.className = 'ytm-poster-dialog';
     dialog.innerHTML = '<div class="ytm-poster-head"><h2>YouTube Music Recap 海报</h2><button class="ytm-icon-btn" data-action="cancel" aria-label="关闭">' + icon('close') + '</button></div>' +
       '<div class="ytm-poster-wrap"><canvas width="1080" height="1350" aria-label="Recap 分享海报预览"></canvas></div>' +
-      '<div class="ytm-poster-actions"><button class="ytm-btn-sub" data-action="cancel">关闭</button>' +
-      '<a id="ytm-save-poster" download="YouTubeMusic-Recap.png">保存 PNG</a></div>';
+      '<div class="ytm-poster-actions"><span id="ytm-poster-status" role="status"></span><button type="button" class="ytm-btn-sub" data-action="cancel">关闭</button>' +
+      '<button type="button" class="ytm-btn-sub" id="ytm-copy-poster">复制图片</button>' +
+      '<a id="ytm-save-poster" download="YouTubeMusic-Recap-' + esc(fileLabel) + '.png">保存 PNG</a></div>';
     const canvas = dialog.querySelector('canvas');
+    const copyBtn = dialog.querySelector('#ytm-copy-poster');
+    const statusEl = dialog.querySelector('#ytm-poster-status');
+    if (copyBtn) {
+      copyBtn.onclick = async e => {
+        e.stopPropagation();
+        copyBtn.disabled = true;
+        if (statusEl) statusEl.textContent = '正在复制…';
+        try {
+          const blob = await new Promise(resolve => canvas.toBlob?.(resolve, 'image/png'));
+          if (!blob || !navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('不支持直接复制');
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          if (statusEl) statusEl.textContent = '已复制到剪贴板';
+        } catch (_) {
+          if (statusEl) statusEl.textContent = '复制失败，请点击“保存 PNG”';
+        } finally {
+          copyBtn.disabled = false;
+        }
+      };
+    }
     drawPosterCanvas(canvas, null);
     dialog.showModal();
 
@@ -570,6 +648,8 @@ function createYouTubeReport({
     lastLabel = label;
     const artIndex = buildArtIndex();
     lastArtIndex = artIndex;
+    const atPresent = isCurrentOrFuturePeriod();
+    const canExport = !!(data.ms || data.tracks.length);
 
     const kindSeg = '<div class="ytm-seg">' + Object.entries(periodNames).map(([k, text]) =>
       '<button data-rp-kind="' + k + '" aria-pressed="' + (k === reportKind) + '">' + text + '</button>'
@@ -591,15 +671,32 @@ function createYouTubeReport({
       '<div class="ytm-rp-controls">' + kindSeg + pageSeg +
       '<div class="ytm-rp-nav"><button data-rp-shift="-1" aria-label="上一周期">' + icon('back') + '</button>' +
       '<span>' + esc(label) + '</span>' +
-      '<button data-rp-shift="1" aria-label="下一周期">' + icon('forward') + '</button></div>' +
-      '<button class="ytm-rp-share" data-rp-poster>' + shareSvg + '导出海报</button></div></div>' +
+      '<button data-rp-shift="1" aria-label="下一周期"' + (atPresent ? ' disabled' : '') + '>' + icon('forward') + '</button>' +
+      (!atPresent ? '<button class="ytm-rp-today" data-rp-today>回到' + todayNames[reportKind] + '</button>' : '') + '</div>' +
+      '<button class="ytm-rp-share" data-rp-poster' + (canExport ? '' : ' disabled') + '>' + shareSvg + '导出海报</button></div></div>' +
       pausedBanner + body +
       '<div class="ytm-rp-footer"><span>数据仅保存在当前设备的网易云账号空间中，不会上传到任何服务器。</span>' +
       '<button class="ytm-rp-clear" data-rp-clear-ask>清空报告</button></div></div>';
   }
 
-  function draw() {
-    if (isActive?.()) main.innerHTML = renderHtml();
+  function draw(fromTimer = false) {
+    if (!isActive?.()) return;
+    if (fromTimer && dialog.open) return;
+    const scrollTop = main.scrollTop;
+    const active = root.activeElement;
+    let focusSel = null;
+    if (active && main.contains(active) && active.dataset) {
+      for (const attr of ['rpKind', 'rpPage', 'rpShift', 'rpDay', 'rpMonth', 'rpTpage']) {
+        if (active.dataset[attr] !== undefined) {
+          focusSel = '[data-' + attr.replace(/[A-Z]/g, m => '-' + m.toLowerCase()) + '="' + active.dataset[attr] + '"]';
+          break;
+        }
+      }
+      if (!focusSel && active.dataset.rpToday !== undefined) focusSel = '[data-rp-today]';
+    }
+    main.innerHTML = renderHtml();
+    main.scrollTop = scrollTop;
+    if (focusSel) main.querySelector(focusSel)?.focus?.({ preventScroll: true });
   }
 
   function handleClick(b) {
@@ -607,6 +704,7 @@ function createYouTubeReport({
     if (d.rpKind) { reportKind = d.rpKind; reportDay = 0; trackPage = 0; draw(); return true; }
     if (d.rpPage) { reportPage = d.rpPage; draw(); return true; }
     if (d.rpShift) { movePeriod(Number(d.rpShift)); draw(); return true; }
+    if (d.rpToday !== undefined) { reportAnchor = new Date(); reportDay = 0; trackPage = 0; draw(); return true; }
     if (d.rpMonth !== undefined) {
       reportAnchor = new Date(reportAnchor.getFullYear(), Number(d.rpMonth), 1);
       reportKind = 'month';
@@ -648,14 +746,24 @@ function createYouTubeReport({
       if (owner === id && store) return;
       try { store?.update?.(null); } catch (_) {}
       owner = id;
+      reportKind = 'month';
+      reportPage = 'overview';
+      reportAnchor = new Date();
+      reportDay = 0;
+      trackPage = 0;
+      lastData = null;
+      if (dialog.open && (dialog.classList.contains('ytm-poster-dialog') || dialog.querySelector('[data-rp-clear-confirm]'))) {
+        dialog.close();
+      }
       store = window.NiceNCM?._listening?.create?.(window.localStorage, id) || null;
+      if (isActive?.()) draw();
     },
     renderHtml,
     draw,
     handleClick,
     update(next, refresh = false) {
       try { store?.update?.(isRecording() ? next : null); } catch (_) {}
-      if (refresh) draw();
+      if (refresh) draw(true);
     },
     isMemories() { return reportPage === 'memories'; },
     dispose() { try { store?.update?.(null); } catch (_) {} }

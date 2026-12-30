@@ -191,7 +191,7 @@ const youtubeMusicShared = (() => {
         </div>
         <div class="ytm-header-right">
           <button id="small-search" class="ytm-icon-btn" title="搜索 (/)" aria-label="搜索">${icon('search')}</button>
-          <button id="plugin-entry" class="ytm-icon-btn" title="NiceNCM" aria-label="NiceNCM" aria-haspopup="dialog"></button>
+          <button id="plugin-entry" class="ytm-icon-btn" title="NiceNCM" aria-label="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button>
           ${control('min', '最小化', 'min', 'win')}${control('max', '最大化', 'max', 'win')}${control('quit', '关闭', 'close', 'win')}
         </div>
       </header>

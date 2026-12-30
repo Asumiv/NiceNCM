@@ -262,6 +262,10 @@ const youtubeStageStyles = `
   grid-template-columns:minmax(0,44%) minmax(0,56%);align-items:center;
   padding:20px 6vw calc(var(--player-h) + 22px)
 }
+.ytm.stage-fullscreen .stage.theater .ytm-stage-grid{
+  grid-template-columns:minmax(240px,36%) minmax(0,64%);
+  padding:20px 6vw calc(var(--player-h) + 22px)
+}
 .ytm.stage-fullscreen .sleeve{width:min(460px,36vw,58vh)}
 .ytm.stage-fullscreen .ytm-stage-right{height:100%}
 .ytm.stage-fullscreen .verses{

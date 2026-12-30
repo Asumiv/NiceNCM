@@ -10,6 +10,31 @@ function createYouTubeViews({
   let currentRow = null;
   let tracks = [];
   let quickTracks = [];
+  let stripObserver = null;
+
+  function clearStripObserver() {
+    stripObserver?.disconnect?.();
+    stripObserver = null;
+  }
+
+  function syncEdgeFades(el) {
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const atStart = el.scrollLeft <= 2;
+    const atEnd = maxScroll <= 2 || el.scrollLeft >= maxScroll - 2;
+    el.classList.toggle('has-left-fade', !atStart);
+    el.classList.toggle('has-right-fade', !atEnd);
+  }
+
+  function enableHorizontalWheel(el) {
+    if (!el) return;
+    el.addEventListener('wheel', e => {
+      if (!e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      if (el.scrollWidth <= el.clientWidth + 2) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }, { passive: false });
+  }
 
   function ownPlaylist(meta) {
     const model = getModel();
@@ -176,7 +201,7 @@ function createYouTubeViews({
   }
 
   function homeContent(items, loading) {
-    const prefs = getPrefs(), limit = getLimit();
+    const prefs = getPrefs(), limit = getLimit(), state = getState();
     const moods = prefs.showQuick === false ? '' :
       '<div class="ytm-moods" role="navigation" aria-label="快捷分类">' +
       '<button class="ytm-mood-chip active" data-page="home">全部</button>' +
@@ -187,6 +212,21 @@ function createYouTubeViews({
       '<button class="ytm-mood-chip" data-page="roaming">私人漫游</button>' +
       '<button class="ytm-mood-chip" data-page="liked">喜欢的音乐</button>' +
       '<button class="ytm-mood-chip" data-page="recent">最近播放</button></div>';
+
+    let resumeBanner = '';
+    if (prefs.showRecent !== false && state.song && state.playback?.restored && state.playback.status === 'paused') {
+      const song = state.song;
+      const dur = state.playback.duration || (song.dt || song.duration || 0) / 1000 || 0;
+      const cur = Math.max(0, Math.min(state.playback.current || 0, dur || Infinity));
+      const pct = dur > 0 ? Math.max(0, Math.min(100, Math.round((cur / dur) * 100))) : 0;
+      resumeBanner = '<div class="ytm-resume">' +
+        cover(songInfo(song, 128).coverUrl) +
+        '<div class="ytm-resume-copy"><span class="ytm-resume-kicker">继续收听</span>' +
+        '<b class="cut">' + esc(song.name) + '</b>' +
+        '<small class="cut">' + esc(artists(song)) + (dur > 0 ? ' • 上次听到 ' + time(cur) + ' / ' + time(dur) : '') + '</small>' +
+        (dur > 0 ? '<span class="ytm-resume-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' : '') +
+        '</div><button class="ytm-resume-play" data-resume-play>' + icon('play') + '继续播放</button></div>';
+    }
 
     const quickPicks = prefs.showQuick === false ? '' : renderQuickPicks();
 
@@ -217,7 +257,7 @@ function createYouTubeViews({
 
     const mine = (prefs.showCreated ? homeLists('created') : '') + (prefs.showSubscribed ? homeLists('subscribed') : '');
     const browse = listenAgain + recommended;
-    const body = moods + quickPicks + (prefs.libraryFirst ? mine + browse : browse + mine);
+    const body = moods + resumeBanner + quickPicks + (prefs.libraryFirst ? mine + browse : browse + mine);
     return body || (!loading ? '<p class="empty">暂无首页内容，可在主题设置中选择要显示的模块</p>' : '');
   }
 
@@ -268,10 +308,15 @@ function createYouTubeViews({
     return head + cards + charts + playlists + roamStrip + queueShelf;
   }
 
+  const libraryTabPages = new Set([
+    'library', 'created', 'subscribed', 'liked', 'followedArtists', 'subscribedAlbums',
+    'recent', 'added', 'albums', 'artists', 'songs', 'cloud', 'queue'
+  ]);
+
   function libraryTabs() {
     return '<div class="tabs">' +
       chip('library', '全部歌单') + chip('created') + chip('subscribed') + chip('liked') +
-      chip('followedArtists') + chip('subscribedAlbums') + chip('recent') +
+      chip('followedArtists') + chip('subscribedAlbums') + chip('recent') + chip('added') +
       chip('albums') + chip('artists') + chip('songs') + chip('cloud') + chip('queue') +
       '</div>';
   }
@@ -287,8 +332,8 @@ function createYouTubeViews({
     const filtered = matchNames(combined);
     const head = '<div class="page-title"><h1>媒体库</h1><div class="library-tools">' +
       '<button class="ytm-pill-outline" data-new-list>' + icon('plus') + '新建歌单</button>' +
-      '<button class="ytm-round-btn" data-refresh="created" title="刷新媒体库" aria-label="刷新媒体库"' +
-      (model.created.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>';
+      '<button class="ytm-round-btn" data-refresh="library" title="刷新媒体库" aria-label="刷新媒体库"' +
+      (model.created.loading || model.subscribed.loading ? ' disabled' : '') + '>' + icon('refresh') + '</button></div></div>';
     const likedCard = !route.query ? '<button data-page="liked" title="喜欢的音乐"><span class="tile-art">' +
       cover(artwork(likedMeta?.coverImgUrl || likedMeta?.picUrl, 400), 'playlist') +
       '<span class="play-badge" aria-hidden="true">' + icon('play') + '</span></span>' +
@@ -500,7 +545,33 @@ function createYouTubeViews({
     main.querySelector('[data-index="' + i + '"]')?.classList.add('selected');
   }
 
+  function bindScrollStrips() {
+    clearStripObserver();
+    const strips = [];
+    const qp = main.querySelector('.ytm-quick-picks');
+    if (qp) {
+      qp.addEventListener('scroll', syncQuickScroll, { passive: true });
+      syncQuickScroll();
+      strips.push([qp, syncQuickScroll]);
+    }
+    for (const el of main.querySelectorAll('.ytm-moods, .tabs')) {
+      const update = () => syncEdgeFades(el);
+      el.addEventListener('scroll', update, { passive: true });
+      enableHorizontalWheel(el);
+      update();
+      strips.push([el, update]);
+    }
+    if (strips.length && typeof ResizeObserver === 'function') {
+      stripObserver = new ResizeObserver(() => {
+        for (const [, update] of strips) update();
+      });
+      for (const [el] of strips) stripObserver.observe(el);
+    }
+  }
+
   function renderArtist(page, id) {
+    currentRow = null;
+    clearStripObserver();
     const route = getRoute(), model = getModel();
     const get = name => model[name].key === id ? model[name] : { items: [], loading: true };
     const artist = get('artist'), meta = artist.meta || {}, stats = get('artistStats').meta || {};
@@ -564,6 +635,10 @@ function createYouTubeViews({
   function render() {
     const route = getRoute();
     if (!route || isDisposed()) return;
+    const prevQpScroll = route.page === 'home' ? (main.querySelector('.ytm-quick-picks')?.scrollLeft || 0) : 0;
+    const prevTabScroll = main.querySelector('.tabs')?.scrollLeft || 0;
+    currentRow = null;
+    clearStripObserver();
     const { page, id } = route, key = resource(page);
     if (artistTabs[page]) return renderArtist(page, id);
     if (page === 'listening') {
@@ -579,16 +654,19 @@ function createYouTubeViews({
       quickTracks = [];
       setList([], null);
       main.innerHTML = libraryHub();
+      bindScrollStrips();
+      const tabBar = main.querySelector('.tabs');
+      if (tabBar && prevTabScroll) tabBar.scrollLeft = prevTabScroll;
       return;
     }
     const model = getModel(), state = getState(), prefs = getPrefs(), catalog = getCatalog(), limit = getLimit();
     const data = hideRecommendations() ? { key, items: [] }
       : key === 'recent' ? { key, items: historyStore().list(), source: 'youtube:recent' }
-      : key === 'catalog' ? { key, items: catalog[page], loading: catalog.loading, error: catalog.error, source: 'youtube:' + page }
+      : key === 'catalog' ? { key, items: catalog?.[page] || [], loading: !catalog || !!catalog.loading, error: catalog?.error || null, source: 'youtube:' + page }
       : key === 'queue' ? { items: state.queue, source: state.source }
       : model[key];
     const expectedKey = page === 'roaming' ? (route.roamMode || model.roaming?.meta?.mode || 'DEFAULT') : (id || key);
-    const valid = key === 'queue' || (data && data.key === expectedKey);
+    const valid = key === 'queue' || (data && (data.key === expectedKey || (page === 'roaming' && data.key === 'roaming' && expectedKey === 'DEFAULT')));
     let items = valid ? data.items : [], html = '', collection = false;
     let source = data?.source;
     tracks = [];
@@ -647,7 +725,7 @@ function createYouTubeViews({
 
     if (page === 'added') {
       tracks = items;
-      html = '<div class="page-title"><h1>' + names[page] + '</h1></div>';
+      html = '<div class="page-title"><h1>' + names[page] + '</h1></div>' + libraryTabs();
       if (items.length) {
         html += '<div class="actions"><button data-play="0">' + icon('play') + '播放</button><button data-shuffle>' + icon('shuffle') + '随机播放</button></div>';
         html += '<div class="grid">' + items.map((s, i) => '<button data-play="' + i + '"><span class="tile-art">' + cover(songInfo(s, 400).coverUrl) +
@@ -658,8 +736,9 @@ function createYouTubeViews({
       collection = true;
       if (lists) html += '<p class="list-count">' + (route.query ? '已载入的歌单中匹配 ' : '已载入 ') + items.length + ' 份歌单</p>';
       html += grid(items.slice(0, limit), kind);
-    } else if (!collection && (items.length || ['cloud', 'recent', 'roaming'].includes(page) || (valid && data?.meta && ['playlist', 'album', 'liked'].includes(page)))) {
+    } else if (!collection && (items.length || route.query || ['cloud', 'recent', 'roaming', 'songs', 'queue', 'daily', 'dailyPlus', 'radar', 'heartmode'].includes(page) || (valid && data?.meta && ['playlist', 'album', 'liked'].includes(page)))) {
       tracks = items;
+      if (libraryTabPages.has(page)) html += libraryTabs();
       if (!searches.includes(page)) html += hero(page, data?.meta || {});
       if (page === 'roaming') html += roamingModeBar();
       if (page === 'cloud') html += cloudTools(data);
@@ -669,7 +748,7 @@ function createYouTubeViews({
     }
 
     setList(tracks, source);
-    if (!valid || data?.loading) html += '<p class="empty">' + ((key === 'catalog' && catalog.status) || '正在载入…') + '</p>';
+    if (!valid || data?.loading) html += '<p class="empty">' + ((key === 'catalog' && catalog?.status) || '正在载入…') + '</p>';
     else if (data?.error) {
       const code = data.error.code;
       const msg = code === 'LOGIN_REQUIRED' ? '请先在网易云原版登录'
@@ -686,16 +765,21 @@ function createYouTubeViews({
     }
     main.innerHTML = html;
     if (!collection || page === 'home') highlight();
-    if (page === 'home') {
+    if (page === 'home' && prevQpScroll) {
       const strip = main.querySelector('.ytm-quick-picks');
-      if (strip) strip.addEventListener('scroll', syncQuickScroll, { passive: true });
-      syncQuickScroll();
+      if (strip) strip.scrollLeft = prevQpScroll;
     }
+    if (prevTabScroll) {
+      const tabBar = main.querySelector('.tabs');
+      if (tabBar) tabBar.scrollLeft = prevTabScroll;
+    }
+    bindScrollStrips();
   }
 
   return Object.freeze({
     render, highlight, syncLikes, syncQuickScroll, refreshCurrentRow, selectRow,
     artistLinks, albumLink, albumDescription, ownPlaylist, hideRecommendations, cloudPending,
-    getQuickTracks: () => quickTracks
+    getQuickTracks: () => quickTracks,
+    dispose: clearStripObserver
   });
 }

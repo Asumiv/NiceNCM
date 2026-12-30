@@ -486,11 +486,32 @@
       sideExtra.getBoundingClientRect().bottom <= accBar.getBoundingClientRect().top + 1,
       "多歌单时侧栏歌单区应独立滚动且不与底部账号栏重叠");
 
-    // 1. Play & inline like from Quick Picks.
+    // 1. Play & inline like from Quick Picks, plus anchored secondary popup & form validation.
     await click('.ytm-qp-item [data-quick-play="1"]');
     check(plays.length === 1 && plays[0].source === "youtube:quickPicks", "点击快速精选播放");
     await click('[data-quick-like="3"]');
     check(likedSet.has(String(tracks[3].id)), "快速精选行内快捷喜欢成功");
+    await click('[data-quick-menu="1"]');
+    const firstPopupRect = root.querySelector("dialog").getBoundingClientRect();
+    await click('dialog [data-action="add-to-playlist"]');
+    const secondPopup = root.querySelector("dialog");
+    const secondPopupRect = secondPopup.getBoundingClientRect();
+    check(secondPopup.open && (parseFloat(secondPopup.style.left) > 20 || parseFloat(secondPopup.style.top) > 20) &&
+      Math.abs(secondPopupRect.top - firstPopupRect.top) < 160, "二级保存到歌单弹窗应保持在触发按钮附近而不跳回左上角");
+    await click('dialog [data-action="cancel"]');
+    await click("#add");
+    await click('dialog [data-action="create-playlist"]');
+    check(root.querySelector("dialog").open, "空歌单名提交校验失败时应保持弹窗开启");
+    await click('dialog [data-action="cancel"]');
+
+    // Mute shortcut M toggles audio cleanly.
+    const volBefore = music.volume();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", bubbles: true }));
+    await settle();
+    check(music.volume() === 0, "按 M 键应切换静音");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", bubbles: true }));
+    await settle();
+    check(music.volume() === volBefore, "再次按 M 键应取消静音");
 
     // 2. Toggle collapsible sidebar rail.
     await click("#menu-toggle");
@@ -514,6 +535,9 @@
     check($("main").textContent.includes("每日拾音"), "进入每日拾音");
     await click('aside [data-page="library"]');
     check($("main").textContent.includes("通勤无限循环") && $("main").textContent.includes("霓虹都市夜行"), "媒体库显示自建与收藏歌单");
+    await click('.tabs [data-page="added"]');
+    await settle();
+    check($(".tabs") && $("main").textContent.includes("最近添加"), "最近添加子页正常展示且保留媒体库标签栏");
     await click('.tabs [data-page="followedArtists"]');
     await settle();
     check($("main").textContent.includes("白昼航线") && $("main").textContent.includes("海岸电台"), "媒体库可查看关注的歌手");
@@ -567,6 +591,10 @@
     // 5. Watch / Player Page 3-tab switching, Theater Mode, context-aware toolbar, Rich Related + Lyric Card share.
     await click("#expand-player");
     check(!$(".stage").hidden && !$("#queue-panel").hidden && $("#stage-lyrics-tools").hidden, "底部展开箭头滑出播放页、默认显示待播清单且隐藏歌词工具");
+    await click("#lyrics-comments");
+    check(!$("#comments-panel").hidden && !$(".stage").hidden && !$("#lyrics-pane").hidden, "待播清单标签下打开评论应切到歌词标签而不是关掉播放页");
+    await click("#comment-close");
+    check($("#comments-panel").hidden && !$(".stage").hidden, "关闭评论后播放页继续保持开启");
     await click('[data-stage-tab="lyrics"]');
     check(!$("#lyrics-pane").hidden && !$("#stage-lyrics-tools").hidden && lyricsVisible && $("#lyrics-pane").textContent.includes("晚风穿过城市霓虹的街口"), "切到歌词标签显示同步歌词与歌词工具");
     await click('[data-stage-mode="theater"]');
@@ -594,14 +622,19 @@
     // 7. Recap listening report: period switch, year card wall, tracks, memories, poster.
     await click('aside [data-page="listening"]');
     check($(".ytm-rp-spotlight") && $("main").textContent.includes("YOUTUBE MUSIC RECAP"), "进入 Recap 听歌报告");
+    check($('[data-rp-shift="1"]')?.disabled && root.querySelectorAll(".ytm-rp-dot").length > 0, "Recap 禁止跳到未来周期并使用非拉伸圆点层");
+    await click('[data-rp-shift="-1"]');
+    check(!!$('[data-rp-today]'), "查看历史月份时显示回到本月按钮");
+    await click('[data-rp-today]');
+    check($('[data-rp-shift="1"]')?.disabled, "点击回到本月后返回当前周期");
     await click('[data-rp-kind="year"]');
     check(root.querySelectorAll(".ytm-rp-month-card").length === 12, "Recap 年报展示 12 个月卡片墙");
     await click('[data-rp-page="tracks"]');
     check($("main").textContent.includes("单曲收听统计"), "切到单曲统计");
     await click('[data-rp-page="memories"]');
-    check($("main").textContent.includes("最长连续"), "切到成就与回忆");
+    check($("main").textContent.includes("最长连续") && $("main").textContent.includes("喜欢的音乐"), "切到成就与回忆并展示喜欢曲目里程碑");
     await click('[data-rp-poster]');
-    check(root.querySelector("dialog").open && $("#ytm-save-poster")?.href.startsWith("data:image/png;base64,"), "Recap 导出 PNG 海报成功");
+    check(root.querySelector("dialog").open && $("#ytm-save-poster")?.href.startsWith("data:image/png;base64,") && !!$("#ytm-copy-poster"), "Recap 导出 PNG 海报且提供复制图片按钮");
     await click('dialog [data-action="cancel"]');
 
     // 8. Light theme switch + no overflow.

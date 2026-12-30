@@ -15,6 +15,7 @@ function createYouTubeStage({
   const doc = app.ownerDocument, reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   let visible = false, activeTab = 'queue', stageMode = 'split', disposed = false, pending = false;
+  let lastTrigger = null;
   let data, current = -1, nodes = [], lastSong = null, lastQueueRef = null;
   let frame = 0, idle = 0, resume = 0, manual = false, playing = false, stamp = 0, position = 0, pulse = 0;
   let source, lastPaint = 0, fogVersion = 0, cachedKey = '', cachedCanvas = null, lastBackdrop = '', lastBlurKey = '';
@@ -598,9 +599,11 @@ function createYouTubeStage({
     if (visible && activeTab === 'lyrics') align(false);
   }
 
-  function show(open, nextTab) {
+  function show(open, nextTab, triggerEl) {
     const targetTab = nextTab && ['queue', 'lyrics', 'related'].includes(nextTab) ? nextTab : activeTab;
+    if (open && triggerEl) lastTrigger = triggerEl;
     if (open === visible && (!open || targetTab === activeTab)) return;
+    const restoreFocus = !open && visible && stage.contains(root.activeElement);
     visible = !!open;
     if (open) activeTab = targetTab;
     app.classList.toggle('on-stage', visible);
@@ -621,6 +624,11 @@ function createYouTubeStage({
       clearTimeout(idle);
       cancelAnimationFrame(frame);
       applyTabUi();
+      if (restoreFocus) {
+        const target = lastTrigger && typeof lastTrigger.getClientRects === 'function' && lastTrigger.getClientRects().length
+          ? lastTrigger : expandBtn;
+        target?.focus?.({ preventScroll: true });
+      }
     }
   }
 
@@ -632,6 +640,7 @@ function createYouTubeStage({
     stage.classList.toggle('no-haze', prefs.haze === 0);
     stage.classList.toggle('no-follow', !prefs.autoScroll);
     $('#translation').classList.toggle('on', prefs.lyricsDisplay !== 'original');
+    tune?.syncAppearance?.();
     if (visible) {
       updateAmbient(lastBackdrop);
       if (activeTab === 'lyrics') render(source);
@@ -643,6 +652,7 @@ function createYouTubeStage({
     if (active && !visible) { doc.exitFullscreen().catch(notice); return; }
     controls.setFullscreenFrame?.(active);
     app.classList.toggle('stage-fullscreen', active);
+    tune?.syncAppearance?.();
     const label = active ? '退出全屏' : '进入全屏';
     for (const btn of fullBtns) { btn.title = label; btn.setAttribute('aria-label', label); }
     reveal();

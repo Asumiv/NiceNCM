@@ -5,16 +5,29 @@ function createYouTubeDialogs({
   const { esc } = youtubeMusicShared;
   const { album } = sdk.presentation;
   let menuSong = null;
+  let menuAnchorRect = null;
   let pendingCloudSongs = [];
+
+  function snapshotRect(anchor) {
+    if (anchor?.getBoundingClientRect) {
+      const r = anchor.getBoundingClientRect();
+      if (r.width || r.height || r.left || r.top) {
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      }
+    }
+    if (anchor && typeof anchor.left === 'number' && typeof anchor.top === 'number') {
+      return { left: anchor.left, right: anchor.right ?? anchor.left, top: anchor.top, bottom: anchor.bottom ?? anchor.top };
+    }
+    return null;
+  }
 
   function popup(content, anchor) {
     dialog.className = 'popup';
     dialog.tabIndex = -1;
     dialog.innerHTML = content;
     dialog.showModal();
-    const rect = anchor?.getBoundingClientRect
-      ? anchor.getBoundingClientRect()
-      : anchor || { left: innerWidth / 2, right: innerWidth / 2, top: innerHeight / 2, bottom: innerHeight / 2 };
+    const rect = snapshotRect(anchor) || menuAnchorRect ||
+      { left: innerWidth / 2, right: innerWidth / 2, top: innerHeight / 2, bottom: innerHeight / 2 };
     const w = dialog.offsetWidth, h = dialog.offsetHeight, gap = 6;
     const left = Math.max(8, Math.min(innerWidth - w - 8, rect.right - w));
     const below = rect.bottom + gap + h <= innerHeight - 8;
@@ -40,6 +53,7 @@ function createYouTubeDialogs({
     if (!song) return;
     const model = getModel(), route = getRoute();
     menuSong = song;
+    menuAnchorRect = snapshotRect(anchor);
     const liked = model.likes.ids.has(String(song.id));
     const online = !song.localPath && model.verified && typeof library.editTrack === 'function';
     const removable = online && route?.page === 'playlist' && ownPlaylist(model.playlist.meta);
@@ -151,6 +165,7 @@ function createYouTubeDialogs({
     popup, article, menu, openAlbumMenu, openPlaylistModal,
     openEditPlaylistModal, openClearRecentConfirm, openDeletePlaylistConfirm, openDeleteCloudConfirm,
     getMenuSong: () => menuSong,
+    getMenuAnchor: () => menuAnchorRect,
     getPendingCloudSongs: () => pendingCloudSongs
   });
 }
