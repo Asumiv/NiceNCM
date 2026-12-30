@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -12,6 +12,48 @@ import { setTimeout as delay } from 'node:timers/promises';
 const browser = process.env.EDGE_PATH || [process.env['ProgramFiles(x86)'], process.env.ProgramFiles]
   .filter(Boolean).map(dir => join(dir, 'Microsoft/Edge/Application/msedge.exe')).find(existsSync);
 if (!browser || !existsSync(browser)) throw Error('请安装 Microsoft Edge 或设置 EDGE_PATH');
+
+const isEdge = /msedge/i.test(basename(browser));
+
+// Disable Microsoft Edge implicit MSA/AAD sign-in, OneAuth, and Windows WAM
+// token brokering so headless runs never spawn OS Windows Security PIN dialogs.
+const disabledEdgeSignInFeatures = [
+  'msImplicitSignin',
+  'msOneAuthWAM',
+  'msForceOneAuthWAM',
+  'msLoadOneAuthInBackground',
+  'msLazyLoadOneAuthInWebView',
+  'msProfileSignIn',
+  'msSignInWithMSAAccount',
+  'msEnableProfileMSAAccountSSO',
+  'msEnableProfileAADAccountSSO',
+  'msSingleSignOnOSForPrimaryAccountIsShared',
+  'msSingleSignOnForOSPrimaryAccountOnly',
+  'msSingleSignOnForOSSecondaryAccountRS5Plus',
+  'msSeamlessWebToBrowserSignIn',
+  'msEnableWebToBrowserSignIn',
+  'msEnableAADWebToBrowserSignIn',
+  'msEdgeOnlineAccounts',
+  'msEdgeOSAccountInfoSubstrate',
+  'msEdgeOSAccountInfoManagerCache',
+  'msPrimaryOSAccountInfoCache',
+  'msEdgeProfileIntegratedAccountsInfo',
+  'msCacheWebAccounts',
+  'msIdentityCore',
+  'msCombinedSyncSignIn',
+  'msEdgeSignInAccountPicker',
+  'msEdgeSignInAccountPickerFRE',
+  'msWinRTWaitForIdentityHelperStartup'
+].join(',');
+
+function prepareIsolatedProfile(profileDir) {
+  mkdirSync(join(profileDir, 'Default'), { recursive: true });
+  writeFileSync(join(profileDir, 'First Run'), '');
+  writeFileSync(join(profileDir, 'Default', 'Preferences'), JSON.stringify({
+    signin: { allowed: false, allowed_on_next_startup: false },
+    browser: { has_seen_welcome_page: true }
+  }));
+}
 
 const cases = [
   ...['', 'apple', 'queue-search', 'apple-queue-search', 'apple-playback', 'performance', 'playback-notice',
@@ -75,10 +117,33 @@ async function run(page, hash = '', width = 1366, height = 850) {
     await once(server, 'listening');
     const url = 'http://127.0.0.1:' + server.address().port + prefix + 'test/browser/' + page + '.html#' + hash;
     const shot = join(dir, 'done.png');
-    const child = spawn(browser, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-      '--disable-extensions', '--disable-background-networking', '--force-device-scale-factor=1',
-      '--window-size=' + width + ',' + height, '--user-data-dir=' + join(dir, 'profile'),
-      '--virtual-time-budget=16000', '--screenshot=' + shot, url],
+    const profileDir = join(dir, 'profile');
+    prepareIsolatedProfile(profileDir);
+    const args = [
+      '--headless',
+      isEdge ? '--inprivate' : '--incognito',
+      '--disable-gpu',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-extensions',
+      '--disable-background-networking',
+      '--disable-sync',
+      '--disable-component-update',
+      '--disable-default-apps',
+      '--no-service-autorun',
+      '--password-store=basic',
+      '--use-mock-keychain',
+      '--auth-server-allowlist=_',
+      '--enable-automation',
+      ...(isEdge ? ['--disable-features=' + disabledEdgeSignInFeatures] : []),
+      '--force-device-scale-factor=1',
+      '--window-size=' + width + ',' + height,
+      '--user-data-dir=' + profileDir,
+      '--virtual-time-budget=16000',
+      '--screenshot=' + shot,
+      url
+    ];
+    const child = spawn(browser, args,
     { windowsHide: true, timeout: 30000, stdio: ['ignore', 'ignore', 'pipe'] });
     child.stderr.on('data', chunk => { logs = (logs + chunk).slice(-500); });
     child.on('error', error => { failure = error; });
