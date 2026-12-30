@@ -31,7 +31,7 @@
     .lt-pop.light button { background:#f2f4f8; }
     .lt-pop button:hover:not(:disabled) { background:#ffffff24; }
     .lt-pop.light button:hover:not(:disabled) { background:#e6eaf2; }
-    .lt-pop button[aria-pressed="true"] { border-color:var(--accent, #fa4059); color:var(--accent, #fa4059); background:#fa40591c; }
+    .lt-pop button[aria-pressed="true"] { border-color:var(--accent, #fa4059); color:var(--accent, #fa4059); background:rgba(var(--accent-rgb, 250, 64, 89), .14); }
     .lt-pop button:disabled { opacity:.42; cursor:default; }
     .lt-foot { display:flex; align-items:center; justify-content:space-between; margin-top:11px; padding-top:9px;
       border-top:1px solid #ffffff16; font-size:11.5px; opacity:.75; }
@@ -97,6 +97,7 @@
     let latest = lyrics.getState();
 
     function isLight() {
+      if (hostRoot.classList.contains("stage-fullscreen")) return false;
       if (hostRoot.classList.contains("light")) return true;
       if (hostRoot.classList.contains("am") && !hostRoot.classList.contains("dark")) return true;
       return false;
@@ -181,6 +182,7 @@
 
     return {
       close() { setOpen(false); },
+      syncAppearance() { pop.classList.toggle("light", isLight()); },
       dispose() {
         setOpen(false);
         unsubscribe();

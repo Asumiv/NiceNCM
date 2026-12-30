@@ -32,7 +32,8 @@
       if (!raw) continue;
       try { items.push(comment(raw)); } catch (_) {}
     }
-    const total = Number(data.totalCount ?? data.total);
+    const rawTotal = data.totalCount ?? data.total;
+    const total = rawTotal != null && rawTotal !== "" ? Number(rawTotal) : NaN;
     const next = type === "floor" ? data.time ?? items[items.length-1]?.time :
       type === "hot" ? "normalHot#" + page*limit : data.cursor ?? items[items.length-1]?.time;
     const more = data.hasMore ?? data.more ?? (Number.isFinite(total) ? page*limit < total : items.length === limit);

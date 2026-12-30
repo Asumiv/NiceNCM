@@ -1,4 +1,4 @@
-// Desktop lyrics controller for Spotify and Apple Music themes.
+// Desktop lyrics controller for Spotify, Apple Music, and YouTube Music themes.
 // Renders via the native transparent Direct2D overlay over the authenticated loopback bridge.
 (function (root) {
   'use strict';
@@ -14,6 +14,7 @@
   const listeners = new Set();
 
   let sequence = 0;
+  let sessionGen = 0;
   let boundPlayer = null;
   let boundMode = null;
   let lyricSession = null;
@@ -38,6 +39,7 @@
   let lastSentRate = 1000;
   let anchorPos = 0;
   let anchorAt = 0;
+  let lastAnchorKey = '';
 
   const available = () => !!(root.__NiceNCMToken && root.fetch);
   const clock = () => root.performance?.now() ?? Date.now();
@@ -339,13 +341,14 @@
     }
   }
 
-  async function pollLoop() {
-    if (polling || !active || disposed) return;
+  async function pollLoop(gen) {
+    const token = gen ?? sessionGen;
+    if (polling || !active || disposed || token !== sessionGen) return;
     polling = true;
     try {
-      while (active && !disposed) {
+      while (active && !disposed && token === sessionGen) {
         const cmd = await post('/poll', { owner });
-        if (!active || disposed) break;
+        if (!active || disposed || token !== sessionGen) break;
         if (cmd?.inactive) {
           // Resync once if native session restarted or timed out.
           sync(true);
@@ -357,12 +360,15 @@
         }
       }
     } catch (error) {
-      if (active && !disposed) {
+      if (active && !disposed && token === sessionGen) {
         app.log?.('Desktop lyrics poll: ' + error.message);
-        root.setTimeout(() => { if (active && !disposed) pollLoop(); }, 1500);
+        root.setTimeout(() => { if (active && !disposed && token === sessionGen) pollLoop(token); }, 1500);
       }
     } finally {
       polling = false;
+      if (active && !disposed && token !== sessionGen) {
+        pollLoop(sessionGen);
+      }
     }
   }
 
@@ -486,6 +492,7 @@
     }
 
     save({ ...current, enabled: want });
+    const gen = ++sessionGen;
     if (!want) {
       active = false;
       lastError = '';
@@ -511,6 +518,7 @@
       const payload = buildPayload(settings(), options);
       lastSentKey = '';
       enqueue(payload, (ok, error) => {
+        if (gen !== sessionGen || disposed) return resolve(false);
         if (ok) return resolve(true);
         if (!options.silent) {
           active = false;
@@ -599,12 +607,19 @@
     disposed = false;
 
     const initial = player.getState();
-    anchorPos = Number(initial?.playback?.current) || 0;
-    anchorAt = clock();
+    function updateAnchor(state) {
+      const pb = state?.playback || {};
+      const key = [pb.playId || '', pb.songId || '', pb.status || '', pb.buffering ? 1 : 0, pb.seekVersion || 0, pb.rate || 1, Number(pb.current) || 0].join('|');
+      if (key === lastAnchorKey) return;
+      lastAnchorKey = key;
+      anchorPos = Number(pb.current) || 0;
+      anchorAt = clock();
+    }
+    lastAnchorKey = '';
+    updateAnchor(initial);
 
     unsubPlayer = player.subscribe(nextState => {
-      anchorPos = Number(nextState?.playback?.current) || 0;
-      anchorAt = clock();
+      updateAnchor(nextState);
       if (active) sync(false);
     });
 

@@ -404,8 +404,16 @@
       }
       if (!this.isTargetPage()) return false;
 
-      await waitForDomReady(this.document);
-      await entry.dispose?.();
+      const previousStatus = entry.status;
+      entry.status = 'loading';
+      try {
+        await waitForDomReady(this.document);
+        await entry.dispose?.();
+      } catch (error) {
+        if (this._entryBySlug.get(slug) === entry) entry.status = previousStatus;
+        throw error;
+      }
+      if (this._entryBySlug.get(slug) !== entry) return false;
       this._emit('plugin:retry', {
         slug: entry.slug,
         manifest: entry.manifest

@@ -189,8 +189,12 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   const panel = shadow.querySelector('section');
   const recognition = inTheme && window.NiceNCM._mountRecognition({shadow, ui, close});
   const sleepTimerUi = inTheme && typeof window.NiceNCM._mountSleepTimer === 'function'
-    ? window.NiceNCM._mountSleepTimer({shadow, ui, close})
+    ? window.NiceNCM._mountSleepTimer({shadow, ui, close, onExpand: () => recognition?.cancel?.()})
     : null;
+  const recognizeBtn = shadow.getElementById('recognize-open');
+  if (recognizeBtn && sleepTimerUi) {
+    recognizeBtn.addEventListener('click', () => sleepTimerUi.collapse?.(), true);
+  }
 
   let modeSwitching = false;
   function showError(message) {
@@ -533,6 +537,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
 
   function openCenter(page) {
     recognition?.cancel?.();
+    sleepTimerUi?.collapse?.();
     if (!popup.isConnected) trigger.click();
     if (!popup.isConnected) return;
     try {
@@ -619,6 +624,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
   function resized() { if (!center.visible()) close(); }
   function close() {
     recognition?.cancel?.();
+    sleepTimerUi?.collapse?.();
     center.hide();
     popup.remove();
     trigger.setAttribute('aria-expanded', 'false');

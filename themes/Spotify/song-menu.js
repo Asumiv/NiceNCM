@@ -34,7 +34,13 @@
     });
 
     shadow.addEventListener("pointerdown", function (event) { if (!event.target.closest("#song-menu")) close(); });
-    shadow.addEventListener("keydown", function (event) { if (event.key === "Escape") close(); });
+    shadow.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !$("#song-menu").hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    });
     shadow.addEventListener("scroll", close, true);
 
     async function showAddTrack(songOrSongs) {
@@ -68,7 +74,7 @@
       close();
       try {
         if (button.dataset.songAction === "comments") comments.open(song, true);
-        if (button.dataset.songAction === "next") { player.insertNext(song); }
+        if (button.dataset.songAction === "next") { await player.insertNext(song); }
         if (button.dataset.songAction === "add") { await showAddTrack(song); }
         if (button.dataset.songAction === "remove") {
           await catalog.editTrack({ id: playlistId }, song, false);

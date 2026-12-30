@@ -1,4 +1,4 @@
-// Wave-panel expandable sleep timer control for Spotify and Apple Music themes.
+// Wave-panel expandable sleep timer control for built-in themes.
 (function (app) {
   "use strict";
   if (!app || app._mountSleepTimer) return;
@@ -14,7 +14,7 @@
       : pad(minutes) + ":" + pad(seconds);
   }
 
-  app._mountSleepTimer = function ({ shadow, ui }) {
+  app._mountSleepTimer = function ({ shadow, ui, onExpand }) {
     const button = shadow.getElementById("sleep-open");
     const panel = shadow.getElementById("sleep-timer");
     if (!button || !panel) return null;
@@ -70,6 +70,7 @@
 
     function setExpanded(next) {
       expanded = !!next;
+      if (expanded) onExpand?.();
       panel.hidden = !expanded;
       render(timer.getState());
     }

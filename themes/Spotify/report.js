@@ -158,10 +158,22 @@
       ctx.closePath();
     }
 
+    function posterAccentInk(hex) {
+      const raw = String(hex || "").trim().replace(/^#/, "");
+      if (!/^[0-9a-f]{6}$/i.test(raw)) return "#09140c";
+      const ch = offset => {
+        const v = parseInt(raw.slice(offset, offset + 2), 16) / 255;
+        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+      };
+      const lum = 0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4);
+      return lum > 0.34 ? "#09140c" : "#ffffff";
+    }
+
     function showPoster(data, label, daily) {
       const dialog = $("#report-poster"), canvas = dialog.querySelector("canvas");
       const ctx = canvas.getContext("2d");
       const accent = (getAccent?.() || "#1ed760").trim() || "#1ed760";
+      const accentInk = posterAccentInk(accent);
 
       // Bold Spotify Wrapped dark poster base
       const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
@@ -205,7 +217,7 @@
       roundRectPath(ctx, 76, 66, 268, 44, 22);
       ctx.fillStyle = accent;
       ctx.fill();
-      text("LISTENING STATS", 104, 96, 20, "#09140c", 800, 230);
+      text("LISTENING STATS", 104, 96, 20, accentInk, 800, 230);
       text(label, 76, 176, 48, "#ffffff", 800, 920);
       text(shortDuration(data.ms), 72, 302, 106, "#ffffff", 900, 930);
 
@@ -286,7 +298,7 @@
         ctx.fillStyle = i === 0 ? accent : "#242927";
         ctx.fill();
         ctx.textAlign = "center";
-        text("0" + (i + 1), 140, y - 2, 21, i === 0 ? "#09140c" : "#c6d0ca", 800, 40);
+        text("0" + (i + 1), 140, y - 2, 21, i === 0 ? accentInk : "#c6d0ca", 800, 40);
         ctx.textAlign = "left";
         text(song.name, 184, y - 10, 30, "#ffffff", 700, 560);
         text(song.artists.join(" / ") || "未知歌手", 184, y + 18, 22, "#9ca8a1", 500, 560);

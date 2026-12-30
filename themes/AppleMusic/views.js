@@ -179,25 +179,27 @@ function createAppleViews({
   }
   function highlight() {
     const state = getState();
+    const batch = !!getBatchMode?.();
     if (currentRow) {
       currentRow.classList.remove('current');
-      currentRow.firstElementChild.innerHTML = indexMarkup(Number(currentRow.dataset.index), false);
+      if (!batch) currentRow.firstElementChild.innerHTML = indexMarkup(Number(currentRow.dataset.index), false);
     }
     const i = state.song ? tracks.findIndex(s => String(s.id) === String(state.song.id)) : -1;
     currentRow = main.querySelector('[data-index="' + i + '"]');
     if (currentRow) {
       currentRow.classList.add('current');
-      currentRow.firstElementChild.innerHTML = indexMarkup(i, true);
+      if (!batch) currentRow.firstElementChild.innerHTML = indexMarkup(i, true);
     }
   }
   function refreshCurrentRow() {
-    if (currentRow) currentRow.firstElementChild.innerHTML = indexMarkup(Number(currentRow.dataset.index), true);
+    if (currentRow && !getBatchMode?.()) currentRow.firstElementChild.innerHTML = indexMarkup(Number(currentRow.dataset.index), true);
   }
   function selectRow(i) {
     main.querySelector('.selected')?.classList.remove('selected');
     main.querySelector('[data-index="' + i + '"]')?.classList.add('selected');
   }
   function renderArtist(page, id) {
+    currentRow = null;
     const route = getRoute(), model = getModel();
     // Requests finish independently. Never mix an earlier artist's cards into this page.
     const get = name => model[name].key === id ? model[name] : {items:[],loading:true};
@@ -295,6 +297,7 @@ function createAppleViews({
   function render() {
     const route = getRoute();
     if (!route || isDisposed()) return;
+    currentRow = null;
     const {page, id} = route, key = resource(page);
     if (artistTabs[page]) return renderArtist(page, id);
     if (page === 'listening') {
@@ -306,7 +309,7 @@ function createAppleViews({
     }
     const model = getModel(), state = getState(), prefs = getPrefs(), catalog = getCatalog(), limit = getLimit();
     const data = hideRecommendations() ? {key, items:[]} : key === 'recent' ? {key, items:historyStore().list(), source:'apple:recent'} : key === 'catalog' ?
-      {key, items:catalog[page], loading:catalog.loading, error:catalog.error, source:'apple:' + page} :
+      {key, items:catalog?.[page] || [], loading:!catalog || !!catalog.loading, error:catalog?.error || null, source:'apple:' + page} :
       key === 'queue' ? {items:state.queue, source:state.source} : model[key];
     const valid = key === 'queue' || data.key === (id || key);
     let items = valid ? data.items : [], html = '', collection = false;

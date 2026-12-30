@@ -176,7 +176,7 @@
       font-size:14px;white-space:normal;overflow-wrap:anywhere}
     #lyric-card .lc-list button::before {content:"";border:1px solid currentColor;border-radius:50%;
       opacity:.4;flex:none;width:18px;height:18px;text-align:center;font-size:12px;line-height:18px}
-    #lyric-card .lc-list button[aria-pressed=true]::before {content:"✓";opacity:1;color:#121518;background:var(--selected);border-color:var(--selected)}
+    #lyric-card .lc-list button[aria-pressed=true]::before {content:"✓";opacity:1;color:var(--accent-ink,#121518);background:var(--selected);border-color:var(--selected)}
     #lyric-card button[aria-pressed=true] {background:var(--faint);font-weight:700}
     #lyric-card .lc-options button[aria-pressed=true] {box-shadow:inset 0 0 0 1.5px var(--selected)}
     #lyric-card .lc-edit {display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0;background:var(--faint);padding:20px}
@@ -328,7 +328,7 @@
     }
     return {
       update(song, lines, active, aux, cover) {
-        button.disabled = !song || !lines.some(line => line.text?.trim());
+        button.disabled = !song || !lines.some(line => line.text?.trim() && !line.intro);
         button.onclick = () => {
           if (button.disabled || dialog?.open) return;
           dialog = open(app, song, lines, active(), aux(), cover(), close);

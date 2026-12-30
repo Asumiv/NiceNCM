@@ -70,6 +70,17 @@ test('第三批曲库与发现能力：云端关注歌手/收藏专辑、官方�
       if (path === '/api/v1/cloud/get') {
         return { code: 200, count: cloudSongs.length, hasMore: false, size: 38000000, maxSize: 1000000000, data: cloudSongs };
       }
+      if (path === '/api/v1/album/901') {
+        return {
+          code: 200,
+          album: { id: 901, name: '封面保留测试专辑', picUrl: 'https://p1.music.126.net/album-cover.jpg' },
+          songs: [{ id: 9001, name: '缺封面曲目', dt: 180000, ar: [{ id: 1, name: '歌手' }], al: { id: 901, name: '', picUrl: null } }]
+        };
+      }
+      if (path === '/api/song/enhance/player/url/v1') {
+        const ids = JSON.parse(data.ids || '[]');
+        return { code: 200, data: ids.map(songId => ({ id: Number(songId), code: 200, url: 'https://m7.music.126.net/' + songId + '.mp3', br: 320000, type: 'mp3', time: 180000 })) };
+      }
       if (path === '/api/cloud/del') {
         const removed = new Set(JSON.parse(data.songIds).map(String));
         cloudSongs = cloudSongs.filter(s => !removed.has(String(s.songId)));
@@ -94,6 +105,10 @@ test('第三批曲库与发现能力：云端关注歌手/收藏专辑、官方�
   const subAlbums = await sdk.albums.listSubscribed();
   assert.equal(subAlbums.items.length, 1);
   assert.equal(subAlbums.items[0].name, '收藏专辑A');
+
+  const albumDetail = await sdk.albums.get(901);
+  assert.equal(albumDetail.items[0].al.picUrl, 'https://p1.music.126.net/album-cover.jpg', '曲目缺少封面时不应覆盖专辑 meta.picUrl');
+  assert.equal(albumDetail.items[0].al.name, '封面保留测试专辑');
 
   const toplists = await sdk.recommendations.getToplists();
   assert.equal(toplists.length, 1);
@@ -124,7 +139,10 @@ test('第三批曲库与发现能力：云端关注歌手/收藏专辑、官方�
 
   await lib.load('roaming', 'EXPLORE');
   assert.equal(lib.getState().roaming.meta.mode, 'EXPLORE');
+  assert.equal(lib.getState().roaming.key, 'EXPLORE');
   assert.equal(lib.getState().roaming.items[0].name, '漫游曲-EXPLORE');
+  await session.view.play(lib.getState().roaming.items[0], { queue: lib.getState().roaming.items, source: 'roaming', dynamic: true });
+  assert.equal(lib.getState().roaming.key, 'EXPLORE', '播放漫游歌曲同步动态队列后不应覆盖 roaming.key');
 
   await lib.load('toplists');
   assert.equal(lib.getState().toplists.items[0].name, '飙升榜');

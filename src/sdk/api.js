@@ -160,9 +160,10 @@
     const meta = response.album;
     if (!meta?.id) throw new Error("未找到该专辑");
     const tracks = response.songs || meta.songs || [];
-    const items = tracks.map(song => ({
-      ...song, al: { id: meta.id, name: meta.name, picUrl: meta.picUrl, ...(song.al || song.album) }
-    }));
+    const items = tracks.map(song => {
+      const al = song.al || song.album || {};
+      return { ...song, al: { ...al, id: al.id || meta.id, name: al.name || meta.name, picUrl: al.picUrl || meta.picUrl } };
+    });
     return { meta, items };
   }
 

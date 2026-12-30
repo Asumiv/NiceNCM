@@ -13,6 +13,7 @@
     let durationMs = 0;
     let endAt = 0;
     let afterCurrentTrack = false;
+    let expiredIntoAfterTrack = false;
     let message = "";
     let timer = null;
     let tickTimer = null;
@@ -62,6 +63,7 @@
       mode = "off";
       durationMs = 0;
       endAt = 0;
+      expiredIntoAfterTrack = false;
       message = reason || "睡眠定时已到，已暂停播放";
       publish();
       const state = player?.getState?.();
@@ -79,6 +81,7 @@
       if (afterCurrentTrack && isActivelyPlaying()) {
         mode = "afterTrack";
         endAt = 0;
+        expiredIntoAfterTrack = true;
         message = "定时已到，将在当前歌曲播完后暂停";
         publish();
         return;
@@ -98,6 +101,7 @@
       durationMs = ms;
       endAt = Date.now() + ms;
       afterCurrentTrack = options.afterCurrentTrack === true;
+      expiredIntoAfterTrack = false;
       message = "";
       const setTo = typeof root.setTimeout === "function" ? root.setTimeout.bind(root) : setTimeout;
       const setIv = typeof root.setInterval === "function" ? root.setInterval.bind(root) : setInterval;
@@ -117,7 +121,7 @@
       mode = "afterTrack";
       durationMs = 0;
       endAt = 0;
-      afterCurrentTrack = true;
+      expiredIntoAfterTrack = false;
       message = "";
       publish();
       return snapshot();
@@ -126,6 +130,10 @@
     function setAfterCurrentTrack(value) {
       if (disposed) return snapshot();
       afterCurrentTrack = !!value;
+      if (mode === "afterTrack" && !afterCurrentTrack && expiredIntoAfterTrack) {
+        pauseNow("睡眠定时已到，已暂停播放");
+        return snapshot();
+      }
       publish();
       return snapshot();
     }
@@ -136,6 +144,7 @@
       mode = "off";
       durationMs = 0;
       endAt = 0;
+      expiredIntoAfterTrack = false;
       if (!silent && wasActive) message = "已取消睡眠定时";
       else if (silent) message = "";
       publish();
@@ -150,6 +159,7 @@
       mode = "off";
       durationMs = 0;
       endAt = 0;
+      expiredIntoAfterTrack = false;
       message = "当前歌曲已播完，已自动暂停";
       publish();
       return false;

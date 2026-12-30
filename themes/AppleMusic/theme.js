@@ -505,7 +505,8 @@ const appleMusicTheme = (() => {
         dialog.querySelector('.am-modal-panel:not([hidden]) input')?.focus();
         return;
       }
-      if (dialog.open && dialog.contains(b)) dialog.close();
+      const keepDialog = ['save-playlist-edit', 'create-playlist', 'open'].includes(d.action);
+      if (dialog.open && dialog.contains(b) && !keepDialog) dialog.close();
       if (reportView.handleClick(b)) return;
       if (d.newList !== undefined) return dialogs.openPlaylistModal('create');
       if (d.pin) { tools.togglePin(d.pin); sidebar(); if (route?.page === 'playlist') views.render(); return; }
@@ -561,18 +562,19 @@ const appleMusicTheme = (() => {
       }
       if (d.albumMenu !== undefined) return dialogs.openAlbumMenu(b);
       if (d.action === 'next') return run(() => player.insertNext(dialogs.getMenuSong()));
-      if (d.action === 'comments') return comments.open(dialogs.getMenuSong(), true);
+      if (d.action === 'comments') return comments?.open(dialogs.getMenuSong(), true);
       if (d.action === 'like') {
         const song = dialogs.getMenuSong();
         return run(() => library.setLiked(song, !model.likes.ids.has(String(song.id))));
       }
       if (d.action === 'add-to-playlist') return run(async () => {
         const song = dialogs.getMenuSong();
+        const anchor = dialogs.getMenuAnchor();
         if (!song) return;
         const lists = (await library.destinations()).filter(p => Number(p.specialType) !== 5);
         if (!lists.length) return notice('暂无可用的自建歌单');
         const items = lists.map(p => '<button data-pick-playlist="' + esc(p.id) + '">' + esc(p.name) + '</button>').join('');
-        dialogs.popup('<strong class="cut">添加到歌单</strong>' + items + '<hr><button class="subtle" data-action="cancel">取消</button>', b);
+        dialogs.popup('<strong class="cut">添加到歌单</strong>' + items + '<hr><button class="subtle" data-action="cancel">取消</button>', anchor);
       });
       if (d.pickPlaylist) return run(async () => {
         const song = dialogs.getMenuSong();
@@ -596,9 +598,11 @@ const appleMusicTheme = (() => {
       });
       if (d.editPlaylist !== undefined) return dialogs.openEditPlaylistModal(model.playlist.meta);
       if (d.action === 'save-playlist-edit') {
-        const name = dialog.querySelector('#am-edit-pl-name')?.value.trim();
+        const input = dialog.querySelector('#am-edit-pl-name');
+        const name = input?.value.trim();
         const description = dialog.querySelector('#am-edit-pl-desc')?.value.trim() || '';
-        if (!name) return notice('请输入歌单名称');
+        if (!name) { input?.focus(); return notice('请输入歌单名称'); }
+        if (dialog.open) dialog.close();
         return run(async () => {
           const id = model.playlist.meta?.id || route?.id;
           if (!id) return;
@@ -702,9 +706,11 @@ const appleMusicTheme = (() => {
         visit('liked');
       });
       if (d.action === 'create-playlist') {
-        const name = dialog.querySelector('#am-new-pl')?.value.trim();
+        const input = dialog.querySelector('#am-new-pl');
+        const name = input?.value.trim();
         const privacy = !!dialog.querySelector('#am-new-pl-priv')?.checked;
-        if (!name) return notice('请输入歌单名称');
+        if (!name) { input?.focus(); return notice('请输入歌单名称'); }
+        if (dialog.open) dialog.close();
         return run(async () => {
           const created = await library.createPlaylist(name, {privacy});
           notice('已创建歌单「' + (created?.name || name) + '」');
@@ -712,9 +718,12 @@ const appleMusicTheme = (() => {
         });
       }
       if (d.action === 'open') {
-        const raw = (dialog.querySelector('#am-open-pl') || dialog.querySelector('input'))?.value.trim() || '';
+        const input = dialog.querySelector('#am-open-pl') || dialog.querySelector('input');
+        const raw = input?.value.trim() || '';
         const id = raw.match(/(?:^|[?&]id=|playlist\/)([1-9]\d*)(?:$|[&#/?])/);
-        return id ? visit('playlist', id[1]) : notice('请输入有效的歌单 ID 或链接');
+        if (!id) { input?.focus(); return notice('请输入有效的歌单 ID 或链接'); }
+        if (dialog.open) dialog.close();
+        return visit('playlist', id[1]);
       }
       if (d.dismiss !== undefined) return queueOpen(false);
       if (d.queue !== undefined) {
@@ -730,12 +739,15 @@ const appleMusicTheme = (() => {
       }
       if (d.retry !== undefined) return run(async () => {
         if (!model.verified && library.refresh) await library.refresh();
-        return library.load(resource(route.page), route.id || resource(route.page));
+        const key = resource(route.page);
+        const targetKey = route.page === 'roaming' ? (route.roamMode || 'DEFAULT') : (route.id || key);
+        return library.load(key, targetKey);
       });
       if (d.more !== undefined) {
         const key = resource(route.page);
         limit += 100; route.limit = limit;
-        if (model[key]?.more && Number(d.count) < limit) run(() => library.load(key, route.id || key, true));
+        const targetKey = route.page === 'roaming' ? (route.roamMode || 'DEFAULT') : (route.id || key);
+        if (model[key]?.more && Number(d.count) < limit) run(() => library.load(key, targetKey, true));
         views.render(); return;
       }
       switch (b.id) {

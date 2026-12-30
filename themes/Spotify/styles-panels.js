@@ -220,7 +220,7 @@
 
     #add-track-dialog { width: min(440px, 90vw); max-height: 75vh; overflow: auto; }
     #add-track-list { display: flex; flex-direction: column; gap: 8px; }
-    #playlist-id, #create-playlist-name {
+    #playlist-id, #create-playlist-name, #edit-playlist-name {
       width: 100%;
       height: 40px;
       padding: 0 12px;
@@ -232,7 +232,7 @@
       outline: none;
       transition: border-color 140ms ease, box-shadow 140ms ease;
     }
-    #playlist-id:focus, #create-playlist-name:focus {
+    #playlist-id:focus, #create-playlist-name:focus, #edit-playlist-name:focus {
       border-color: var(--accent);
       box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
     }
@@ -274,8 +274,8 @@
     .playlist-privacy input:checked { background: var(--accent); }
     .playlist-privacy input:checked::after { transform: translateX(16px); }
     #delete-playlist:hover { color: #ff6b6b; }
-    #confirm-delete-playlist { background: #d93045; color: #fff; }
-    #confirm-delete-playlist:hover { background: #e63e52; }
+    #confirm-delete-playlist, #confirm-delete-cloud { background: #d93045; color: #fff; }
+    #confirm-delete-playlist:hover, #confirm-delete-cloud:hover { background: #e63e52; }
     #switch-create-playlist { background: var(--wash) !important; color: var(--ink) !important; }
     #switch-create-playlist:hover { background: var(--wash-strong) !important; }
 

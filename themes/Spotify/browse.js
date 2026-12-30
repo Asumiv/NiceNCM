@@ -61,7 +61,13 @@
 
     searchBox.addEventListener("focus", suggest);
     searchBox.addEventListener("input", suggest);
-    searchBox.addEventListener("keydown", event => { if (event.key === "Escape") suggestions.hidden = true; });
+    searchBox.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !suggestions.hidden) {
+        event.preventDefault();
+        event.stopPropagation();
+        suggestions.hidden = true;
+      }
+    });
     ($(".top-center") || $(".toolbar")).addEventListener("focusout", event => {
       if (!suggestions.contains(event.relatedTarget) && event.relatedTarget !== searchBox) suggestions.hidden = true;
     });

@@ -173,10 +173,10 @@ const appleStageStyles = `
   background:linear-gradient(155deg,rgba(255,255,255,.08),transparent 42%),rgba(24,24,28,.76);
   backdrop-filter:blur(36px) saturate(165%) brightness(.88);
   box-shadow:inset 1px 0 rgba(255,255,255,.08),-12px 0 38px rgba(0,0,0,.28);animation:slide .3s cubic-bezier(.2,.8,.2,1);
-  color-scheme:dark;color:#f5f5f7;--sub:rgba(255,255,255,.68);--line:rgba(255,255,255,.12);--soft:rgba(255,255,255,.1);--accent:#fa586a
+  color-scheme:dark;color:#f5f5f7;--sub:rgba(255,255,255,.68);--line:rgba(255,255,255,.12);--soft:rgba(255,255,255,.1)
 }
 .am:not(.immersive)>.sheet{top:50px;right:var(--float);border:1px solid rgba(255,255,255,.16);border-radius:18px}
-.am:not(.dark):not(.immersive)>.sheet{color-scheme:light;color:#1d1d1f;--sub:rgba(29,29,31,.62);--line:rgba(0,0,0,.09);--soft:rgba(0,0,0,.06);--accent:#fa233b;background:linear-gradient(150deg,rgba(255,255,255,.62),transparent),rgba(246,246,248,.82);border-color:rgba(0,0,0,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),-10px 0 32px rgba(0,0,0,.1);backdrop-filter:blur(36px) saturate(165%)}
+.am:not(.dark):not(.immersive)>.sheet{color-scheme:light;color:#1d1d1f;--sub:rgba(29,29,31,.62);--line:rgba(0,0,0,.09);--soft:rgba(0,0,0,.06);background:linear-gradient(150deg,rgba(255,255,255,.62),transparent),rgba(246,246,248,.82);border-color:rgba(0,0,0,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),-10px 0 32px rgba(0,0,0,.1);backdrop-filter:blur(36px) saturate(165%)}
 @keyframes slide{from{opacity:0;transform:translateX(8%)}}
 .queue-tint{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
 .queue-tint img{width:100%;height:100%;object-fit:cover;filter:blur(44px) saturate(185%);opacity:.24;transform:scale(1.18)}
@@ -205,8 +205,8 @@ const appleStageStyles = `
 #toast{position:absolute;bottom:calc(var(--height) + 12px)}
 .immersive .tools{gap:.55em}
 .am .tools button{width:30px;height:30px}
-.am .tools button.active{background:rgba(82,168,255,.16);color:var(--accent)}
-.am:not(.dark) .tools button.active{background:rgba(0,122,255,.12);color:var(--accent)}
+.am .tools button.active{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent)}
+.am:not(.dark) .tools button.active{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 .am .transport button:hover{background:var(--soft);transform:scale(1.06)}
 .am .transport button:active{transform:scale(.9)}
 input[type=range]::-webkit-slider-thumb{transition:transform .18s ease}

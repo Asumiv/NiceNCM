@@ -499,8 +499,12 @@
     $("#batch-all").onclick = () => libraryViews.toggleSelectAll();
     $("#batch-next").onclick = async () => {
       const songs = libraryViews.getSelectedSongs();
-      for (let i = songs.length - 1; i >= 0; i--) await player.insertNext(songs[i]);
-      libraryViews.setBatchMode(false);
+      try {
+        for (let i = songs.length - 1; i >= 0; i--) await player.insertNext(songs[i]);
+        libraryViews.setBatchMode(false);
+      } catch (error) {
+        if (!state.disposed) report(libraryMessage(error, "批量加入下一首播放失败，请稍后重试。"), true);
+      }
     };
     $("#batch-add").onclick = () => songMenu.showAddTrack(libraryViews.getSelectedSongs());
     $("#batch-remove").onclick = async () => {
@@ -530,7 +534,7 @@
     $("#retry").onclick = () => { if (retryAction) retryAction(); else loadPlaylist(state.playlistId); };
 
     shadow.addEventListener("keydown", function (event) {
-      if ($("#comment-confirm").open || event.isComposing || event.target.matches("#comment-input")) return;
+      if (shadow.querySelector("dialog[open]") || event.isComposing || event.defaultPrevented || event.target.matches("#comment-input")) return;
       if (event.key === "Escape" && !$("#comments-panel").hidden) {
         event.preventDefault();
         comments.close(true);

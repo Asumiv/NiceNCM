@@ -357,13 +357,18 @@
       row.dataset.field = id;
       const name = document.createElement('span');
       name.textContent = id === 'appearance' ? '主题模式' : field.label;
+      if (field.description) {
+        const desc = document.createElement('small');
+        desc.textContent = field.description;
+        name.appendChild(desc);
+      }
       row.appendChild(name);
       panel.appendChild(row);
       if (choices) {
         const group = document.createElement('div');
         group.className = id === 'accent' ? 'swatches' : 'choices';
         group.setAttribute('role', 'group');
-        group.setAttribute('aria-label', name.textContent);
+        group.setAttribute('aria-label', id === 'appearance' ? '主题模式' : field.label);
         row.appendChild(group);
         if (id === 'accent') {
           const text = document.createElement('span');
@@ -378,7 +383,13 @@
           else button.textContent = title;
           button.onclick = () => update(id, value);
           group.appendChild(button);
-          paintFields.push(values => button.setAttribute('aria-pressed', String(values[id] === value)));
+          paintFields.push(values => {
+            if (id === 'accent') {
+              const schemeMap = (palettes[mode()] || palettes.spotify)[colorScheme()] || colors;
+              button.style.setProperty('--color', schemeMap[value] || colors[value]);
+            }
+            button.setAttribute('aria-pressed', String(values[id] === value));
+          });
         }
         continue;
       }

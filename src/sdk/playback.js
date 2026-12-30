@@ -342,8 +342,10 @@
       duration: 0, buffering: false, pendingStatus: null, audioCache: null, localSong: null, error: null });
     // onEnd already confirmed completion for this handle. A second stop on a
     // retired handle can receive neither a callback nor another end event.
-    if (switching && previous.status === "ended") finishReport(report, "playend");
-    else if (playId) {
+    if (previous.status === "ended") {
+      if (playId && !switching) bridge.callArgs("audioplayer.stop", [playId]).catch(function () {});
+      finishReport(report, "playend");
+    } else if (playId) {
       try {
         if (switching) await stopForSwitch(playId);
         else await command("audioplayer.stop", [playId]);

@@ -361,7 +361,7 @@
               <div class="cc-pref-row">
                 <div class="cc-pref-label"><span>已唱高亮色</span><small id="dl-active-color-label">跟随主题强调色</small></div>
                 <div class="cc-color-pick">
-                  <input type="color" id="dl-active-color" aria-label="自定义已唱高亮色" value="#1ed760">
+                  <input type="color" id="dl-active-color" aria-label="自定义已唱高亮色" value="${esc(ui?.accentColor || '#1ed760')}">
                   <button type="button" id="dl-active-color-reset" class="cc-action">跟随主题</button>
                 </div>
               </div>
@@ -380,7 +380,7 @@
             <div class="cc-pref-group" id="cc-css-group">
               <div class="cc-pref-title">自定义样式（CSS）</div>
               <p class="cc-note" style="margin-top:0">注入到当前界面的自定义 CSS 规则（支持覆盖颜色、字体与间距，最大 64 KiB）。</p>
-              <textarea id="cc-custom-css" spellcheck="false" placeholder="/* 例如：.am { --accent: #ff6b9d; } */"></textarea>
+              <textarea id="cc-custom-css" spellcheck="false" placeholder="/* 例如：${activeMode === 'youtube' ? '.ytm { --accent: #ff4d7d; }' : activeMode === 'spotify' ? '.app { --accent: #1ed760; }' : '.am { --accent: #ff6b9d; }'} */"></textarea>
               <div class="cc-css-actions">
                 <button type="button" id="cc-css-apply" class="cc-action">应用样式</button>
                 <button type="button" id="cc-css-clear" class="cc-action">清空</button>
@@ -524,7 +524,7 @@
       if ($('#dl-stroke-down')) $('#dl-stroke-down').disabled = stroke <= 0;
       if ($('#dl-stroke-up')) $('#dl-stroke-up').disabled = stroke >= 200;
       if ($('#dl-active-color')) {
-        $('#dl-active-color').value = data.activeColor || '#1ed760';
+        $('#dl-active-color').value = data.activeColor || ui?.accentColor || '#1ed760';
         $('#dl-active-color-label').textContent = data.activeColor ? data.activeColor.toUpperCase() : '跟随主题强调色';
         $('#dl-active-color-reset').disabled = !data.activeColor;
       }
@@ -638,7 +638,9 @@
       event.preventDefault();
       importBox.classList.add('cc-drop-active');
     });
-    importBox.addEventListener('dragleave', () => importBox.classList.remove('cc-drop-active'));
+    importBox.addEventListener('dragleave', event => {
+      if (!importBox.contains(event.relatedTarget)) importBox.classList.remove('cc-drop-active');
+    });
     importBox.addEventListener('drop', event => {
       event.preventDefault();
       importBox.classList.remove('cc-drop-active');
@@ -1143,6 +1145,11 @@
         const res = backupApi.importBackup(window.localStorage, parsed, modules);
         if (res.restoredModules.includes('customCss') && typeof ui?.setCustomCss === 'function') {
           try { ui.setCustomCss(window.localStorage.getItem('NiceNCM.customCss.v1') || ''); } catch (_) {}
+        }
+        refreshThemeAppearance();
+        if (res.restoredModules.includes('shortcuts')) {
+          app._appShortcuts?.reload?.();
+          if (page === 'shortcuts') renderShortcuts();
         }
         refreshCustomCss();
         refreshMini();

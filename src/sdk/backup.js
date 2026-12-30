@@ -87,9 +87,9 @@
   }
 
   function normalizeModuleIds(selected) {
-    const list = Array.isArray(selected) && selected.length
-      ? selected.filter(id => moduleMap.has(id))
-      : MODULES.map(item => item.id);
+    const list = selected == null
+      ? MODULES.map(item => item.id)
+      : (Array.isArray(selected) ? selected.filter(id => moduleMap.has(id)) : []);
     return Array.from(new Set(list));
   }
 

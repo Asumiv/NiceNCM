@@ -22,11 +22,12 @@
     function toggle(open) {
       if (open) comments.close();
       if (open && isLyricsOpen()) closeLyrics();
+      const restore = !open && panel.contains(shadow.activeElement);
       panel.hidden = !open;
       $("#right-dock")?.classList.toggle("is-empty", !open);
       $("#queue-toggle").setAttribute("aria-expanded", String(open));
       if (open) { queue.draw(true); $("#close-queue").focus(); }
-      else { queue.hide(); $("#queue-toggle").focus(); }
+      else { queue.hide(); if (restore) $("#queue-toggle").focus(); }
     }
     $("#queue-toggle").onclick = () => toggle(panel.hidden);
     $("#close-queue").onclick = () => toggle(false);

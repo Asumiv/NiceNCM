@@ -27,13 +27,15 @@
         if (!require.c[id]) continue;
         const source = String(factory);
         if (!source.includes("tailArtistInfos") || !source.includes("currentUsedLyric")) continue;
-        const candidate = require.c[id].exports.a;
+        const candidate = require.c[id]?.exports?.a;
         if (typeof candidate !== "function") continue;
-        const sample = candidate({ lrc: { lyric: "[00:01.500]a\n[00:03.000]b", version: -1 } });
-        if (sample.scrollable && sample.lyricLines?.[0]?.time === 1.5 && sample.lyricLines[1]?.lyric === "b") {
-          parse = candidate;
-          break;
-        }
+        try {
+          const sample = candidate({ lrc: { lyric: "[00:01.500]a\n[00:03.000]b", version: -1 } });
+          if (sample?.scrollable && sample.lyricLines?.[0]?.time === 1.5 && sample.lyricLines[1]?.lyric === "b") {
+            parse = candidate;
+            break;
+          }
+        } catch (_) {}
       }
     } }, [[key]]]);
     return parse;

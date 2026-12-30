@@ -3,7 +3,7 @@ const appleMusicStyles = `
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 .am{
-  color-scheme:light;--accent:#007aff;--bg:#ffffff;--ink:#1d1d1f;--ink-soft:#3a3a3c;--sub:#86868b;--side:#f5f5f7;
+  color-scheme:light;--accent:#007aff;--accent-ink:#ffffff;--bg:#ffffff;--ink:#1d1d1f;--ink-soft:#3a3a3c;--sub:#86868b;--side:#f5f5f7;
   --soft:rgba(0,0,0,.055);--soft-strong:rgba(0,0,0,.085);--line:rgba(0,0,0,.08);
   --cover-bg:#e8e8ed;--cover-ink:#aeaeb2;
   --primary-bg:#1d1d1f;--primary-ink:#ffffff;--secondary-bg:rgba(0,0,0,.065);--secondary-ink:#1d1d1f;
@@ -68,6 +68,7 @@ header button:disabled{opacity:.3}
 header .win{background:none;margin:0;width:34px;height:28px;border-radius:6px}
 .win svg,header svg{width:14px;height:14px}
 #plugin-entry{margin-left:auto;color:var(--sub)}
+#plugin-entry:is(.highlight,[aria-expanded=true]){color:#fa4059}
 #quit:hover{background:#e83049;color:white}
 main{flex:1;padding:6px var(--pad) 28px}
 .hero{display:flex;align-items:flex-end;gap:clamp(24px,2.8vw,36px);padding:4px 0 34px;position:relative;isolation:isolate}
@@ -504,7 +505,7 @@ header button{flex:none}
 .roam-modes{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
 .batch-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;margin:0 0 14px;border-radius:12px;background:var(--soft);border:1px solid var(--line)}
 .batch-bar .batch-count{font-size:13px;font-weight:600;margin-right:auto}
-.batch-bar button{padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;background:var(--card);color:var(--ink)}
+.batch-bar button{padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;background:var(--secondary-bg);color:var(--ink)}
 .batch-bar button:hover:not(:disabled){background:var(--line)}
 .batch-bar button.danger{color:#ff453a}
 .batch-bar button:disabled{opacity:.45;cursor:default}

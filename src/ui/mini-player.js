@@ -170,7 +170,7 @@
       [data-apple] #tools #close:hover{background:#d34054;color:white}
       [data-apple] #toggle{background:var(--ink);color:var(--surface);box-shadow:0 4px 10px rgba(16,16,20,.16)}
       [data-apple=dark] #toggle{box-shadow:0 4px 12px rgba(0,0,0,.32)}
-      [data-apple] #toggle:hover{background:var(--accent);color:white}
+      [data-apple] #toggle:hover{background:var(--accent);color:var(--accent-ink,white)}
       [data-apple] input{background-image:linear-gradient(to right,var(--accent) var(--fill,0%),var(--line) 0)}
       [data-apple] input:hover::-webkit-slider-thumb,[data-apple] input:focus-visible::-webkit-slider-thumb{background:var(--accent)}
       .compact #head{height:100%;grid-template-columns:42px minmax(0,1fr) auto;gap:9px;padding:7px 10px 9px}
@@ -558,12 +558,23 @@
     }
     let confirm;
     const confirmed = new Promise(resolve => { confirm = resolve; });
+    function contrastInk(hex) {
+      const raw = String(hex || '').trim().replace(/^#/, '');
+      if (!/^[0-9a-f]{6}$/i.test(raw)) return '#ffffff';
+      const channel = offset => {
+        const value = parseInt(raw.slice(offset, offset + 2), 16) / 255;
+        return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+      };
+      const lum = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+      return lum > 0.36 ? '#101014' : '#ffffff';
+    }
     bus.onmessage = ({ data }) => {
       if ((data.action === 'show' || data.action === 'appearance') && data.appearance) {
         body.style.removeProperty('color');
         body.style.removeProperty('background');
-        body.dataset.apple = data.appearance.scheme;
+        body.dataset.apple = data.appearance.scheme || 'dark';
         body.style.setProperty('--accent', data.appearance.accent);
+        body.style.setProperty('--accent-ink', contrastInk(data.appearance.accent));
       }
       if (data.action === 'show') confirm(true);
       seen = Date.now();
@@ -646,7 +657,12 @@
     };
 
     body.onkeydown = event => {
-      if (event.key === 'Escape' || (event.ctrlKey && event.shiftKey && event.code === 'KeyM')) close();
+      const sc = root.NiceNCM?._appShortcuts;
+      const isMiniToggle = sc ? sc.matches('miniPlayer', event) : (event.ctrlKey && event.shiftKey && event.code === 'KeyM');
+      if (event.key === 'Escape' || isMiniToggle) {
+        event.preventDefault();
+        close();
+      }
       if (event.key === 'Tab') body.classList.add('show');
     };
     body.onmouseleave = () => { body.classList.remove('show'); root.document.activeElement?.blur(); };

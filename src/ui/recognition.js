@@ -82,7 +82,7 @@
             const songs = matches(event);
             finish(songs.length ? "识别结果，点击歌曲播放" : "未识别到歌曲，请换一段音乐重试");
             songs.forEach(addResult);
-          } catch (_) { show("无法读取识曲结果，请重试"); }
+          } catch (_) { finish("无法读取识曲结果，请重试", true); }
         });
         task.timer = setTimeout(() => { if (current === task) finish(timeout, true); }, 30000);
         task.started = true;

@@ -195,8 +195,10 @@
         const active = row.dataset.song === id;
         if (row.classList.contains("current") === active) continue;
         row.classList.toggle("current", active);
-        const number = Number(row.getAttribute("aria-rowindex")) - 1;
-        row.firstElementChild.innerHTML = active ? icon("music") : String(number).padStart(2, "0");
+        if (!batchMode) {
+          const number = Number(row.getAttribute("aria-rowindex")) - 1;
+          row.firstElementChild.innerHTML = active ? icon("music") : String(number).padStart(2, "0");
+        }
       }
     }
 

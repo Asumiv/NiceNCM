@@ -376,7 +376,7 @@
       if (!verified()) clearEditor();
       updateComposer(); paint();
     }, follow(next) {
-      if (!panel.hidden && !fixed && song?.id!==next?.id) {
+      if (!panel.hidden && !fixed && String(song?.id ?? "") !== String(next?.id ?? "")) {
         if (song && (input.value.trim() || target || confirmBox.open || jobs.has(String(song.id)))) {
           show(song,true);
           feedback("已固定原歌曲，取消固定可跟随播放。");

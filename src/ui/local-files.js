@@ -42,12 +42,18 @@
       } catch (error) { if (!disposed && current === version && error.code !== "CANCELLED") report("本地音乐播放失败，请检查文件格式或是否已移动。"); }
     }
     var release = sdk.localMusic.subscribeOpen(open);
+    function isPluginDropTarget(event) {
+      var path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+      return path.some(function (node) { return node && (node.id === "nicencm-panel" || node.id === "cc-import-box"); });
+    }
     function drag(event) {
+      if (isPluginDropTarget(event)) return;
       if (event.dataTransfer && Array.from(event.dataTransfer.types || []).some(function (type) { return type === "Files" || type === "text/uri-list"; })) {
         event.preventDefault(); event.dataTransfer.dropEffect = "copy";
       }
     }
     function drop(event) {
+      if (isPluginDropTarget(event)) return;
       var data = event.dataTransfer;
       if (!data) return;
       var files = Array.from(data.files || []), paths = files.map(function (file) { return file.path; }).filter(Boolean);

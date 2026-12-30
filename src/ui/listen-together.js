@@ -547,8 +547,13 @@
     const elapsedLabel = $('#time-elapsed'), durationLabel = $('#time-total');
     const songImg = $('#song-img');
     const cCover = $('#c-cover');
+    let lastCoverUrl = '';
     songImg.onerror = () => { songImg.hidden = true; };
     cCover.onerror = () => { cCover.hidden = true; };
+    for (const sel of ['#me-avatar', '#partner-avatar', '#c-me-avatar', '#c-partner-avatar']) {
+      const img = $(sel);
+      if (img) img.onerror = () => { img.hidden = true; };
+    }
 
     function isDuo() {
       return state.status === 'together' || state.status === 'togetherOwner';
@@ -794,13 +799,14 @@
         const playing = pb.status === 'playing';
 
         $('#partner-name').textContent = partner.displayName || '好友';
-        if (me.avatarUrl) {
-          $('#me-avatar').src = me.avatarUrl;
-          $('#c-me-avatar').src = me.avatarUrl;
-        }
-        if (partner.avatarUrl) {
-          $('#partner-avatar').src = partner.avatarUrl;
-          $('#c-partner-avatar').src = partner.avatarUrl;
+        for (const [sel, url] of [['#me-avatar', me.avatarUrl], ['#c-me-avatar', me.avatarUrl], ['#partner-avatar', partner.avatarUrl], ['#c-partner-avatar', partner.avatarUrl]]) {
+          const img = $(sel);
+          if (!img) continue;
+          if (url) {
+            if (img.getAttribute('src') !== url) { img.hidden = false; img.src = url; }
+          } else {
+            img.hidden = true;
+          }
         }
 
         const subParts = ['本次 ' + formatDuration(st.thisTotalConnectionTime)];
@@ -819,11 +825,15 @@
         $('#c-sub-text').textContent = cSubParts.join(' · ');
 
         if (pb.cover) {
-          if (songImg.getAttribute('src') !== pb.cover) songImg.src = pb.cover;
-          if (cCover.getAttribute('src') !== pb.cover) cCover.src = pb.cover;
-          songImg.hidden = false;
-          cCover.hidden = false;
+          if (lastCoverUrl !== pb.cover) {
+            lastCoverUrl = pb.cover;
+            songImg.hidden = false;
+            cCover.hidden = false;
+            songImg.src = pb.cover;
+            cCover.src = pb.cover;
+          }
         } else {
+          lastCoverUrl = '';
           songImg.hidden = true;
           cCover.hidden = true;
         }

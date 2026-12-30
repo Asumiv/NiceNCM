@@ -74,12 +74,27 @@ test('睡眠定时器支持倒计时暂停、播完本曲截停防漏音与取�
   assert.equal(timer.getState().mode, 'off');
   assert.equal(timer.consumeAutoAdvance(), true, '拦截一次后恢复正常自动切歌');
 
-  // 3. Direct after-track mode and cancellation.
+  // 3. Direct after-track mode and cancellation must not pollute subsequent countdown preference.
   timer.startAfterCurrentTrack();
   assert.equal(timer.getState().mode, 'afterTrack');
   timer.cancel();
   assert.equal(timer.getState().mode, 'off');
   assert.equal(timer.consumeAutoAdvance(), true);
+
+  playState = { ...playState, loading: false, playback: { ...playState.playback, status: 'playing' } };
+  timer.startMinutes(10);
+  assert.equal(timer.getState().afterCurrentTrack, false, '单独启停播完本曲后不应污染后续倒计时默认行为');
+  scheduled.at(-1).fn();
+  assert.equal(pausedCount, 2, '未开启播完本曲时倒计时结束立即暂停');
+
+  // 3b. Disabling afterCurrentTrack after countdown already rolled into afterTrack pauses immediately.
+  playState = { ...playState, loading: false, playback: { ...playState.playback, status: 'playing' } };
+  timer.startMinutes(10, { afterCurrentTrack: true });
+  scheduled.at(-1).fn();
+  assert.equal(timer.getState().mode, 'afterTrack');
+  timer.setAfterCurrentTrack(false);
+  assert.equal(pausedCount, 3, '倒计时已转入播完本曲后取消勾选应立即执行暂停');
+  assert.equal(timer.getState().mode, 'off');
 
   // 4. Loading track stops cleanly on expiry.
   playState = { ...playState, loading: true, playback: { ...playState.playback, status: 'loading' } };
@@ -232,6 +247,10 @@ test('配置与听歌报告备份严格遵守白名单，支持按模块导出/�
   assert.ok(!serialized.includes('MUSIC_U') && !serialized.includes('secret-cookie-value'), '不导出敏感凭据');
   assert.ok(!serialized.includes('"setting"'), '不导出网易云原生配置');
   assert.equal(exported.entryCount, 7);
+
+  const emptyExport = backup.exportBackup(source, [], { appVersion: '1.2.0' });
+  assert.equal(emptyExport.entryCount, 0, '显式传空模块列表时不应回退导出全部模块');
+  assert.deepEqual(Object.keys(emptyExport.modules), []);
 
   const targetStorage = makeWebStorage();
   const parsed = backup.parseBackup(serialized);

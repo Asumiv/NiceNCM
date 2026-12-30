@@ -143,7 +143,7 @@
         } catch (error) {
           if (disposed) return;
           lastVerifyAt = Date.now();
-          if (error.code === "LOGIN_REQUIRED") {
+          if (error?.code === "LOGIN_REQUIRED" || Number(error?.code) === 301) {
             if (owner()) {
               snapshots?.forgetAccount?.(owner()).catch(report);
               reset();
@@ -439,6 +439,7 @@
       await sdk.playlists[add ? "addTrack" : "removeTrack"](meta.id, song.id);
       if (disposed || epoch !== generation) return;
       if (state.playlist.key === String(meta.id)) { invalidate("playlist"); await load("playlist", String(meta.id)); }
+      invalidate("created");
       await load("created");
     }
     async function editTracks(meta, songs, add) {
@@ -455,6 +456,7 @@
       await sdk.playlists[add ? "addTracks" : "removeTracks"](meta.id, ids);
       if (disposed || epoch !== generation) return { count: ids.length };
       if (state.playlist.key === String(meta.id)) { invalidate("playlist"); await load("playlist", String(meta.id)); }
+      invalidate("created");
       await load("created");
       return { count: ids.length };
     }
@@ -529,7 +531,8 @@
       lastQueue = value.queue;
       if (["roaming", "heartmode"].includes(value.source) && value.queue.length) {
         const p = state[value.source];
-        publish({ [value.source]: { ...p, key: value.source, source: value.source, items: unique(p.items.concat(value.queue)), loaded: true, more: true } });
+        const nextKey = p.key || (value.source === "roaming" ? (p.meta?.mode || "DEFAULT") : value.source);
+        publish({ [value.source]: { ...p, key: nextKey, source: value.source, items: unique(p.items.concat(value.queue)), loaded: true, more: true } });
       }
     });
     return { getState: () => state, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

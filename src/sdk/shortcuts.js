@@ -462,20 +462,25 @@
     return listAppShortcuts();
   }
 
-  function bindingFromEvent(event) {
-    if (!event || event.isComposing) return undefined;
+  function eventCode(event) {
+    if (!event) return "";
     var code = event.code || "";
     if (!code && typeof event.key === "string") {
       if (event.key.length === 1 && /[a-z]/i.test(event.key)) code = "Key" + event.key.toUpperCase();
       else if (/^[0-9]$/.test(event.key)) code = "Digit" + event.key;
       else code = event.key;
     }
+    return code;
+  }
+
+  function bindingFromEvent(event) {
+    if (!event || event.isComposing) return undefined;
     return normalizeBinding({
       ctrl: !!event.ctrlKey,
       alt: !!event.altKey,
       shift: !!event.shiftKey,
       meta: !!event.metaKey,
-      code: code
+      code: eventCode(event)
     });
   }
 
@@ -483,12 +488,17 @@
     if (appCapturing || !event || event.isComposing) return false;
     var binding = getAppShortcut(id);
     if (!binding) return false;
-    var code = event.code || (event.key && event.key.length === 1 && /[a-z]/i.test(event.key) ? "Key" + event.key.toUpperCase() : event.key);
     return !!event.ctrlKey === binding.ctrl &&
       !!event.altKey === binding.alt &&
       !!event.shiftKey === binding.shift &&
       !!event.metaKey === binding.meta &&
-      code === binding.code;
+      eventCode(event) === binding.code;
+  }
+
+  function notifyAppShortcuts() {
+    var snapshot = listAppShortcuts();
+    appListeners.forEach(function (fn) { try { fn(snapshot); } catch (_) {} });
+    return snapshot;
   }
 
   var appShortcuts = Object.freeze({
@@ -497,6 +507,7 @@
     set: setAppShortcut,
     reset: resetAppShortcut,
     resetAll: resetAllAppShortcuts,
+    reload: notifyAppShortcuts,
     matches: matchesAppShortcut,
     fromEvent: bindingFromEvent,
     formatBinding: formatBinding,

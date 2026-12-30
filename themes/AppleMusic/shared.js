@@ -104,7 +104,7 @@ const appleMusicShared = (() => {
       <div id="library-account">${icon('artist')}<span class="cut"></span>${control('refresh-library','刷新账号及歌单','refresh')}</div></aside>
       <section><header data-window-drag>${control('back','后退')}${control('forward','前进')}
       <label id="list-filter" hidden>${icon('search')}<input type="search" aria-label="在当前列表中搜索" maxlength="120" autocomplete="off"></label>
-      <button id="plugin-entry" title="NiceNCM" aria-label="NiceNCM" aria-haspopup="dialog"></button>
+      <button id="plugin-entry" title="NiceNCM" aria-label="NiceNCM" aria-expanded="false" aria-haspopup="dialog"></button>
       ${control('min','最小化','min','win')}${control('max','最大化','max','win')}${control('quit','关闭','close','win')}</header>
       <main tabindex="-1"></main></section>
       <div class="stage" hidden>

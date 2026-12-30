@@ -41,6 +41,9 @@
   let shareLinkRoomId = '';
   let shareLinkSongId = '';
   let imConnected = false;
+  let roomEpoch = 0;
+  let imEpoch = 0;
+  let polling = false;
 
   let stats = {
     listenCount: 0,
@@ -351,16 +354,20 @@
   }
 
   async function tryResolveShortUrl(shortUrl) {
+    const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
+      const timer = root.setTimeout(() => reject(new Error('timeout')), ms);
+      Promise.resolve(promise).then(v => { root.clearTimeout(timer); resolve(v); }, e => { root.clearTimeout(timer); reject(e); });
+    });
     // Try native network.fetch GET first, then browser fetch as fallback.
     try {
-      const res = await app._native.call('network.fetch', {
+      const res = await withTimeout(app._native.call('network.fetch', {
         url: shortUrl,
         method: 'GET',
         headers: {},
         retryCount: 0,
         isDecrypt: false,
         isXeapi: false
-      });
+      }), 8000);
       const haystacks = [
         res?.url,
         res?.redirectUrl,
@@ -375,22 +382,32 @@
     } catch (_) {}
     try {
       if (typeof root.fetch === 'function') {
-        const resp = await root.fetch(shortUrl, { redirect: 'follow' });
-        const fromUrl = parseInviteInput(resp.url || '');
-        if (fromUrl && fromUrl.roomId && fromUrl.inviterId) return fromUrl;
-        const text = await resp.text();
-        const fromBody = parseInviteInput(text.slice(0, 8192));
-        if (fromBody && fromBody.roomId && fromBody.inviterId) return fromBody;
+        const controller = typeof root.AbortController === 'function' ? new root.AbortController() : null;
+        const timer = controller ? root.setTimeout(() => controller.abort(), 8000) : null;
+        try {
+          const resp = await root.fetch(shortUrl, { redirect: 'follow', signal: controller?.signal });
+          const fromUrl = parseInviteInput(resp.url || '');
+          if (fromUrl && fromUrl.roomId && fromUrl.inviterId) return fromUrl;
+          const text = await resp.text();
+          const fromBody = parseInviteInput(text.slice(0, 8192));
+          if (fromBody && fromBody.roomId && fromBody.inviterId) return fromBody;
+        } finally {
+          if (timer != null) root.clearTimeout(timer);
+        }
       }
     } catch (_) {}
     return null;
   }
 
   async function ensureAccount() {
-    if (myAccount?.userId) return myAccount;
+    const currentId = app._currentMusicAccountId?.();
+    if (myAccount?.userId && (!currentId || String(currentId) === String(myAccount.userId))) return myAccount;
     const acc = await app.sdk.account.getCurrent();
     const user = normalizeUser(acc.profile || { userId: acc.userId, nickname: acc.account?.userName });
     if (!user) throw new Error('请先登录网易云音乐账号');
+    if (myAccount?.userId && String(myAccount.userId) !== String(user.userId)) {
+      friendsCache = { status: 'idle', items: [], error: '' };
+    }
     myAccount = user;
     return myAccount;
   }
@@ -502,11 +519,11 @@
   }
 
   async function reportPlaylist(commandType = 'REPLACE', customIds = null) {
-    if (!roomInfo?.roomId || roomStatus === 'alone') return;
+    if (!roomInfo?.roomId || roomStatus === 'alone') return false;
     const displayList = Array.isArray(customIds) && customIds.length
       ? customIds.map(onlineId).filter(Boolean).slice(0, MAX_SYNC_TRACKS)
       : buildOnlineIdsFromPlayer();
-    if (!displayList.length) return;
+    if (!displayList.length) return false;
     const randomList = shuffledCopy(displayList);
     const pb = readPlaybackSnapshot();
     const anchorSongId = onlineId(pb.id) || '';
@@ -528,18 +545,21 @@
       const localMapped = displayList.map(id => map.get(id)).filter(Boolean);
       if (localMapped.length === displayList.length) roomQueue = localMapped;
     }
+    const epoch = roomEpoch;
     try {
       await sendApi('/api/listen/together/sync/list/command/report', {
         roomId: roomInfo.roomId,
         playlistParam: JSON.stringify(param)
       });
-      publishWindowState(true);
+      if (epoch === roomEpoch) publishWindowState(true);
+      return true;
     } catch (error) {
-      if (Number(error?.code) === 488) {
+      if (epoch === roomEpoch && Number(error?.code) === 488) {
         await handleRoomInvalid(error.apiMessage);
       } else {
         log('reportPlaylist error: ' + error.message);
       }
+      return false;
     }
   }
 
@@ -732,7 +752,8 @@
       const pb = currentState.playback || {};
       const status = pb.pendingStatus || pb.status;
       if (cmd.commandType === 'PAUSE' || cmd.playStatus === 'PAUSE') {
-        if (status === 'playing') await app.sdk.playback.pause().catch(() => {});
+        if (currentState.loading || status === 'loading') await boundPlayer.stop?.().catch(() => {});
+        else if (status === 'playing') await (boundPlayer.pause?.() || app.sdk.playback.pause()).catch(() => {});
         lastObservedStatus = 'paused';
       } else if (cmd.commandType === 'PLAY' || cmd.playStatus === 'PLAY') {
         if (status === 'paused' || status === 'idle' || status === 'ended') {
@@ -756,6 +777,8 @@
     try {
       imUnsubEnter = app._native.subscribe('im.onEnter', event => {
         if (Number(event?.code) === 200) {
+          if (roomStatus === 'alone' || !roomInfo?.chatRoomId || imEpoch !== roomEpoch) return;
+          if (event?.chat_roomid && String(event.chat_roomid) !== String(roomInfo.chatRoomId)) return;
           imConnected = true;
           log('YunxinIM entered chatroom');
           publishWindowState(true);
@@ -773,6 +796,7 @@
 
   async function loginIm(chatRoomId) {
     imConnected = false;
+    imEpoch = roomEpoch;
     if (!chatRoomId) return;
     ensureImListeners();
     try {
@@ -784,6 +808,7 @@
 
   function leaveIm() {
     imConnected = false;
+    imEpoch = 0;
     try { app._native.callArgs('im.leave', []).catch(() => {}); } catch (_) {}
   }
 
@@ -855,9 +880,11 @@
   function scheduleHeartbeat() {
     if (heartbeatTimer) root.clearTimeout(heartbeatTimer);
     if (roomStatus === 'alone' || !roomInfo?.roomId) return;
+    const epoch = roomEpoch;
+    const targetRoomId = roomInfo.roomId;
     heartbeatTimer = root.setTimeout(async () => {
       heartbeatTimer = null;
-      if (roomStatus === 'alone' || !roomInfo?.roomId) return;
+      if (epoch !== roomEpoch || roomStatus === 'alone' || roomInfo?.roomId !== targetRoomId) return;
       const pb = readPlaybackSnapshot();
       const songId = onlineId(pb.id) || roomQueueIds[0];
       if (!songId) {
@@ -866,17 +893,19 @@
       }
       try {
         const res = await sendApi('/api/listen/together/heartbeat', {
-          roomId: roomInfo.roomId,
+          roomId: targetRoomId,
           songId,
           playStatus: pb.status === 'playing' ? 'PLAY' : 'PAUSE',
           progress: Math.max(1, Math.round(pb.current * 1000))
         });
+        if (epoch !== roomEpoch) return;
         if (res?.data?.result === false) {
           await handleRoomInvalid('一起听房间已失效');
           return;
         }
         scheduleHeartbeat();
       } catch (error) {
+        if (epoch !== roomEpoch) return;
         if (Number(error?.code) === 488) {
           await handleRoomInvalid(error.apiMessage || '一起听已失效，可重新邀请好友');
           return;
@@ -892,12 +921,15 @@
     if (roomStatus === 'alone' || !roomInfo?.roomId) return;
     scheduleHeartbeat();
 
+    const epoch = roomEpoch;
     const pollInterval = roomStatus === 'waiting' ? WAITING_POLL_MS : FALLBACK_POLL_MS;
     pollTimer = root.setInterval(async () => {
-      if (roomStatus === 'alone' || !roomInfo?.roomId) return;
+      if (polling || epoch !== roomEpoch || roomStatus === 'alone' || !roomInfo?.roomId) return;
       if (roomStatus !== 'waiting' && imConnected) return;
+      polling = true;
       try {
         const res = await sendApi('/api/listen/together/status/get', {});
+        if (epoch !== roomEpoch) return;
         const data = res?.data;
         if (!data?.inRoom || !data?.roomInfo?.roomId) {
           await handleRoomInvalid('一起听房间已结束');
@@ -915,12 +947,14 @@
         }
       } catch (error) {
         log('status poll error: ' + error.message);
+      } finally {
+        polling = false;
       }
     }, pollInterval);
 
     if (roomStatus === 'together' || roomStatus === 'togetherOwner') {
       durationTimer = root.setInterval(() => {
-        if (roomStatus === 'together' || roomStatus === 'togetherOwner') {
+        if (epoch === roomEpoch && (roomStatus === 'together' || roomStatus === 'togetherOwner')) {
           stats.thisTotalConnectionTime += 60;
           publishWindowState(true);
         }
@@ -929,6 +963,7 @@
   }
 
   function resetRoomLocalState() {
+    roomEpoch += 1;
     clearRoomTimers();
     leaveIm();
     roomStatus = 'alone';
@@ -957,14 +992,16 @@
 
   async function generateShareLinkForCurrentRoom() {
     if (!roomInfo?.roomId) throw new Error('尚未创建一起听房间');
+    const targetRoomId = roomInfo.roomId;
+    const epoch = roomEpoch;
     const pb = readPlaybackSnapshot();
     const songId = onlineId(pb.id) || roomQueueIds[0] || '0';
     const inviterId = roomInfo.creatorId || myAccount?.userId || '';
-    if (shareLink && shareLinkRoomId === roomInfo.roomId && shareLinkSongId === songId) {
+    if (shareLink && shareLinkRoomId === targetRoomId && shareLinkSongId === songId) {
       return shareLink;
     }
     const longUrl = SHARE_BASE + '?songId=' + encodeURIComponent(songId) +
-      '&roomId=' + encodeURIComponent(roomInfo.roomId) +
+      '&roomId=' + encodeURIComponent(targetRoomId) +
       '&inviterId=' + encodeURIComponent(inviterId);
     let result = longUrl;
     try {
@@ -973,8 +1010,9 @@
     } catch (error) {
       log('shorturl fallback to long url: ' + error.message);
     }
+    if (epoch !== roomEpoch || roomInfo?.roomId !== targetRoomId) return result;
     shareLink = result;
-    shareLinkRoomId = roomInfo.roomId;
+    shareLinkRoomId = targetRoomId;
     shareLinkSongId = songId;
     publishWindowState(true);
     return result;
@@ -982,6 +1020,7 @@
 
   async function enterRoomSession(info, nextStatus, { syncPlaylist = false } = {}) {
     await ensureAccount();
+    roomEpoch += 1;
     roomInfo = {
       roomId: String(info.roomId),
       chatRoomId: String(info.chatRoomId || ''),
@@ -1077,11 +1116,13 @@
     if (roomStatus === 'alone' || !roomInfo?.roomId) {
       await createRoom();
     }
+    if (!roomInfo?.roomId) throw new Error('房间尚未就绪，请重试');
+    const targetRoomId = roomInfo.roomId;
     invitingUser = target;
     publishWindowState(true);
     try {
       await sendApi('/api/listen/together/invite/message/send', {
-        roomId: roomInfo.roomId,
+        roomId: targetRoomId,
         acceptorId: uid
       });
       emitNotice('已向 ' + target.displayName + ' 发送一起听邀请', 'success');
@@ -1179,6 +1220,7 @@
       root.clearTimeout(seekReportTimer);
       seekReportTimer = null;
     }
+    let effectiveStatus = status;
     if (inActiveRoom && !suppressed && onlineId(songId)) {
       if (songId !== lastObservedSongId) {
         const former = onlineId(lastObservedSongId) || songId;
@@ -1189,13 +1231,15 @@
           const signature = queueSignature(snapshot.queue);
           if (signature && signature !== queueSignature(lastObservedQueue)) reportPlaylist('REPLACE').catch(() => {});
         }
+        const wantPlay = status === 'playing' || status === 'loading';
         reportPlayCommand({
           commandType: 'GOTO',
           formerSongId: former,
           targetSongId: songId,
-          playStatus: status === 'playing' || status === 'loading' ? 'PLAY' : 'PAUSE',
+          playStatus: wantPlay ? 'PLAY' : 'PAUSE',
           progressMs: Math.round((pb.current || 0) * 1000)
         }).catch(() => {});
+        if (wantPlay) effectiveStatus = 'playing';
       } else if ((status === 'playing' || status === 'paused') && status !== lastObservedStatus) {
         reportPlayCommand({
           commandType: status === 'playing' ? 'PLAY' : 'PAUSE',
@@ -1223,7 +1267,7 @@
     }
 
     lastObservedSongId = songId;
-    lastObservedStatus = status;
+    lastObservedStatus = effectiveStatus;
     lastObservedSeekVersion = seekVersion;
     lastObservedQueue = snapshot.queue;
     publishWindowState(queueChanged, seeked);
@@ -1300,7 +1344,11 @@
         return reply(true, { count: list.length });
       }
       if (action === 'syncMyQueue') {
-        await reportPlaylist('REPLACE');
+        const ok = await reportPlaylist('REPLACE');
+        if (!ok) {
+          emitNotice('暂无可同步的在线播放列表，或房间已断开', 'error');
+          return reply(false, '暂无可同步的在线播放列表');
+        }
         emitNotice('已将当前播放列表同步到房间', 'success');
         return reply(true, { synced: true });
       }
