@@ -80,12 +80,15 @@ const youtubeReportStyles = `
 .ytm-rp-art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .ytm-rp-initial{font-size:18px;font-weight:800}
 
-/* Charts: Trend SVG & 24h Rhythm */
-.ytm-rp-chart svg{display:block;width:100%;height:138px}
-.ytm-rp-axis{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
+/* Charts: Monotone Trend SVG & 24h Rhythm */
+.ytm-rp-chart svg{display:block;width:100%;height:146px;overflow:visible}
+.ytm-rp-chart-dot{fill:var(--surface);stroke:var(--accent);stroke-width:2;transition:r .14s ease}
+.ytm-rp-chart-dot.peak{fill:var(--accent);stroke:var(--ink);stroke-width:1.8}
+.ytm-rp-axis{display:flex;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
 .ytm-rp-hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));align-items:end;gap:4px;height:112px;padding-top:12px}
 .ytm-rp-hbar{position:relative;height:100%;display:flex;align-items:flex-end}
-.ytm-rp-hbar i{display:block;width:100%;min-height:4px;border-radius:3px 3px 0 0;background:var(--chip-hover);transition:height .25s ease}
+.ytm-rp-hbar i{display:block;width:100%;min-height:4px;border-radius:3px 3px 0 0;background:var(--chip-hover);transition:height .25s ease,filter .15s ease}
+.ytm-rp-hbar:hover i{filter:brightness(1.25)}
 .ytm-rp-hbar.peak i{background:linear-gradient(180deg,var(--accent),#ff5277)}
 .ytm-rp-hbar.active i{background:rgba(var(--accent-rgb),.55)}
 
@@ -120,11 +123,14 @@ const youtubeReportStyles = `
 .ytm-rp-month-sub{font-size:11.5px;color:var(--sub);margin-top:auto}
 
 /* Month Daily Calendar Heatmap */
+.ytm-rp-weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:6px;text-align:center;font-size:11.5px;font-weight:650;color:var(--sub)}
 .ytm-rp-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:8px}
+.ytm-rp-cal-pad{height:42px;pointer-events:none}
 .ytm-rp-cal-day{
   height:42px;border-radius:8px;flex-direction:column;gap:2px;font-size:12.5px;font-weight:700;
   background:var(--surface-2);border:1px solid transparent;color:var(--sub);font-variant-numeric:tabular-nums
 }
+.ytm-rp-cal-day:enabled:hover{transform:translateY(-1px);border-color:var(--line)}
 .ytm-rp-cal-day.has{color:var(--ink);background:rgba(var(--accent-rgb),var(--heat,.22))}
 .ytm-rp-cal-day.selected{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
 .ytm-rp-day-detail{margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)}

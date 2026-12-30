@@ -22,7 +22,7 @@ function createYouTubeReport({
   let store = null, owner = null;
   let reportKind = 'month', reportPage = 'overview', reportAnchor = new Date();
   let reportDay = 0, trackPage = 0;
-  let lastData = null, lastLabel = '';
+  let lastData = null, lastLabel = '', lastArtIndex = null;
 
   function shortDuration(ms) {
     const minutes = Math.floor(ms / 60000);
@@ -71,7 +71,7 @@ function createYouTubeReport({
     } catch (_) {}
     try {
       const m = getModel?.();
-      for (const key of ['liked', 'playlist', 'album', 'cloud']) {
+      for (const key of ['liked', 'daily', 'playlist', 'album', 'cloud']) {
         const items = m?.[key]?.items;
         if (Array.isArray(items)) items.forEach(indexSong);
       }
@@ -131,40 +131,85 @@ function createYouTubeReport({
     return String(h).padStart(2, '0') + ':00 峰值 • ' + slot;
   }
 
-  function smoothPath(pts, baseline = 114) {
-    if (!pts.length) return '';
-    if (pts.length === 1) return 'M' + pts[0][0].toFixed(1) + ',' + pts[0][1].toFixed(1);
-    let d = 'M' + pts[0][0].toFixed(1) + ',' + pts[0][1].toFixed(1);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[Math.max(0, i - 1)];
-      const p1 = pts[i];
-      const p2 = pts[i + 1];
-      const p3 = pts[Math.min(pts.length - 1, i + 2)];
-      const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
-      const cp1y = Math.min(baseline, Math.max(12, p1[1] + (p2[1] - p0[1]) / 6));
-      const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
-      const cp2y = Math.min(baseline, Math.max(12, p2[1] - (p3[1] - p1[1]) / 6));
-      d += ' C' + cp1x.toFixed(1) + ',' + cp1y.toFixed(1) + ' ' + cp2x.toFixed(1) + ',' + cp2y.toFixed(1) + ' ' + p2[0].toFixed(1) + ',' + p2[1].toFixed(1);
+  // Fritsch-Carlson monotone cubic Hermite spline: strictly bounded within [top, baseline], never overshoots below 0.
+  function monotonePath(pts, top = 16, baseline = 114) {
+    const n = pts.length;
+    if (!n) return '';
+    if (n === 1) return 'M' + pts[0][0].toFixed(1) + ',' + pts[0][1].toFixed(1);
+    const d = new Array(n - 1);
+    const dx = new Array(n - 1);
+    for (let i = 0; i < n - 1; i++) {
+      dx[i] = Math.max(0.001, pts[i + 1][0] - pts[i][0]);
+      d[i] = (pts[i + 1][1] - pts[i][1]) / dx[i];
     }
-    return d;
+    const m = new Array(n);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) {
+      if (d[i - 1] * d[i] <= 0) m[i] = 0;
+      else m[i] = (d[i - 1] + d[i]) / 2;
+    }
+    for (let i = 0; i < n - 1; i++) {
+      if (Math.abs(d[i]) < 1e-6) {
+        m[i] = 0;
+        m[i + 1] = 0;
+      } else {
+        const a = m[i] / d[i];
+        const b = m[i + 1] / d[i];
+        const h = Math.hypot(a, b);
+        if (h > 3) {
+          const scale = 3 / h;
+          m[i] = scale * a * d[i];
+          m[i + 1] = scale * b * d[i];
+        }
+      }
+    }
+    let path = 'M' + pts[0][0].toFixed(1) + ',' + pts[0][1].toFixed(1);
+    for (let i = 0; i < n - 1; i++) {
+      const step = dx[i] / 3;
+      const c1x = pts[i][0] + step;
+      const c1y = Math.min(baseline, Math.max(top, pts[i][1] + m[i] * step));
+      const c2x = pts[i + 1][0] - step;
+      const c2y = Math.min(baseline, Math.max(top, pts[i + 1][1] - m[i + 1] * step));
+      path += ' C' + c1x.toFixed(1) + ',' + c1y.toFixed(1) + ' ' + c2x.toFixed(1) + ',' + c2y.toFixed(1) + ' ' + pts[i + 1][0].toFixed(1) + ',' + pts[i + 1][1].toFixed(1);
+    }
+    return path;
   }
 
-  function trendChart(data, today) {
+  function trendChart(data) {
     const values = reportKind === 'year' ? data.months : data.days;
+    const labels = reportKind === 'year'
+      ? Array.from({ length: 12 }, (_, i) => (i + 1) + ' 月')
+      : (data.dates || []);
     const max = Math.max(1, ...values);
     const hasData = values.some(Boolean);
-    const pts = values.map((v, i) => [10 + (480 * i) / Math.max(1, values.length - 1), 114 - (96 * v) / max]);
-    const path = hasData ? smoothPath(pts, 114) : '';
-    const area = hasData ? path + ' L' + pts[pts.length - 1][0].toFixed(1) + ',118 L' + pts[0][0].toFixed(1) + ',118 Z' : '';
+    const topPad = 18, baseline = 132, spanY = baseline - topPad;
+    const pts = values.map((v, i) => [
+      16 + (968 * i) / Math.max(1, values.length - 1),
+      baseline - (spanY * v) / max
+    ]);
+    const path = hasData ? monotonePath(pts, topPad, baseline) : '';
+    const area = hasData ? path + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + baseline + ' L' + pts[0][0].toFixed(1) + ',' + baseline + ' Z' : '';
+    const peakIdx = hasData ? values.indexOf(Math.max(...values)) : -1;
     const axisLabels = reportKind === 'year'
       ? ['1月', '4月', '7月', '10月', '12月']
       : [data.dates[0]?.slice(5) || '', data.dates[Math.floor(data.dates.length / 2)]?.slice(5) || '', data.dates[data.dates.length - 1]?.slice(5) || ''];
     const uid = 'ytm-grad-' + reportKind;
-    return '<div class="ytm-rp-chart"><svg viewBox="0 0 500 124" preserveAspectRatio="none" aria-hidden="true">' +
-      '<defs><linearGradient id="' + uid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity=".42"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>' +
+    const gridLines = '<line x1="16" y1="' + topPad + '" x2="984" y2="' + topPad + '" stroke="var(--line-soft)" stroke-dasharray="4 5"/>' +
+      '<line x1="16" y1="' + (topPad + spanY / 2) + '" x2="984" y2="' + (topPad + spanY / 2) + '" stroke="var(--line-soft)" stroke-dasharray="4 5"/>' +
+      '<line x1="16" y1="' + baseline + '" x2="984" y2="' + baseline + '" stroke="var(--line)"/>';
+    const dots = hasData ? pts.map(([x, y], idx) => {
+      if (!values[idx] && idx !== peakIdx) return '';
+      const isPeak = idx === peakIdx;
+      const tip = (labels[idx] || '') + ' · ' + compactDuration(values[idx]);
+      return '<circle class="ytm-rp-chart-dot' + (isPeak ? ' peak' : '') + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (isPeak ? '5.2' : '3.4') + '"><title>' + esc(tip) + '</title></circle>';
+    }).join('') : '';
+    return '<div class="ytm-rp-chart"><svg viewBox="0 0 1000 146" preserveAspectRatio="none" aria-hidden="true">' +
+      '<defs><linearGradient id="' + uid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity=".36"/><stop offset="100%" stop-color="var(--accent)" stop-opacity=".02"/></linearGradient></defs>' +
+      gridLines +
       (hasData
-        ? '<path d="' + area + '" fill="url(#' + uid + ')"/><path d="' + path + '" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>'
-        : '<line x1="10" y1="114" x2="490" y2="114" stroke="var(--line)" stroke-dasharray="4 4"/>') +
+        ? '<path d="' + area + '" fill="url(#' + uid + ')"/><path d="' + path + '" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>' + dots
+        : '') +
       '</svg><div class="ytm-rp-axis">' + axisLabels.map(t => '<span>' + esc(t) + '</span>').join('') + '</div></div>';
   }
 
@@ -180,7 +225,7 @@ function createYouTubeReport({
       '<div class="ytm-rp-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>';
   }
 
-  function renderMonthWall(year, artIndex) {
+  function renderMonthWall(year) {
     const cards = [];
     for (let m = 0; m < 12; m++) {
       const snap = store.month(year, m);
@@ -196,6 +241,9 @@ function createYouTubeReport({
 
   function renderCalendar(data, artIndex) {
     const maxDay = Math.max(1, ...data.days);
+    const firstDate = data.dates?.[0] ? new Date(data.dates[0] + 'T00:00:00') : new Date(reportAnchor.getFullYear(), reportAnchor.getMonth(), 1);
+    const leadPad = (firstDate.getDay() + 6) % 7;
+    const pads = Array.from({ length: leadPad }, () => '<span class="ytm-rp-cal-pad" aria-hidden="true"></span>').join('');
     const cells = data.days.map((ms, idx) => {
       const dayNum = idx + 1;
       const heat = ms ? (0.18 + 0.65 * (ms / maxDay)).toFixed(2) : '0';
@@ -215,13 +263,15 @@ function createYouTubeReport({
         ).join('') : '<p class="empty">这一天没有听歌记录</p>') + '</div>';
     }
     return '<div class="ytm-rp-card" style="margin-bottom:20px"><div class="ytm-rp-card-head"><h2>每日收听热力日历</h2><small>点击日期查看当天曲目</small></div>' +
-      '<div class="ytm-rp-cal">' + cells + '</div>' + detail + '</div>';
+      '<div class="ytm-rp-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>' +
+      '<div class="ytm-rp-cal">' + pads + cells + '</div>' + detail + '</div>';
   }
 
-  function renderOverview(data, today, artIndex) {
+  function renderOverview(data, artIndex) {
     const activeDays = data.days.filter(Boolean).length;
     const totalPlays = data.tracks.reduce((sum, t) => sum + (t.plays || 0), 0);
     const topTrack = data.tracks[0];
+    const peakVal = Math.max(0, ...(reportKind === 'year' ? data.months : data.days));
     const kpis = '<div class="ytm-rp-kpis">' +
       '<div class="ytm-rp-kpi"><small>累计收听时长</small><strong>' + shortDuration(data.ms) + '</strong><span>活跃 ' + activeDays + ' 天</span></div>' +
       '<div class="ytm-rp-kpi"><small>听过的曲目</small><strong>' + data.tracks.length + ' 首</strong><span>总播放 ' + totalPlays + ' 次</span></div>' +
@@ -240,7 +290,9 @@ function createYouTubeReport({
         '<h3>开启你的听歌回顾</h3><p>在任意主题中播放音乐，本机统计会自动生成你的专属 Recap。</p></div></div>';
 
     const hoursCard = '<div class="ytm-rp-card"><div class="ytm-rp-card-head"><h2>24 小时听歌分布</h2><small>' + esc(peakHourLabel(data.hours)) + '</small></div>' + hoursChart(data.hours) + '</div>';
-    const trendCard = '<div class="ytm-rp-card" style="margin-bottom:20px"><div class="ytm-rp-card-head"><h2>收听时长趋势</h2><small>' + esc(lastLabel) + '</small></div>' + trendChart(data, today) + '</div>';
+    const trendCard = '<div class="ytm-rp-card" style="margin-bottom:20px"><div class="ytm-rp-card-head"><h2>收听时长趋势</h2><small>' +
+      esc(peakVal ? '单' + (reportKind === 'year' ? '月' : '日') + '峰值 ' + compactDuration(peakVal) + ' • ' + lastLabel : lastLabel) +
+      '</small></div>' + trendChart(data) + '</div>';
 
     const maxTrackMs = Math.max(1, data.tracks[0]?.ms || 1);
     const maxArtistMs = Math.max(1, data.artists[0]?.ms || 1);
@@ -265,7 +317,7 @@ function createYouTubeReport({
       '<div class="ytm-rp-card"><div class="ytm-rp-card-head"><h2>热门艺人</h2><small>点击查看艺人主页</small></div>' + topArtistsHtml + '</div></div>';
 
     const extra = reportKind === 'year'
-      ? renderMonthWall(reportAnchor.getFullYear(), artIndex)
+      ? renderMonthWall(reportAnchor.getFullYear())
       : reportKind === 'month' ? renderCalendar(data, artIndex) : '';
 
     return kpis + '<div class="ytm-rp-grid">' + spotlight + hoursCard + '</div>' + trendCard + ranks + extra;
@@ -312,6 +364,176 @@ function createYouTubeReport({
     return badges + '<div class="ytm-rp-card"><div class="ytm-rp-card-head"><h2>去年今天</h2><small>' + esc(hist.anniversary || '') + '</small></div>' + memList + '</div>';
   }
 
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawPosterCanvas(canvas, coverImg) {
+    const ctx = canvas.getContext?.('2d');
+    if (!ctx || !lastData) return;
+    const accent = getAccent?.() || '#ff0033';
+    const dark = isDark?.() !== false;
+    const ink = dark ? '#ffffff' : '#0f0f0f';
+    const sub = dark ? '#aaaaaa' : '#606060';
+    const cardBg = dark ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.045)';
+    const cardLine = dark ? 'rgba(255,255,255,.11)' : 'rgba(0,0,0,.09)';
+    const fontFamily = '"Segoe UI","Microsoft YaHei UI",sans-serif';
+
+    const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
+    bg.addColorStop(0, dark ? '#08080c' : '#ffffff');
+    bg.addColorStop(0.5, dark ? '#130b11' : '#fff4f6');
+    bg.addColorStop(1, dark ? '#060a14' : '#eef5ff');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1080, 1350);
+
+    const glow1 = ctx.createRadialGradient(180, 170, 20, 180, 170, 620);
+    glow1.addColorStop(0, accent + (dark ? '5c' : '33'));
+    glow1.addColorStop(1, 'transparent');
+    ctx.fillStyle = glow1;
+    ctx.fillRect(0, 0, 1080, 1350);
+
+    const glow2 = ctx.createRadialGradient(920, 1120, 20, 920, 1120, 520);
+    glow2.addColorStop(0, dark ? 'rgba(62,166,255,.22)' : 'rgba(62,166,255,.16)');
+    glow2.addColorStop(1, 'transparent');
+    ctx.fillStyle = glow2;
+    ctx.fillRect(0, 0, 1080, 1350);
+
+    // Header badge + Title
+    ctx.fillStyle = accent;
+    roundRect(ctx, 76, 78, 342, 46, 23);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 22px ' + fontFamily;
+    ctx.fillText('YOUTUBE MUSIC RECAP', 102, 109);
+
+    ctx.fillStyle = ink;
+    ctx.font = '900 62px ' + fontFamily;
+    ctx.fillText(lastLabel || '听歌回顾', 76, 198);
+
+    // 3 KPI Cards
+    const peakH = lastData.hours?.some(Boolean) ? String(lastData.hours.indexOf(Math.max(...lastData.hours))).padStart(2, '0') + ':00' : '—';
+    const kpis = [
+      ['累计收听', shortDuration(lastData.ms)],
+      ['听过曲目', lastData.tracks.length + ' 首'],
+      ['峰值时段', peakH]
+    ];
+    kpis.forEach(([label, val], idx) => {
+      const x = 76 + idx * 316;
+      ctx.fillStyle = cardBg;
+      ctx.strokeStyle = cardLine;
+      ctx.lineWidth = 2;
+      roundRect(ctx, x, 236, 296, 128, 20);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = sub;
+      ctx.font = '600 22px ' + fontFamily;
+      ctx.fillText(label, x + 26, 278);
+      ctx.fillStyle = ink;
+      ctx.font = '900 38px ' + fontFamily;
+      ctx.fillText(String(val).slice(0, 12), x + 26, 336);
+    });
+
+    // #1 Spotlight Card
+    const topTrack = lastData.tracks[0];
+    ctx.fillStyle = cardBg;
+    ctx.strokeStyle = cardLine;
+    roundRect(ctx, 76, 392, 928, 176, 24);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.save();
+    roundRect(ctx, 104, 418, 124, 124, 16);
+    ctx.clip();
+    if (coverImg) {
+      ctx.drawImage(coverImg, 104, 418, 124, 124);
+    } else {
+      const cg = ctx.createLinearGradient(104, 418, 228, 542);
+      cg.addColorStop(0, accent);
+      cg.addColorStop(1, '#3ea6ff');
+      ctx.fillStyle = cg;
+      ctx.fillRect(104, 418, 124, 124);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 52px ' + fontFamily;
+      ctx.fillText('♪', 148, 498);
+    }
+    ctx.restore();
+
+    ctx.fillStyle = accent;
+    ctx.font = '800 22px ' + fontFamily;
+    ctx.fillText('#1 头号单曲', 256, 452);
+    ctx.fillStyle = ink;
+    ctx.font = '800 38px ' + fontFamily;
+    ctx.fillText(String(topTrack?.name || '等待你的首曲').slice(0, 20), 256, 502);
+    ctx.fillStyle = sub;
+    ctx.font = '500 24px ' + fontFamily;
+    ctx.fillText(topTrack ? (topTrack.artists.join(' / ') + ' • ' + compactDuration(topTrack.ms)).slice(0, 34) : '本机听歌统计自动生成', 256, 540);
+
+    // TOP 5 TRACKS with visual duration bars
+    ctx.fillStyle = accent;
+    ctx.font = '800 26px ' + fontFamily;
+    ctx.fillText('TOP TRACKS', 76, 630);
+    const maxMs = Math.max(1, lastData.tracks[0]?.ms || 1);
+    lastData.tracks.slice(0, 5).forEach((t, idx) => {
+      const y = 690 + idx * 84;
+      ctx.fillStyle = idx < 3 ? accent : sub;
+      ctx.font = '900 32px ' + fontFamily;
+      ctx.fillText(String(idx + 1).padStart(2, '0'), 76, y);
+      ctx.fillStyle = ink;
+      ctx.font = '700 30px ' + fontFamily;
+      ctx.fillText(String(t.name || '').slice(0, 24), 142, y - 4);
+      ctx.fillStyle = sub;
+      ctx.font = '600 23px ' + fontFamily;
+      const dur = compactDuration(t.ms);
+      ctx.fillText(dur, 1004 - ctx.measureText(dur).width, y - 4);
+      ctx.fillStyle = cardLine;
+      roundRect(ctx, 142, y + 14, 862, 6, 3);
+      ctx.fill();
+      ctx.fillStyle = accent;
+      roundRect(ctx, 142, y + 14, Math.max(36, Math.round(862 * (t.ms / maxMs))), 6, 3);
+      ctx.fill();
+    });
+
+    // TOP ARTISTS Pills
+    if (lastData.artists?.length) {
+      ctx.fillStyle = sub;
+      ctx.font = '700 22px ' + fontFamily;
+      ctx.fillText('TOP ARTISTS', 76, 1142);
+      let ax = 76;
+      lastData.artists.slice(0, 3).forEach((a, idx) => {
+        const text = (idx + 1) + '. ' + String(a.name || '').slice(0, 12);
+        ctx.font = '700 24px ' + fontFamily;
+        const w = Math.min(290, ctx.measureText(text).width + 44);
+        if (ax + w > 1008) return;
+        ctx.fillStyle = cardBg;
+        ctx.strokeStyle = cardLine;
+        roundRect(ctx, ax, 1160, w, 48, 24);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = ink;
+        ctx.fillText(text, ax + 22, 1192);
+        ax += w + 14;
+      });
+    }
+
+    // Footer divider & signature
+    ctx.fillStyle = cardLine;
+    ctx.fillRect(76, 1244, 928, 2);
+    ctx.fillStyle = sub;
+    ctx.font = '600 24px ' + fontFamily;
+    ctx.fillText('NiceNCM · YouTube Music 主题', 76, 1296);
+
+    try {
+      const link = dialog.querySelector('#ytm-save-poster');
+      if (link) link.href = canvas.toDataURL('image/png');
+    } catch (_) {}
+  }
+
   function openPoster() {
     if (!lastData) return;
     dialog.className = 'ytm-poster-dialog';
@@ -320,72 +542,34 @@ function createYouTubeReport({
       '<div class="ytm-poster-actions"><button class="ytm-btn-sub" data-action="cancel">关闭</button>' +
       '<a id="ytm-save-poster" download="YouTubeMusic-Recap.png">保存 PNG</a></div>';
     const canvas = dialog.querySelector('canvas');
-    const ctx = canvas.getContext?.('2d');
-    if (ctx) {
-      const accent = getAccent?.() || '#ff0033';
-      const dark = isDark?.() !== false;
-      const bg = ctx.createLinearGradient(0, 0, 1080, 1350);
-      bg.addColorStop(0, dark ? '#08080b' : '#ffffff');
-      bg.addColorStop(0.55, dark ? '#140c12' : '#fff2f4');
-      bg.addColorStop(1, dark ? '#05080f' : '#eef6ff');
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, 1080, 1350);
-      const glow = ctx.createRadialGradient(180, 180, 20, 180, 180, 620);
-      glow.addColorStop(0, accent + '66');
-      glow.addColorStop(1, 'transparent');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, 1080, 1350);
-
-      ctx.fillStyle = accent;
-      ctx.fillRect(84, 92, 18, 66);
-      ctx.fillStyle = dark ? '#ffffff' : '#0f0f0f';
-      ctx.font = '800 32px "Segoe UI","Microsoft YaHei UI",sans-serif';
-      ctx.fillText('YOUTUBE MUSIC RECAP', 120, 122);
-      ctx.font = '900 66px "Segoe UI","Microsoft YaHei UI",sans-serif';
-      ctx.fillText(lastLabel || '听歌回顾', 120, 198);
-
-      ctx.fillStyle = dark ? '#aaaaaa' : '#606060';
-      ctx.font = '600 30px "Segoe UI","Microsoft YaHei UI",sans-serif';
-      ctx.fillText('累计收听时长', 84, 310);
-      ctx.fillStyle = dark ? '#ffffff' : '#0f0f0f';
-      ctx.font = '900 84px "Segoe UI","Microsoft YaHei UI",sans-serif';
-      ctx.fillText(shortDuration(lastData.ms), 84, 408);
-
-      ctx.fillStyle = accent;
-      ctx.font = '800 32px "Segoe UI","Microsoft YaHei UI",sans-serif';
-      ctx.fillText('TOP TRACKS', 84, 520);
-      lastData.tracks.slice(0, 5).forEach((t, idx) => {
-        const y = 590 + idx * 102;
-        ctx.fillStyle = accent;
-        ctx.font = '900 38px "Segoe UI","Microsoft YaHei UI",sans-serif';
-        ctx.fillText(String(idx + 1).padStart(2, '0'), 84, y);
-        ctx.fillStyle = dark ? '#ffffff' : '#0f0f0f';
-        ctx.font = '700 34px "Segoe UI","Microsoft YaHei UI",sans-serif';
-        ctx.fillText(String(t.name || '').slice(0, 26), 156, y - 6);
-        ctx.fillStyle = dark ? '#aaaaaa' : '#606060';
-        ctx.font = '500 24px "Segoe UI","Microsoft YaHei UI",sans-serif';
-        ctx.fillText((t.artists.join(' / ') + ' • ' + compactDuration(t.ms)).slice(0, 38), 156, y + 32);
-      });
-
-      ctx.fillStyle = dark ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.12)';
-      ctx.fillRect(84, 1188, 912, 2);
-      ctx.fillStyle = dark ? '#aaaaaa' : '#606060';
-      ctx.font = '600 26px "Segoe UI","Microsoft YaHei UI",sans-serif';
-      ctx.fillText('NiceNCM · YouTube Music 主题', 84, 1252);
-      try { dialog.querySelector('#ytm-save-poster').href = canvas.toDataURL('image/png'); } catch (_) {}
-    }
+    drawPosterCanvas(canvas, null);
     dialog.showModal();
+
+    const topTrack = lastData.tracks?.[0];
+    const artUrl = topTrack && lastArtIndex ? resolveCover(topTrack, lastArtIndex, 'track', 300) : '';
+    if (artUrl && typeof Image === 'function' && (/^data:/i.test(artUrl) || /^https:\/\//i.test(artUrl))) {
+      const img = new Image();
+      if (!/^data:/i.test(artUrl)) img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (!dialog.open || !canvas.isConnected) return;
+        try {
+          drawPosterCanvas(canvas, img);
+        } catch (_) {
+          drawPosterCanvas(canvas, null);
+        }
+      };
+      img.src = artUrl;
+    }
   }
 
   function renderHtml() {
     if (!store) return '<p class="empty">听歌报告暂不可用</p>';
-    const api = window.NiceNCM?._listening;
-    const today = api ? api.dayKey(new Date()) : '';
     const data = store.period(reportKind, reportAnchor);
     const label = periodLabel();
     lastData = data;
     lastLabel = label;
     const artIndex = buildArtIndex();
+    lastArtIndex = artIndex;
 
     const kindSeg = '<div class="ytm-seg">' + Object.entries(periodNames).map(([k, text]) =>
       '<button data-rp-kind="' + k + '" aria-pressed="' + (k === reportKind) + '">' + text + '</button>'
@@ -399,7 +583,7 @@ function createYouTubeReport({
 
     const body = reportPage === 'tracks' ? renderTracksTab(data, artIndex)
       : reportPage === 'memories' ? renderMemoriesTab(artIndex)
-      : renderOverview(data, today, artIndex);
+      : renderOverview(data, artIndex);
 
     return '<div class="ytm-rp">' +
       '<div class="ytm-rp-top"><div class="ytm-rp-brand"><span class="ytm-rp-eyebrow">YOUTUBE MUSIC RECAP</span>' +
