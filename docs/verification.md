@@ -1,4 +1,4 @@
-# NiceNCM 1.2.0 交付验证
+# NiceNCM 1.3.0 交付验证
 
 目标客户端：网易云音乐 `3.1.44.205670`（CEF 91，Windows x64）
 
@@ -11,8 +11,11 @@ npm run build:js
 npm test
 ```
 
-覆盖 12 个测试套件。
+覆盖 15 个测试套件。
 
+- `test/batch1-features.test.mjs` 覆盖睡眠定时、歌词校时与来源选择、配置及听歌报告备份。
+- `test/batch3-library.test.mjs` 覆盖关注歌手、收藏专辑、榜单、歌单操作和网盘删除。
+- `test/youtube-theme.test.mjs` 覆盖 YouTube Music 主题的界面与交互。
 - `test/framework.test.mjs`：DOM 就绪顺序、插件失败隔离与重试、停用开关与生命周期事件；
 - `test/runtime.test.mjs`：插件清单校验、本地插件加载/隔离、目标页过滤与 `build/runtime.js` 一致性；
 - `test/plugin-api.test.mjs`：压缩包内存解压热重载、目录穿越拒绝、插件包导入/卸载、`min_nicencm_version` 版本校验、第三方主题注册/自动注销、自定义 CSS、权限校验、文件读写与目录监听、诊断历史上限/合并/清空，以及清单和主题 SDK 不兼容时的明确提示；
@@ -45,7 +48,7 @@ try { node --test test/plugin-api.test.mjs } finally { Remove-Item Env:NICENCM_E
 
 - 以 `/W3` 零警告编译 MinHook 1.3.4、以 `/W4 /WX` 严格零警告编译 `native/*.cpp` 并链接 `build/msimg32.dll`；
 - 运行 `test/native/now-playing-native.cpp`、`test/native/plugins-native.cpp`、`test/native/update-check-native.cpp`、`test/native/window-frame-native.cpp`、`test/native/chinese-text-native.cpp`、`test/native/desktop-lyrics-native.cpp` 原生固件测试（可选加 `--check-smtc` 验证 `test/native/smtc.cpp`）；
-- 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v1.2.0-Installer.exe`）。
+- 编译并校验 `build/NiceNCM-Installer.exe`（支持 `-OutputName NiceNCM-v1.3.0-Installer.exe`）。
 
 ### 安全模式恢复入口
 
