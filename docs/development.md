@@ -228,7 +228,7 @@ themes/
   AppleMusic/          Apple Music 主题入口、共享模板、视图渲染、弹窗菜单、沉浸歌词页、听歌报告与样式
   YouTubeMusic/        YouTube Music 主题入口、可折叠导航、快速精选/探索/媒体库视图、上滑三标签播放页与 Recap 报告
 plugins/NiceNCM/       共用顶栏按钮、状态面板与控制中心入口
-.github/workflows/     Windows x64 自动构建测试（CI）与 Tag 草稿发布（Release）工作流
+.github/workflows/     Windows x64 自动构建测试（CI）、每日预发布（Nightly）与 Tag 草稿发布（Release）工作流
 docs/                  开发指南、验收清单与项目截图
 installer/             Windows WPF 安装器源码（C# / XAML / manifest / 构建脚本）
 third_party/           CEF 91 头文件、MinHook 1.3.4、AMLL TTML、fflate

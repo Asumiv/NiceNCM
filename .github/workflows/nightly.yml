@@ -1,0 +1,331 @@
+name: Nightly CI Release
+
+on:
+  schedule:
+    # 每天北京时间 00:00（UTC 16:00）触发
+    - cron: '0 16 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '即使 main 自上次 nightly 以来无新提交也强制构建并发布'
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: nightly-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check for New Commits
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.inspect.outputs.should_release }}
+      previous_sha: ${{ steps.inspect.outputs.previous_sha }}
+    steps:
+      - name: Inspect main vs nightly tag
+        id: inspect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE_RELEASE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          TAG="nightly"
+          TARGET_SHA="${GITHUB_SHA}"
+          PREV_SHA=""
+          RELEASE_EXISTS="false"
+          RELEASE_COMPLETE="false"
+
+          # Query exact refs/tags/nightly commit SHA (handle both lightweight and annotated tags,
+          # and guard against GitHub's prefix-match array response when the exact ref is absent).
+          if TAG_REF_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" 2>/dev/null); then
+            OBJ_TYPE=$(jq -r --arg ref "refs/tags/${TAG}" 'if type == "object" and .ref == $ref then (.object.type // "") else "" end' <<<"$TAG_REF_JSON")
+            OBJ_SHA=$(jq -r --arg ref "refs/tags/${TAG}" 'if type == "object" and .ref == $ref then (.object.sha // "") else "" end' <<<"$TAG_REF_JSON")
+            if [ "$OBJ_TYPE" = "commit" ]; then
+              PREV_SHA="$OBJ_SHA"
+            elif [ "$OBJ_TYPE" = "tag" ] && [ -n "$OBJ_SHA" ]; then
+              PREV_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${OBJ_SHA}" --jq '.object.sha // ""' 2>/dev/null || true)
+            fi
+          fi
+
+          # Verify that a published nightly pre-release exists and contains all expected assets.
+          if REL_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" 2>/dev/null); then
+            RELEASE_EXISTS="true"
+            IS_DRAFT=$(jq -r '.draft' <<<"$REL_JSON")
+            IS_PRERELEASE=$(jq -r '.prerelease' <<<"$REL_JSON")
+            HAS_INSTALLER=$(jq -r '[.assets[].name] | index("NiceNCM-Nightly-Installer.exe") != null' <<<"$REL_JSON")
+            HAS_DLL=$(jq -r '[.assets[].name] | index("msimg32.dll") != null' <<<"$REL_JSON")
+            HAS_SUMS=$(jq -r '[.assets[].name] | index("SHA256SUMS.txt") != null' <<<"$REL_JSON")
+            if [ "$IS_DRAFT" = "false" ] && [ "$IS_PRERELEASE" = "true" ] && [ "$HAS_INSTALLER" = "true" ] && [ "$HAS_DLL" = "true" ] && [ "$HAS_SUMS" = "true" ]; then
+              RELEASE_COMPLETE="true"
+            fi
+          fi
+
+          SHOULD_RELEASE="true"
+          REASON=""
+
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ] && [ "${FORCE_RELEASE}" = "true" ]; then
+            SHOULD_RELEASE="true"
+            REASON="手动触发 workflow_dispatch（force=true），执行强制构建与发布。"
+          elif [ "$RELEASE_COMPLETE" = "true" ] && [ -n "$PREV_SHA" ] && [ "$PREV_SHA" = "$TARGET_SHA" ]; then
+            SHOULD_RELEASE="false"
+            REASON="main 分支自上次 nightly（\`${TARGET_SHA:0:7}\`）以来没有新提交，本次跳过构建与发布。"
+          elif [ "$RELEASE_EXISTS" = "false" ]; then
+            SHOULD_RELEASE="true"
+            REASON="尚未存在 nightly Release，准备首次发布（\`${TARGET_SHA:0:7}\`）。"
+          elif [ "$RELEASE_COMPLETE" = "false" ]; then
+            SHOULD_RELEASE="true"
+            REASON="现有 nightly Release 状态或附件不完整，准备重新构建并发布（\`${TARGET_SHA:0:7}\`）。"
+          else
+            SHOULD_RELEASE="true"
+            REASON="检测到新提交（\`${PREV_SHA:0:7}\` -> \`${TARGET_SHA:0:7}\`），准备构建并更新 nightly Release。"
+          fi
+
+          echo "target_sha=${TARGET_SHA}"
+          echo "previous_sha=${PREV_SHA}"
+          echo "release_exists=${RELEASE_EXISTS}"
+          echo "release_complete=${RELEASE_COMPLETE}"
+          echo "should_release=${SHOULD_RELEASE}"
+          echo "reason=${REASON}"
+
+          {
+            echo "### Nightly CI 发布检查"
+            echo ""
+            echo "- ${REASON}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "should_release=${SHOULD_RELEASE}"
+            echo "previous_sha=${PREV_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-and-release:
+    name: Build, Test & Publish Nightly Release
+    needs: check
+    if: needs.check.outputs.should_release == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate Version & Prepare Metadata
+        id: meta
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          $pkg = (Get-Content -LiteralPath .\package.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+          $plugin = (Get-Content -LiteralPath .\plugins\NiceNCM\manifest.json -Raw -Encoding UTF8 | ConvertFrom-Json).version
+          if ($pkg -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -or $plugin -cne $pkg) {
+            throw "Version mismatch: package.json=$pkg, manifest.json=$plugin"
+          }
+          $beijingNow = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(8))
+          $buildDate = $beijingNow.ToString('yyyy-MM-dd')
+          $buildTime = $beijingNow.ToString('yyyy-MM-dd HH:mm:ss') + ' UTC+8'
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+
+          [System.IO.File]::AppendAllLines(
+            $env:GITHUB_OUTPUT,
+            [string[]]@(
+              "base_version=$pkg",
+              "build_date=$buildDate",
+              "build_time=$buildTime",
+              "short_sha=$shortSha"
+            ),
+            $utf8NoBom
+          )
+
+      - name: Build DLL, Installer & Run Native Tests
+        run: |
+          .\build.ps1 --check-now-playing --check-plugins --check-updates --check-window-frame --check-chinese-text --check-desktop-lyrics --check-safe-mode
+
+      - name: Run Unit, WPF & Browser Tests
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node --check .\build\runtime.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -STA -File .\test\safe-mode.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -STA -File .\test\installer.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:browser
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package Nightly Installer & SHA256 Checksums
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installerName = 'NiceNCM-Nightly-Installer.exe'
+          .\installer\build.ps1 -OutputName $installerName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $files = @(
+            (Join-Path build $installerName),
+            (Join-Path build 'msimg32.dll')
+          )
+          $lines = foreach ($file in $files) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+              throw "Missing build artifact: $file"
+            }
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $(Split-Path -Leaf $file)"
+          }
+          $lines | Set-Content -LiteralPath .\build\SHA256SUMS.txt -Encoding ascii
+          Get-Content -LiteralPath .\build\SHA256SUMS.txt
+
+      - name: Generate Nightly Release Notes
+        env:
+          BASE_VERSION: ${{ steps.meta.outputs.base_version }}
+          BUILD_TIME: ${{ steps.meta.outputs.build_time }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+          PREVIOUS_SHA: ${{ needs.check.outputs.previous_sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          node .\tools\nightly-notes.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Nightly Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NiceNCM-Nightly-${{ steps.meta.outputs.build_date }}-${{ steps.meta.outputs.short_sha }}-x64
+          retention-days: 14
+          path: |
+            build/NiceNCM-Nightly-Installer.exe
+            build/msimg32.dll
+            build/SHA256SUMS.txt
+
+      - name: Publish Rolling Nightly GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUILD_DATE: ${{ steps.meta.outputs.build_date }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [Console]::OutputEncoding = $utf8NoBom
+          $OutputEncoding = $utf8NoBom
+
+          $tag = 'nightly'
+          $title = "NiceNCM Nightly $($env:BUILD_DATE) ($($env:SHORT_SHA))"
+          $assets = @(
+            'build/NiceNCM-Nightly-Installer.exe',
+            'build/msimg32.dll',
+            'build/SHA256SUMS.txt'
+          )
+          foreach ($asset in $assets) {
+            if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
+              throw "Missing release asset: $asset"
+            }
+          }
+          if (-not (Test-Path -LiteralPath 'build/nightly-notes.md' -PathType Leaf)) {
+            throw 'Missing release notes: build/nightly-notes.md'
+          }
+
+          # Delete existing nightly release (keeping the tag intact for now) so recreating it
+          # refreshes published_at and keeps nightly at the top of the Releases list.
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          try {
+            & gh release view $tag --json id 1>$null 2>$null
+            $hasRelease = ($LASTEXITCODE -eq 0)
+          } finally {
+            $ErrorActionPreference = $prevEap
+          }
+          if ($hasRelease) {
+            & gh release delete $tag --yes
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to delete existing $tag release."
+            }
+          }
+
+          # Remove any stray draft releases holding the same nightly tag name.
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          try {
+            $draftIds = & gh api "repos/$($env:GITHUB_REPOSITORY)/releases?per_page=30" --jq '.[] | select(.draft == true and .tag_name == "nightly") | .id' 2>$null
+            $draftQueryOk = ($LASTEXITCODE -eq 0)
+          } finally {
+            $ErrorActionPreference = $prevEap
+          }
+          if ($draftQueryOk -and $draftIds) {
+            foreach ($draftId in ($draftIds -split "`r?`n" | Where-Object { $_ -match '^\d+$' })) {
+              & gh api -X DELETE "repos/$($env:GITHUB_REPOSITORY)/releases/$draftId" | Out-Null
+            }
+          }
+
+          # Update (or create) the lightweight nightly tag to point to the exact verified commit.
+          & git push --force origin "$($env:GITHUB_SHA):refs/tags/$tag"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to update tag $tag to $($env:GITHUB_SHA)."
+          }
+
+          # Create the fresh pre-release with retries in case of transient GitHub API errors.
+          $created = $false
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            if ($attempt -gt 1) {
+              $prevEap = $ErrorActionPreference
+              $ErrorActionPreference = 'Continue'
+              try {
+                & gh release view $tag --json id 1>$null 2>$null
+                if ($LASTEXITCODE -eq 0) {
+                  & gh release delete $tag --yes 1>$null 2>$null
+                }
+              } finally {
+                $ErrorActionPreference = $prevEap
+              }
+            }
+
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+              & gh release create $tag `
+                build/NiceNCM-Nightly-Installer.exe `
+                build/msimg32.dll `
+                build/SHA256SUMS.txt `
+                --prerelease `
+                --latest=false `
+                --title $title `
+                --notes-file build/nightly-notes.md
+              $createExit = $LASTEXITCODE
+            } finally {
+              $ErrorActionPreference = $prevEap
+            }
+
+            if ($createExit -eq 0) {
+              $created = $true
+              break
+            }
+            if ($attempt -lt 3) {
+              Write-Warning "gh release create failed (attempt $attempt/3), retrying in 5 seconds..."
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (-not $created) {
+            throw "Failed to create $tag release after 3 attempts."
+          }
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-build-logs
+          path: build/logs/
+          if-no-files-found: ignore
