@@ -113,7 +113,7 @@
     playback: { volume: 0.72, status: "playing", current: 76, duration: 215, playId: "ytm-load-1", songId: String(bigQueue[0].id) }
   };
 
-  let onPlayer, onLyrics, follows = 0, plays = [], lyricsVisible = false, moved = null;
+  let onPlayer, onLyrics, follows = 0, plays = [], lyricsVisible = false, moved = null, insertedNext = [], playlistUpdated = null, cloudDeleted = [], likedSet = new Set(["10", "11", "12"]);
   const player = {
     getState: () => current,
     subscribe: fn => { onPlayer = fn; return noop; },
@@ -129,30 +129,44 @@
     next: async () => {},
     setShuffle: async v => { current = { ...current, shuffle: !!v }; onPlayer?.(current); },
     setRepeatOne: async v => { current = { ...current, repeatOne: !!v }; onPlayer?.(current); },
-    insertNext: async () => {},
+    insertNext: async song => { insertedNext.push(song); },
     moveQueue: async (from, to) => { moved = [from, to]; }
   };
 
+  let cloudItems = Array.from({ length: 36 }, (_, i) => {
+    const titles = ["晚风来信", "潮汐", "深蓝时刻", "漫游电台", "山海之间", "北纬三十度"];
+    return {
+      songId: 1000 + i,
+      songName: titles[i % titles.length] + " " + (i + 1),
+      fileName: "studio-" + i + ".flac",
+      artist: "白昼航线",
+      album: "城市霓虹夜航",
+      fileSize: 32481234 + i * 1024,
+      bitrate: 942,
+      addTime: 1797408000000 - i * 86400000,
+      duration: 204000
+    };
+  });
+
   NiceNCM._transport = {
-    request: async (path, { offset, limit }) => {
-      const titles = ["晚风来信", "潮汐", "深蓝时刻", "漫游电台", "山海之间", "北纬三十度"];
-      const data = Array.from({ length: Math.min(36 - offset, limit) }, (_, j) => {
-        const i = offset + j;
-        return {
-          songId: 1000 + i,
-          songName: titles[i % titles.length] + " " + (i + 1),
-          fileName: "studio-" + i + ".flac",
-          artist: "白昼航线",
-          album: "城市霓虹夜航",
-          fileSize: 32481234 + i * 1024,
-          bitrate: 942,
-          addTime: 1797408000000 - i * 86400000,
-          duration: 204000
-        };
-      });
-      return { data, count: 36, size: 1289320000, maxSize: 8589934592 };
+    request: async (path, params) => {
+      if (path === "/api/cloud/del") {
+        const ids = new Set(JSON.parse(params.songIds).map(String));
+        cloudDeleted.push(...ids);
+        cloudItems = cloudItems.filter(item => !ids.has(String(item.songId)));
+        return { code: 200 };
+      }
+      const { offset, limit } = params;
+      return { data: cloudItems.slice(offset, offset + limit), count: cloudItems.length, size: 1289320000, maxSize: 8589934592 };
     }
   };
+
+  const officialCharts = [
+    { id: 19723756, name: "飙升榜", updateFrequency: "每天更新", coverImgUrl: artSet[0] },
+    { id: 3779629, name: "新歌榜", updateFrequency: "每天更新", coverImgUrl: artSet[1] },
+    { id: 2884035, name: "原创榜", updateFrequency: "每周四更新", coverImgUrl: artSet[2] },
+    { id: 3778678, name: "热歌榜", updateFrequency: "每周四更新", coverImgUrl: artSet[4] }
+  ];
 
   const recommendedPlaylists = [
     { id: 701, name: "深夜合成波驱动", playCount: 1842000, picUrl: artSet[0] },
@@ -170,7 +184,14 @@
   ];
   const subscribedLists = [
     { id: 91, name: "霓虹都市夜行", creator: { nickname: "电台编辑" }, trackCount: 32, coverImgUrl: artSet[4] },
-    { id: 92, name: "北欧梦境流行", creator: { nickname: "北纬音乐" }, trackCount: 28, coverImgUrl: artSet[5] }
+    { id: 92, name: "北欧梦境流行", creator: { nickname: "北纬音乐" }, trackCount: 28, coverImgUrl: artSet[5] },
+    ...Array.from({ length: 18 }, (_, i) => ({
+      id: 93 + i,
+      name: "深夜巡航收藏 #" + (i + 1),
+      creator: { nickname: "乐迷精选 " + (i + 1) },
+      trackCount: 16 + i,
+      coverImgUrl: artSet[i % artSet.length]
+    }))
   ];
 
   const sdk = NiceNCM.sdk = {
@@ -192,10 +213,12 @@
     },
     recommendations: {
       getRecommendedPlaylists: async () => recommendedPlaylists,
+      getToplists: async () => officialCharts,
       getDailySongs: async () => tracks.slice(0, 16),
       getPrivateRadar: async () => ({ id: 701, tracks: tracks.slice(6, 20) }),
       getPersonalRadar: async () => tracks.slice(6, 20),
       getPersonalFm: async () => tracks.slice(10, 22),
+      getPrivateRoaming: async ({ mode = "DEFAULT" } = {}) => tracks.slice(2, 10).map((t, i) => ({ ...t, name: i === 0 ? t.name + " [" + mode + "]" : t.name })),
       getHeartMode: async () => tracks.slice(4, 16)
     },
     playlists: {
@@ -204,18 +227,24 @@
       listSubscribed: async () => ({ items: subscribedLists }),
       getTracks: async () => tracks.slice(0, 20),
       create: async name => ({ id: 89, name, trackCount: 0 }),
+      update: async (id, opts) => { playlistUpdated = { id: String(id), ...opts }; return { id, ...opts }; },
+      addTrack: async () => true,
+      removeTrack: async () => true,
+      addTracks: async () => ({ count: 2 }),
+      removeTracks: async () => ({ count: 2 }),
       remove: async () => true,
       subscribe: async () => true,
       search: async () => ({ items: [{ id: 900, name: "歌单 <晴天>", creator: { nickname: "歌单作者" }, trackCount: 55, coverImgUrl: artSet[1] }] }),
       syncTracks: async (id, publish) => {
-        const data = { meta: { id, name: "精选测试歌单", creator: { userId: 42, nickname: "Lishade" }, coverImgUrl: artSet[0] }, songs: tracks.slice(0, 20), total: 20 };
+        const data = { meta: { id, name: playlistUpdated?.id === String(id) ? playlistUpdated.name : "精选测试歌单", description: playlistUpdated?.id === String(id) ? playlistUpdated.description : "适合夜晚漫步与编码循环的精选列表。", creator: { userId: 42, nickname: "Lishade" }, coverImgUrl: artSet[0] }, songs: tracks.slice(0, 20), total: 20 };
         publish(data);
         return data;
       }
     },
     songs: {
       hotSearches: async () => ["白昼航线", "合成波", "城市霓虹", "深夜电台"],
-      getLikedIds: async () => [10, 11, 12],
+      getLikedIds: async () => [...likedSet],
+      setLiked: async (id, liked) => { if (liked) likedSet.add(String(id)); else likedSet.delete(String(id)); return liked; },
       getMany: async ids => tracks.filter(t => ids.includes(String(t.id))),
       search: async () => ({ items: tracks.slice(0, 20) })
     },
@@ -223,13 +252,15 @@
       get: async id => ({ meta: id === "1" ? artist : other, items: tracks.slice(0, 10) }),
       getStats: async () => ({ fans: 128400, followed: false }),
       setFollowed: async (_id, flag) => { follows += flag ? 1 : -1; },
+      listFollowed: async () => ({ items: [artist, other], more: false }),
       getAlbums: async () => ({ items: [album, album2] }),
-      getSimilar: async () => [other],
+      getSimilar: async id => String(id) === "2" ? [artist] : [other],
       getSongs: async (_id, { offset, limit }) => ({ items: tracks.slice(offset, offset + limit), more: offset + limit < tracks.length }),
       search: async () => ({ items: [artist, other] })
     },
     albums: {
       get: async () => ({ meta: album, items: tracks.slice(0, 8) }),
+      listSubscribed: async () => ({ items: [album, album2], more: false }),
       search: async () => ({ items: [album, album2] })
     },
     comments: {
@@ -354,12 +385,14 @@
     // Preview modes for visual inspection screenshots (always end with PASS).
     if (hash === "#preview-home" || hash === "#preview-home-light") {
       check($(".ytm-quick-picks") && $(".ytm-moods") && $(".ytm-bar"), "首页结构完整");
+      check(root.querySelectorAll('.grid [data-page="album"] img').length >= 2, "再听一次专辑封面正常显示");
       result.textContent = "PASS";
       return;
     }
     if (hash === "#preview-explore") {
       await click('aside [data-page="explore"]');
-      check($(".ytm-explore-cards"), "探索页结构完整");
+      await settle();
+      check($(".ytm-explore-cards") && $(".ytm-charts-grid"), "探索页含发现卡片与官方排行榜");
       result.textContent = "PASS";
       return;
     }
@@ -370,10 +403,43 @@
       result.textContent = "PASS";
       return;
     }
+    if (hash === "#preview-watch-theater") {
+      await click("#lyrics");
+      await settle();
+      await click('[data-stage-mode="theater"]');
+      await settle();
+      check($(".stage").classList.contains("theater") && !$("#lyrics-pane").hidden, "播放页专注歌词剧场模式已展开");
+      result.textContent = "PASS";
+      return;
+    }
     if (hash === "#preview-watch-queue") {
       await click("#queue");
       await settle();
-      check(!$(".stage").hidden && !$("#queue-panel").hidden, "播放页队列标签已展开");
+      check(!$(".stage").hidden && !$("#queue-panel").hidden && $("#stage-lyrics-tools").hidden, "播放页队列标签已展开且隐藏歌词工具");
+      result.textContent = "PASS";
+      return;
+    }
+    if (hash === "#preview-watch-related") {
+      await click("#expand-player");
+      await settle();
+      await click('[data-stage-tab="related"]');
+      await settle();
+      await settle();
+      check(!$("#related-panel").hidden && $("#related-panel").textContent.includes("相似艺人"), "相关内容页含相似艺人与其他专辑");
+      result.textContent = "PASS";
+      return;
+    }
+    if (hash === "#preview-library") {
+      await click('aside [data-page="library"]');
+      await settle();
+      check($("main").textContent.includes("关注的歌手") && $("main").textContent.includes("收藏的专辑"), "媒体库含云端关注歌手与收藏专辑入口");
+      result.textContent = "PASS";
+      return;
+    }
+    if (hash === "#preview-playlist") {
+      await click('#lists [data-page="playlist"]');
+      await settle();
+      check($("main").textContent.includes("精选测试歌单") && $('[data-edit-playlist]') && $('[data-batch-toggle]'), "歌单详情页含编辑与多选能力");
       result.textContent = "PASS";
       return;
     }
@@ -387,7 +453,7 @@
     if (hash === "#preview-report") {
       await click('aside [data-page="listening"]');
       await settle();
-      check($(".ytm-rp-spotlight"), "Recap 听歌报告已渲染");
+      check($(".ytm-rp-spotlight") && $(".ytm-rp-weekdays"), "Recap 听歌报告已渲染");
       result.textContent = "PASS";
       return;
     }
@@ -403,18 +469,28 @@
       await settle();
       check($("#queue-detail").textContent.includes("找到 1 首") && $("#queue-tracks").textContent.includes("深夜霓虹特别曲"), "搜索应命中目标曲目");
       await click("#queue-locate");
-      check(!input.value && $("#queue-tracks .active"), "定位当前应清空搜索并回到当前歌曲");
+      const scRect = $("#queue-scroll").getBoundingClientRect();
+      const firstRect = $("#queue-tracks .active")?.getBoundingClientRect();
+      check(!input.value && firstRect && firstRect.top >= scRect.top - 1, "定位当前应清空搜索、回到当前歌曲且首行不被裁切");
       result.textContent = "PASS";
       return;
     }
 
     // Full interactive regression suite for YouTube Music theme!
     check($(".ytm-moods") && $(".ytm-quick-picks") && $(".ytm-bar"), "首页应包含心情标签、快速精选和底部播控栏");
+    check(root.querySelectorAll('.grid [data-page="album"] img').length >= 2, "首页再听一次专辑应显示封面");
     check($("main").scrollWidth <= $("main").clientWidth + 2, "首页主内容无横向溢出");
+    const sideExtra = $(".ytm-side-extra"), accBar = $("#library-account");
+    check(sideExtra && accBar && getComputedStyle(sideExtra).overflowY === "auto" &&
+      sideExtra.scrollHeight > sideExtra.clientHeight &&
+      sideExtra.getBoundingClientRect().bottom <= accBar.getBoundingClientRect().top + 1,
+      "多歌单时侧栏歌单区应独立滚动且不与底部账号栏重叠");
 
-    // 1. Play from Quick Picks.
+    // 1. Play & inline like from Quick Picks.
     await click('.ytm-qp-item [data-quick-play="1"]');
     check(plays.length === 1 && plays[0].source === "youtube:quickPicks", "点击快速精选播放");
+    await click('[data-quick-like="3"]');
+    check(likedSet.has(String(tracks[3].id)), "快速精选行内快捷喜欢成功");
 
     // 2. Toggle collapsible sidebar rail.
     await click("#menu-toggle");
@@ -422,22 +498,62 @@
     await click("#menu-toggle");
     check(!$(".ytm").classList.contains("collapsed"), "再次点击应恢复侧栏");
 
-    // 3. Explore -> Daily Plus -> Library -> Cloud.
+    // 3. Explore (with Official Charts & Roaming launch) -> Roaming mode switch -> Daily Plus -> Library (Followed Artists & Subscribed Albums) -> Playlist edit & Batch -> Cloud delete.
     await click('aside [data-page="explore"]');
-    check($(".ytm-explore-cards").children.length === 4, "探索页显示四个发现卡片");
+    await settle();
+    check($(".ytm-explore-cards").children.length === 4 && $(".ytm-charts-grid")?.textContent.includes("飙升榜"), "探索页显示四个发现卡片与官方排行榜");
+    await click('[data-open-roaming="EXPLORE"]');
+    await settle();
+    check($("main").textContent.includes("[EXPLORE]"), "从探索页按指定模式进入私人漫游");
+    await click('[data-roaming-mode="FAMILIAR"]');
+    await settle();
+    check($("main").textContent.includes("[FAMILIAR]"), "私人漫游切换熟悉旋律模式");
+    await click('aside [data-page="explore"]');
     await click('.ytm-explore-card[data-page="dailyPlus"]');
     await settle();
     check($("main").textContent.includes("每日拾音"), "进入每日拾音");
     await click('aside [data-page="library"]');
     check($("main").textContent.includes("通勤无限循环") && $("main").textContent.includes("霓虹都市夜行"), "媒体库显示自建与收藏歌单");
-    await click('aside [data-page="cloud"]');
-    check($("#cloud-sort") && $("main").textContent.includes("studio-0.flac"), "音乐网盘正常展示文件信息与排序");
-
-    // 4. Search suggestions + history + search results + Artist + Album navigation.
-    const searchInput = $("#global-search");
-    searchInput.focus();
+    await click('.tabs [data-page="followedArtists"]');
     await settle();
-    check(!$("#search-suggestions").hidden && $("#search-suggestions").textContent.includes("白昼航线"), "聚焦顶栏搜索框显示热门搜索");
+    check($("main").textContent.includes("白昼航线") && $("main").textContent.includes("海岸电台"), "媒体库可查看关注的歌手");
+    await click('.tabs [data-page="subscribedAlbums"]');
+    await settle();
+    check($("main").textContent.includes("城市霓虹夜航") && $("main").textContent.includes("玻璃海岸线"), "媒体库可查看收藏的专辑");
+
+    // Owned playlist edit + batch multi-select.
+    await click('#lists [data-page="playlist"]');
+    await settle();
+    check($("main").textContent.includes("适合夜晚漫步"), "歌单详情页显示简介");
+    await click('[data-edit-playlist]');
+    $("#ytm-edit-pl-name").value = "深夜巡航改名版";
+    await click('[data-action="save-playlist-edit"]');
+    await settle();
+    check(playlistUpdated?.name === "深夜巡航改名版" && $("main").textContent.includes("深夜巡航改名版"), "编辑自建歌单信息成功");
+    await click('[data-batch-toggle]');
+    check($(".ytm-batch-bar"), "多选工具栏打开");
+    await click('[data-batch-pick="0"]');
+    await click('[data-batch-pick="1"]');
+    await click('[data-batch-next]');
+    await settle();
+    check(insertedNext.length === 2, "批量下一首播放成功");
+
+    // Cloud page + delete cloud song via batch.
+    await click('aside [data-page="cloud"]');
+    await settle();
+    check($("#cloud-sort") && $("main").textContent.includes("studio-0.flac"), "音乐网盘正常展示文件信息与排序");
+    await click('[data-batch-toggle]');
+    await click('[data-batch-pick="0"]');
+    await click('[data-batch-delete-cloud]');
+    await click('[data-action="confirm-delete-cloud"]');
+    await settle();
+    check(cloudDeleted.includes("1000"), "从网盘删除歌曲成功");
+
+    // 4. Keyboard '/' shortcut + Search suggestions + history + search results + Artist + Album navigation.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true }));
+    await settle();
+    const searchInput = $("#global-search");
+    check(root.activeElement === searchInput && !$("#search-suggestions").hidden && $("#search-suggestions").textContent.includes("白昼航线"), "按 / 快捷键聚焦搜索框并显示热门搜索");
     await click('#search-suggestions [data-query="白昼航线"]');
     check($("main").textContent.includes("搜索") && $("main").textContent.includes("晚风里的信"), "点击搜索建议进入歌曲搜索页");
     await click('[data-page="artistSearch"]');
@@ -448,16 +564,21 @@
     await click('[data-page="album"]');
     check($(".hero h1").textContent === "城市霓虹夜航", "进入专辑详情页");
 
-    // 5. Watch / Player Page 3-tab switching (Up Next / Lyrics / Related) + Lyric Card share.
+    // 5. Watch / Player Page 3-tab switching, Theater Mode, context-aware toolbar, Rich Related + Lyric Card share.
     await click("#expand-player");
-    check(!$(".stage").hidden && !$("#queue-panel").hidden, "底部展开箭头滑出播放页并默认显示待播清单");
+    check(!$(".stage").hidden && !$("#queue-panel").hidden && $("#stage-lyrics-tools").hidden, "底部展开箭头滑出播放页、默认显示待播清单且隐藏歌词工具");
     await click('[data-stage-tab="lyrics"]');
-    check(!$("#lyrics-pane").hidden && lyricsVisible && $("#lyrics-pane").textContent.includes("晚风穿过城市霓虹的街口"), "切到歌词标签显示同步歌词");
+    check(!$("#lyrics-pane").hidden && !$("#stage-lyrics-tools").hidden && lyricsVisible && $("#lyrics-pane").textContent.includes("晚风穿过城市霓虹的街口"), "切到歌词标签显示同步歌词与歌词工具");
+    await click('[data-stage-mode="theater"]');
+    check($(".stage").classList.contains("theater"), "切换到专注歌词剧场模式成功");
+    await click('[data-stage-mode="split"]');
+    check(!$(".stage").classList.contains("theater"), "切回标准分栏模式成功");
     await click("#lyrics-share");
     check($("#lyric-card")?.open, "歌词分享卡片弹窗打开");
     await click("#lyric-card [data-close]");
     await click('[data-stage-tab="related"]');
-    check(!$("#related-panel").hidden && $("#related-panel").textContent.includes("玻璃海岸线") && $("#related-panel").textContent.includes("海岸电台"), "相关内容标签显示当前播放曲目的专辑和艺人");
+    await settle();
+    check(!$("#related-panel").hidden && $("#stage-lyrics-tools").hidden && $("#related-panel").textContent.includes("玻璃海岸线") && $("#related-panel").textContent.includes("相似艺人") && $("#related-panel").textContent.includes("艺人的其他专辑"), "相关内容标签显示专辑、艺人、相似艺人与其他专辑");
 
     // 6. Song Comments drawer open, switch sort, pin, Esc close.
     await click("[data-rel-comments]");

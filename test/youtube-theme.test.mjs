@@ -128,6 +128,11 @@ test('YouTube Music 主题完整支持外观设置、侧栏折叠、首页/探�
     el.dataset.stageTab = tab;
     return el;
   });
+  const stageModeBtns = ['split', 'theater'].map(mode => {
+    const el = makeMockEl();
+    el.dataset.stageMode = mode;
+    return el;
+  });
   const doc = {
     hidden: false,
     createElement: makeMockEl,
@@ -142,6 +147,7 @@ test('YouTube Music 主题完整支持外观设置、侧栏折叠、首页/探�
     querySelector: bySelector,
     querySelectorAll(sel) {
       if (sel === '[data-stage-tab]') return stageTabBtns;
+      if (sel === '[data-stage-mode]') return stageModeBtns;
       return [];
     }
   };
@@ -171,6 +177,10 @@ test('YouTube Music 主题完整支持外观设置、侧栏折叠、首页/探�
     liked: { key: 'liked', loaded: true, loading: false, items: [track], meta: null, error: null },
     daily: { key: 'daily', loaded: true, loading: false, items: [track, track2], error: null },
     recommended: { key: 'recommended', loaded: true, loading: false, items: [{ id: 601, name: '电子浪潮精选', playCount: 452000 }], error: null },
+    toplists: { key: 'toplists', loaded: true, loading: false, items: [{ id: 19723756, name: '飙升榜', updateFrequency: '每天更新' }], error: null },
+    followedArtists: { key: 'followedArtists', loaded: true, loading: false, items: [{ id: 11, name: 'Neon Wave', albumSize: 3 }], error: null },
+    subscribedAlbums: { key: 'subscribedAlbums', loaded: true, loading: false, items: [{ id: 31, name: 'Night Drive', artist: { name: 'Neon Wave' } }], error: null },
+    roaming: { key: 'DEFAULT', loaded: true, loading: false, items: [track], meta: { mode: 'DEFAULT' }, error: null },
     playlist: { key: '', loaded: false, loading: false, items: [], error: null },
     album: { key: '', loaded: false, loading: false, items: [], error: null },
     queue: { key: 'queue', loaded: true, loading: false, items: [], error: null }
@@ -310,10 +320,19 @@ test('YouTube Music 主题完整支持外观设置、侧栏折叠、首页/探�
       target: { closest: () => ({ disabled: false, dataset: { page, id: '' }, classList: { contains: () => false }, closest() { return this; } }) }
     });
     clickNav('explore');
-    assert.ok(mainEl.innerHTML.includes('ytm-explore-cards') && mainEl.innerHTML.includes('每日拾音'), '探索页应渲染四个发现卡片');
+    assert.ok(mainEl.innerHTML.includes('ytm-explore-cards') && mainEl.innerHTML.includes('每日拾音') && mainEl.innerHTML.includes('飙升榜'), '探索页应渲染发现卡片与官方排行榜');
 
     clickNav('library');
-    assert.ok(mainEl.innerHTML.includes('媒体库') && mainEl.innerHTML.includes('通勤循环') && mainEl.innerHTML.includes('深夜合成波'), '媒体库应整合自建和收藏歌单');
+    assert.ok(mainEl.innerHTML.includes('媒体库') && mainEl.innerHTML.includes('通勤循环') && mainEl.innerHTML.includes('深夜合成波') && mainEl.innerHTML.includes('关注的歌手'), '媒体库应整合自建/收藏歌单与云端歌手/专辑入口');
+
+    clickNav('followedArtists');
+    assert.ok(mainEl.innerHTML.includes('Neon Wave'), '关注的歌手视图应展示歌手列表');
+
+    clickNav('subscribedAlbums');
+    assert.ok(mainEl.innerHTML.includes('Night Drive'), '收藏的专辑视图应展示专辑列表');
+
+    clickNav('roaming');
+    assert.ok(mainEl.innerHTML.includes('roam-modes') && mainEl.innerHTML.includes('熟悉旋律'), '私人漫游页应渲染漫游模式切换胶囊');
 
     // Navigate to YouTube Music Recap listening report.
     clickNav('listening');
@@ -340,11 +359,17 @@ test('YouTube Music 主题完整支持外观设置、侧栏折叠、首页/探�
     appEl.dispatch('click', { target: { closest: () => queueTrigger } });
     assert.equal(bySelector('.stage').hidden, false, '点击待播队列应滑出播放页');
     assert.equal(bySelector('#queue-panel').hidden, false, '待播清单标签应可见');
+    assert.equal(bySelector('#stage-lyrics-tools').hidden, true, '队列标签下应隐藏歌词专用工具');
     assert.equal(lyricsVisible, false, '队列标签下不提前请求歌词');
 
     stageTabBtns[1].onclick();
     assert.equal(bySelector('#lyrics-pane').hidden, false, '切到歌词标签后歌词容器可见');
+    assert.equal(bySelector('#stage-lyrics-tools').hidden, false, '歌词标签下歌词专用工具应可见');
     assert.equal(lyricsVisible, true, '切到歌词标签应激活歌词会话');
+    stageModeBtns[1].onclick();
+    assert.ok(bySelector('.stage').classList.contains('theater'), '切换专注歌词模式应添加 theater 类');
+    stageModeBtns[0].onclick();
+    assert.ok(!bySelector('.stage').classList.contains('theater'), '切回标准模式应移除 theater 类');
     lyricSubscriber({
       song: track,
       status: 'ready',
