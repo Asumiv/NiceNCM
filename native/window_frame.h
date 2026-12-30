@@ -17,5 +17,6 @@ void refreshFullscreen(HWND window);
 void watchTray(HWND browserWindow);
 void detachMini(HWND browserWindow);
 bool setCorners(std::string_view request);
+const char* systemTheme();
 
 }  // namespace nicencm::window_frame

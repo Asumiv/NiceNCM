@@ -146,6 +146,10 @@ void injectIntoFrame(cef_browser_t* browser, cef_frame_t* frame) {
     if (const unsigned short port = nicencm::now_playing::bridgePort(); port != 0) {
         preamble = L"window.__NiceNCMBridgePort=" + std::to_wstring(port) + L";\n";
     }
+    if (const char* theme = window_frame::systemTheme(); theme && theme[0] != '\0') {
+        preamble += std::wstring(L"window.__NiceNCMSystemTheme=\"") +
+                    (theme[0] == 'l' ? L"light" : L"dark") + L"\";\n";
+    }
     std::wstring source;
     if (urlText.find(L"nicencm-tray=") != std::wstring::npos) {
         window_frame::watchTray(browserHandle(browser, true));

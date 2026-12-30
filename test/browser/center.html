@@ -345,11 +345,24 @@ button { background:none; color:inherit; border:0 }
     click('#cc-list [role=switch]');
     check(!app.pluginEnabled('extra') && app.pluginEnabled('NiceNCM'),'禁用非核心插件');
     click('[data-page=options]');
+    if (!original) {
+      check(!$('#cc-theme-appearance-group').hidden, '主题模式下偏好页直接提供当前主题外观切换');
+      click('[data-theme-appearance=light]');
+      check(app._themeAppearance.get() === 'light' &&
+        $('[data-theme-appearance=light]').getAttribute('aria-pressed') === 'true',
+        '控制中心偏好页可直接切换当前主题为浅色模式');
+      click('[data-theme-appearance=dark]');
+      check(app._themeAppearance.get() === 'dark' &&
+        $('[data-theme-appearance=dark]').getAttribute('aria-pressed') === 'true',
+        '控制中心偏好页可直接切换当前主题回深色模式');
+    } else {
+      check(!$('#cc-theme-appearance-group'), '原版模式不显示主题外观切换组');
+    }
     click('[value=light]');click('#highlight');
     check(!$('#control-center').classList.contains('dark') && entry.classList.contains('highlight'),'设置生效');
     check(!$('#cc-page-options [data-group]') &&
-      $('#cc-page-options').querySelectorAll('button').length >= (original ? 7 : 15),
-      '偏好页显示面板和迷你播放器设置（主题模式附带桌面歌词设置）');
+      $('#cc-page-options').querySelectorAll('button').length >= (original ? 7 : 18),
+      '偏好页显示面板和迷你播放器设置（主题模式附带主题外观与桌面歌词设置）');
     click('#mini-lyrics');click('#mini-compact');click('#mini-pinned');click('#mini-reset');
     check(app._mini.settings().lyrics && app._mini.settings().compact && !app._mini.settings().pinned && app._mini.settings().x === null, '迷你播放器偏好');
     originalUi.openSettings('library');

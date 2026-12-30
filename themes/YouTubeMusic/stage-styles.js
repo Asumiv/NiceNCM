@@ -230,9 +230,10 @@ const youtubeStageStyles = `
 .ytm-rel-artists button:enabled:hover{background:var(--stage-soft-strong)}
 .ytm-rel-albums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .ytm-rel-album{
-  display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px;border-radius:8px;
+  display:flex;flex-direction:column;align-items:stretch;width:100%;max-width:100%;min-width:0;gap:6px;padding:8px;border-radius:8px;
   background:var(--stage-soft);text-align:left
 }
+.ytm-rel-album .cut{width:100%;max-width:100%;min-width:0}
 .ytm-rel-album:enabled:hover{background:var(--stage-soft-strong)}
 .ytm-rel-album .cover{width:100%;border-radius:6px}
 .ytm-rel-album b{font-size:12.5px;font-weight:650;color:inherit}

@@ -306,7 +306,7 @@ main{position:relative;z-index:1;flex:1;overflow-y:auto;overflow-x:hidden;paddin
 
 .ytm-charts-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:8px}
 .ytm-chart-card{
-  display:flex;align-items:center;gap:12px;padding:10px 12px;text-align:left;justify-content:flex-start;
+  display:flex;align-items:center;gap:12px;width:100%;max-width:100%;padding:10px 12px;text-align:left;justify-content:flex-start;
   border-radius:var(--radius,8px);background:var(--surface);border:1px solid var(--line-soft);min-width:0
 }
 .ytm-chart-card:enabled:hover{background:var(--surface-2);border-color:var(--line)}
@@ -326,7 +326,8 @@ main{position:relative;z-index:1;flex:1;overflow-y:auto;overflow-x:hidden;paddin
 
 /* Media Shelves & Card Grids */
 .grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:22px 18px;margin-top:8px}
-.grid button{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:0;border-radius:0;padding:0}
+.grid button{display:flex;flex-direction:column;align-items:stretch;width:100%;max-width:100%;min-width:0;text-align:left;gap:0;border-radius:0;padding:0}
+.grid .cut{width:100%;max-width:100%;min-width:0}
 .grid button:enabled:hover{background:none}
 .grid button:enabled:active{transform:none}
 .tile-art{position:relative;display:block;width:100%}

@@ -3,7 +3,7 @@ const appleMusicStyles = `
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 .am{
-  --accent:#007aff;--bg:#ffffff;--ink:#1d1d1f;--ink-soft:#3a3a3c;--sub:#86868b;--side:#f5f5f7;
+  color-scheme:light;--accent:#007aff;--bg:#ffffff;--ink:#1d1d1f;--ink-soft:#3a3a3c;--sub:#86868b;--side:#f5f5f7;
   --soft:rgba(0,0,0,.055);--soft-strong:rgba(0,0,0,.085);--line:rgba(0,0,0,.08);
   --cover-bg:#e8e8ed;--cover-ink:#aeaeb2;
   --primary-bg:#1d1d1f;--primary-ink:#ffffff;--secondary-bg:rgba(0,0,0,.065);--secondary-ink:#1d1d1f;
@@ -147,7 +147,8 @@ h2{font-size:18px;letter-spacing:-.02em;font-weight:700}
 .featured::-webkit-scrollbar{display:none}
 .grid+.featured{margin-top:26px}
 @media(prefers-reduced-motion:reduce){.featured .landscape img,.tile-art .play-badge{transition:none}}
-.featured button{display:block;scroll-snap-align:start;text-align:left;line-height:1.32;border-radius:0}
+.featured button{display:flex;flex-direction:column;align-items:stretch;gap:0;width:100%;max-width:100%;min-width:0;scroll-snap-align:start;text-align:left;line-height:1.32;border-radius:0}
+.featured .cut,.grid .cut{width:100%;max-width:100%;min-width:0}
 .featured button:enabled:hover{background:transparent}
 .featured button:enabled:active{transform:none}
 .featured button:focus-visible{outline-offset:-2px}
@@ -177,7 +178,7 @@ h2{font-size:18px;letter-spacing:-.02em;font-weight:700}
 .grid b,#now b{font-weight:550}
 .grid b{font-size:13.5px;margin-top:7px;line-height:1.3;color:var(--ink)}
 .grid small{font-size:12.5px;margin-top:2px;line-height:1.25}
-.grid button{align-self:start;display:block;text-align:left;font-size:13.5px;border-radius:0}
+.grid button{align-self:start;display:flex;flex-direction:column;align-items:stretch;gap:0;width:100%;max-width:100%;min-width:0;text-align:left;font-size:13.5px;border-radius:0}
 .grid button:enabled:active{transform:none}
 .grid .cover{width:100%;border-radius:var(--radius,10px);box-shadow:0 4px 14px rgba(0,0,0,.14);transition:filter .2s ease,box-shadow .22s ease}
 .am.dark .grid .cover{box-shadow:0 6px 20px rgba(0,0,0,.45)}

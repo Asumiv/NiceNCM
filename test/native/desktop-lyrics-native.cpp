@@ -176,7 +176,69 @@ int main() {
     require(update(hide), "hide desktop lyrics overlay window");
     require(poll(1001) == R"({"inactive":true})", "poll reports inactive after hide");
 
+    // Regression: locking lyrics in Apple Music, switching to Spotify (pagehide -> hide -> show locked),
+    // must re-arm kTimerLockProbe so hovering reveals the unlock pill and clicking it unlocks.
+    State amLocked = show;
+    amLocked.owner = 2001;
+    amLocked.sequence = 1;
+    amLocked.visible = true;
+    amLocked.locked = true;
+    amLocked.theme = "apple";
+    amLocked.scheme = "dark";
+    require(update(amLocked), "show locked desktop lyrics in Apple Music theme");
+
+    State amHide = amLocked;
+    amHide.sequence = 2;
+    amHide.visible = false;
+    require(update(amHide), "hide desktop lyrics during theme switch");
+
+    State spLocked = amLocked;
+    spLocked.owner = 2002;
+    spLocked.sequence = 1;
+    spLocked.visible = true;
+    spLocked.locked = true;
+    spLocked.theme = "spotify";
+    spLocked.scheme = "dark";
+    require(update(spLocked), "re-show locked desktop lyrics after switching to Spotify theme");
+    require((GetWindowLongPtrW(overlay, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0,
+            "overlay remains click-through while locked in Spotify theme");
+
+    WNDPROC probeTimer = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
+        if (message == WM_APP + 701) {
+            return KillTimer(window, 2) ? 1 : 0;
+        }
+        return CallWindowProcW(original, window, message, w, l);
+    };
+    require(SetWindowLongPtrW(overlay, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(probeTimer)) != 0,
+            "install timer probe on overlay");
+    const LRESULT lockProbeActive = SendMessageW(overlay, WM_APP + 701, 0, 0);
+    require(SetWindowLongPtrW(overlay, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(original)) != 0,
+            "restore overlay window procedure after timer probe");
+    require(lockProbeActive == 1,
+            "kTimerLockProbe must be re-armed after hide() when re-showing locked lyrics across themes");
+
+    // Verify unlock pill window exists for this process and clicking it emits unlock command.
+    struct FindUnlockCtx { DWORD pid; HWND hwnd; } unlockCtx{GetCurrentProcessId(), nullptr};
+    EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL {
+        auto* ctx = reinterpret_cast<FindUnlockCtx*>(lParam);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (pid != ctx->pid) return TRUE;
+        wchar_t cls[64]{};
+        if (GetClassNameW(hwnd, cls, 64) > 0 && wcscmp(cls, L"NiceNCMDesktopLyricsUnlockV1") == 0) {
+            ctx->hwnd = hwnd;
+            return FALSE;
+        }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&unlockCtx));
+    require(unlockCtx.hwnd != nullptr, "find current process unlock pill window");
+    SendMessageW(unlockCtx.hwnd, WM_LBUTTONUP, 0, 0);
+    require(poll(2002) == R"({"action":"lock","value":false})",
+            "unlock pill click dispatches unlock command in Spotify theme");
+    require((GetWindowLongPtrW(overlay, GWL_EXSTYLE) & WS_EX_TRANSPARENT) == 0,
+            "unlocking clears click-through extended style");
+
     resetForTest();
-    std::puts("Native desktop lyrics fixtures: color/timing parsing, layered Direct2D render, lock toggle and clean hide passed");
+    std::puts("Native desktop lyrics fixtures: color/timing parsing, layered Direct2D render, lock toggle, cross-theme lock probe and clean hide passed");
     return 0;
 }

@@ -155,7 +155,7 @@
   }
 
   function playlistCard(songInfo, item) {
-    return '<button class="album-card created-card" data-playlist="' + escape(item.id) + '" data-playlist-name="' + escape(item.name) + '" aria-label="打开歌单 ' + escape(item.name) + '"><span class="album-art">' + cover(songInfo, { al: { picUrl: item.coverImgUrl } }) + '</span><strong>' + escape(item.name) + '</strong><small>' + (Number(item.trackCount) || 0) + ' 首歌曲' + (item.creator?.nickname ? ' · ' + escape(item.creator.nickname) : '') + '</small></button>';
+    return '<button class="album-card created-card" data-playlist="' + escape(item.id) + '" data-playlist-name="' + escape(item.name) + '" title="' + escape(item.name) + '" aria-label="打开歌单 ' + escape(item.name) + '"><span class="album-art">' + cover(songInfo, { al: { picUrl: item.coverImgUrl } }) + '</span><strong>' + escape(item.name) + '</strong><small>' + (Number(item.trackCount) || 0) + ' 首歌曲' + (item.creator?.nickname ? ' · ' + escape(item.creator.nickname) : '') + '</small></button>';
   }
 
   function renderShell({ styles, songInfo }) {

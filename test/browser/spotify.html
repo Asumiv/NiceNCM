@@ -231,6 +231,14 @@
       playCount:120000+i,creator:{nickname:i===0?"王菲":"歌单作者"}
     }));
   }
+  if(location.hash==="#home-check"){
+    sdk.recommendations.getRecommendedPlaylists=async()=>[
+      {id:501,name:"【经典华语】那些年循环了无数遍的超长名字推荐歌单合集Vol1",playCount:123456},
+      {id:502,name:"SuperLongUnbrokenEnglishRecommendedPlaylistTitleWithoutSpaces2026",playCount:98765},
+      {id:503,name:"深夜emo专用伤感抒情慢歌单听着听着就想起了曾经的那个人",playCount:54321},
+      {id:504,name:"通勤学习纯音乐轻音乐白噪音专注力提升超长推荐歌单精选集",playCount:43210}
+    ];
+  }
   if (apple) {
     album.description=("这是一张多首歌曲重新编排录制的专辑。\n\n专辑曲目\n01 第一首\n02 第二首\n"+"长段落".repeat(40)+"\n").repeat(12);
     root.host.id = "nicencm-apple";
@@ -990,6 +998,11 @@
       legacyScheme.matches=false;
       schemeListeners.forEach(fn=>fn());
       check(!$(".app.light"),"跟随系统配色");
+      window.__NiceNCMSystemTheme="light";
+      settings.set("appearance","dark");
+      settings.set("appearance","system");
+      check($(".app.light"),"原生系统浅色优先于旧版 matchMedia");
+      delete window.__NiceNCMSystemTheme;
       dispose();
       check(!schemeListeners.size,"卸载后取消订阅");
       result.textContent="PASS"; return;
@@ -1082,6 +1095,29 @@
       check(card.matches("#discover > .quick-grid + #resume-track") && card.nextElementSibling.matches(".recommendations"),"续播独立于快捷播放");
       check($("#resume-duration").textContent==="3:38" && $("#resume-artist").textContent.includes("歌手甲"),"显示总时长与歌手");
       if (location.hash === "#home-preview") { result.textContent="PASS"; return; }
+      const c91Ua = document.createElement("style");
+      c91Ua.textContent = "button { align-items: flex-start; }";
+      root.prepend(c91Ua);
+      await settle();
+      const recCards = [...root.querySelectorAll(".recommendations .album-card")];
+      check(recCards.length === 4, "渲染首页长标题推荐歌单卡片");
+      for (const rec of recCards) {
+        const cr = rec.getBoundingClientRect();
+        const titleEl = rec.querySelector("strong");
+        const metaEl = rec.querySelector("small");
+        const tr = titleEl.getBoundingClientRect();
+        const mr = metaEl ? metaEl.getBoundingClientRect() : null;
+        check(rec.title === titleEl.textContent, "长歌单名提供完整 title 提示");
+        check(tr.right <= cr.right + 1 && (!mr || mr.right <= cr.right + 1) && rec.scrollWidth <= rec.clientWidth + 1,
+          "Chromium 91 按钮默认对齐下长歌单名不超出卡片边界");
+      }
+      for (let i = 0; i + 1 < recCards.length; i++) {
+        const a = recCards[i].getBoundingClientRect(), b = recCards[i + 1].getBoundingClientRect();
+        if (Math.abs(a.top - b.top) < 10) {
+          check(a.right <= b.left + 1, "同行推荐歌单卡片横向不重叠");
+        }
+      }
+      c91Ua.remove();
       settings.set("showQuick",false);
       check($(".quick-grid").hidden && card.getClientRects().length,"关闭快捷播放仍可续播");
       settings.set("showQuick",true);

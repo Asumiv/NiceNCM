@@ -140,6 +140,13 @@ int main() {
     auto malformed = connectLocal(bridgePort(), card + "X-NiceNCM-Token: " + narrow(token()) + "\r\n\r\n");
     receiveUntil(malformed, "400");
     closesocket(malformed);
+    const std::string sysTheme = "GET /nicencm/system-theme HTTP/1.1\r\nHost: localhost\r\n";
+    auto unauthTheme = connectLocal(bridgePort(), sysTheme + "\r\n");
+    receiveUntil(unauthTheme, "403");
+    closesocket(unauthTheme);
+    auto authTheme = connectLocal(bridgePort(), sysTheme + "X-NiceNCM-Token: " + narrow(token()) + "\r\n\r\n");
+    receiveUntil(authTheme, "\"scheme\":");
+    closesocket(authTheme);
     g_webApi = true;
     configureWebApiListener(true, 0);
     sockaddr_in addr{};

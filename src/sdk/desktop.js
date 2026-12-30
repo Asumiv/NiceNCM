@@ -289,7 +289,8 @@
   var trayActionKey = "nicencm.trayMenu.action.v1";
   var trayReadyKey = "nicencm.trayMenu.ready.v1";
   function thumbnailButtons(status) {
-    var suffix = root.matchMedia && root.matchMedia("(prefers-color-scheme: dark)").matches ? "" : "_dark";
+    var dark = root.__NiceNCMSystemTheme === "dark" ? true : root.__NiceNCMSystemTheme === "light" ? false : !!(root.matchMedia && root.matchMedia("(prefers-color-scheme: dark)").matches);
+    var suffix = dark ? "" : "_dark";
     var playing = status === 0;
     return {
       btnLeft: { id: 300, tooltip: "上一首", url: trayAssets + "prev" + suffix + ".ico" },

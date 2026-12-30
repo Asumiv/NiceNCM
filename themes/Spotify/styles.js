@@ -509,7 +509,7 @@
       font-weight: 700;
     }
     .quick-card:hover { background: var(--wash-strong); }
-    .quick-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .quick-card strong { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .quick-cover {
       display: grid;
       place-items: center;
@@ -590,6 +590,8 @@
     .created-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 18px; margin-top: 20px; }
     .home-library { margin-top: 36px; }
     .album-card {
+      width: 100%;
+      max-width: 100%;
       min-width: 0;
       text-align: left;
       padding: 12px;
@@ -597,6 +599,8 @@
       background: transparent;
       display: flex;
       flex-direction: column;
+      align-items: stretch;
+      overflow: hidden;
     }
     .album-card:hover { background: var(--wash); }
     .album-art { display: block; position: relative; width: 100%; }
@@ -623,7 +627,7 @@
     }
     .album-art .cover > svg { width: 30%; height: 30%; }
     .album-card[data-artist] .cover { border-radius: 50%; }
-    .album-card > strong, .album-card > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .album-card > strong, .album-card > small { display: block; width: 100%; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .album-card > strong { color: var(--ink); margin-top: 10px; font-size: 13.5px; font-weight: 700; }
     .album-card > small { color: var(--secondary); font-size: 12px; margin-top: 3px; }
     .album-play {
@@ -902,7 +906,9 @@
       --line: #dce3e8;
     }
     .app.light .search:focus-within {
+      border-color: var(--accent);
       border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+      box-shadow: 0 0 0 2px rgba(20, 44, 62, 0.12);
       box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
     }
     .app.light .play-button { background: #161f26; color: #ffffff; }

@@ -91,6 +91,8 @@ void corners(HWND window, int width, int height, bool rounded) {
 int main() {
     using nicencm::window_frame::bind;
     using nicencm::window_frame::setCorners;
+    const std::string theme = nicencm::window_frame::systemTheme();
+    require(theme.empty() || theme == "light" || theme == "dark", "read valid Windows system theme");
     const HWND window = createWindow(320, 200);
     const HWND other = createWindow(360, 240);
     const HWND child = CreateWindowExW(0, L"STATIC", L"CEF child", WS_CHILD,

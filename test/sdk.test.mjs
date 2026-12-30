@@ -593,6 +593,11 @@ test('每次右击时托盘底色和菜单都跟随 Spotify 外观，包括系�
   await verify('system', true);
   systemLight = false;
   await verify('system', false);
+  env.window.__NiceNCMSystemTheme = 'light';
+  await verify('system', true);
+  env.window.__NiceNCMSystemTheme = 'dark';
+  await verify('system', false);
+  delete env.window.__NiceNCMSystemTheme;
   await verify('light', true);
   await session.dispose();
 });

@@ -163,7 +163,18 @@
       #control-center .cc-action:hover:not(:disabled),#control-center #check-update:hover:not(:disabled) { filter:brightness(.95) }
       #control-center.dark .cc-action:hover:not(:disabled),#control-center.dark #check-update:hover:not(:disabled) { filter:brightness(1.12) }
       #panel-options .cc-pref-group { background:var(--track); border-radius:12px; padding:14px 16px; margin-bottom:14px }
+      #panel-options .cc-pref-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 0 8px }
+      #panel-options .cc-pref-head .cc-pref-title { margin:0 }
       #panel-options .cc-pref-title { font-size:12px; font-weight:600; color:var(--dim); margin:0 0 8px }
+      #panel-options .cc-pref-sub { display:block; font-size:11.5px; color:var(--dim); margin:-4px 0 9px }
+      #control-center .cc-link-btn { padding:2px 8px; border-radius:6px; font-size:12px; font-weight:600; color:var(--accent); background:var(--tint) }
+      #control-center .cc-link-btn:hover { filter:brightness(.95) }
+      #control-center.dark .cc-link-btn:hover { filter:brightness(1.12) }
+      #panel-options .cc-seg { display:flex; padding:3px; border-radius:10px; background:#0000000c }
+      #control-center.dark #panel-options .cc-seg { background:#00000038 }
+      #panel-options .cc-seg button { flex:1; justify-content:center; gap:5px; height:31px; border-radius:7px; color:var(--dim); font-size:12px; font-weight:500 }
+      #panel-options .cc-seg button:hover { color:inherit }
+      #panel-options .cc-seg button[aria-pressed=true] { color:var(--accent); background:var(--active); font-weight:600; box-shadow:0 1px 4px #161d301a }
       #panel-options .themes { margin:0 0 10px; background:#0000000c }
       #control-center.dark #panel-options .themes { background:#00000038 }
       #panel-options [role=switch] { min-height:44px; border-top:1px solid var(--line) }
@@ -274,8 +285,23 @@
         <div id="cc-page-market" data-screen="market" hidden></div>
         <div id="cc-page-options" data-screen="options" hidden>
           <div id="panel-options">
+            ${activeMode !== 'original' ? `<div class="cc-pref-group" id="cc-theme-appearance-group" hidden>
+              <div class="cc-pref-head">
+                <div class="cc-pref-title" id="cc-theme-appearance-label">当前主题外观</div>
+                ${typeof ui?.openSettings === 'function' ? '<button type="button" id="cc-open-visual-settings" class="cc-link-btn">更多主题设置…</button>' : ''}
+              </div>
+              <div class="cc-seg" role="group" aria-labelledby="cc-theme-appearance-label">
+                <button type="button" data-theme-appearance="dark" aria-pressed="false">
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M17.5 12A7.8 7.8 0 018 2.5 7.8 7.8 0 1017.5 12Z"/></svg>深色</button>
+                <button type="button" data-theme-appearance="light" aria-pressed="false">
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="4"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3M4 4l2 2m8 8 2 2M4 16l2-2m8-8 2-2"/></svg>浅色</button>
+                <button type="button" data-theme-appearance="system" aria-pressed="false">
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14v3M6 17h8"/></svg>跟随系统</button>
+              </div>
+            </div>` : ''}
             <div class="cc-pref-group">
               <div class="cc-pref-title" id="theme-label">面板主题与顶栏</div>
+              ${activeMode !== 'original' ? '<small class="cc-pref-sub">仅影响 NiceNCM 快捷面板与控制中心</small>' : ''}
               <div class="themes" role="radiogroup" aria-labelledby="theme-label">
                 <label><input type="radio" name="theme" value="auto"><span title="跟随网易云音乐">
                   <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -439,7 +465,47 @@
     window.addEventListener('storage', event => {
       if (dialog.open && event.key === 'NiceNCM.mini.v1') refreshMini();
       if (dialog.open && event.key === 'NiceNCM.desktopLyrics.v1') refreshDesktopLyrics();
+      if (dialog.open && event.key?.startsWith('nicencm.theme-settings.v1.')) refreshThemeAppearance();
     });
+    function refreshThemeAppearance() {
+      const group = $('#cc-theme-appearance-group');
+      const api = app._themeAppearance;
+      if (!group) return;
+      if (!api?.supported?.()) { group.hidden = true; return; }
+      const options = api.options?.() || {};
+      const current = api.get();
+      group.hidden = false;
+      for (const btn of group.querySelectorAll('[data-theme-appearance]')) {
+        const key = btn.dataset.themeAppearance;
+        btn.hidden = !Object.prototype.hasOwnProperty.call(options, key);
+        btn.setAttribute('aria-pressed', String(current === key));
+      }
+    }
+    if ($('#cc-theme-appearance-group')) {
+      for (const btn of dialog.querySelectorAll('[data-theme-appearance]')) {
+        btn.onclick = () => {
+          try {
+            app._themeAppearance?.set?.(btn.dataset.themeAppearance);
+            error.textContent = '';
+            refreshThemeAppearance();
+          } catch (cause) {
+            error.textContent = cause?.message || '无法切换主题外观';
+          }
+        };
+      }
+      const openVisual = $('#cc-open-visual-settings');
+      if (openVisual) {
+        openVisual.onclick = () => {
+          if (typeof ui?.openSettings !== 'function') return;
+          try {
+            ui.openSettings('visual');
+            dismiss();
+          } catch (cause) {
+            error.textContent = cause?.message || '暂时无法打开界面设置，请重试。';
+          }
+        };
+      }
+    }
     function refreshDesktopLyrics(state) {
       const group = $('#cc-desktop-lyrics-group');
       if (!group || !app._desktopLyrics) return;
@@ -1110,6 +1176,7 @@
     }
     function open(dark, tag, initialPage = 'themes') {
       renderThemes();
+      refreshThemeAppearance();
       refreshMini();
       refreshDesktopLyrics();
       refreshCustomCss();
@@ -1127,7 +1194,8 @@
           ...['plugin:loading', 'plugin:loaded', 'plugin:error', 'plugins:refreshed', 'ready'].map(name => app.on(name, renderPlugins)),
           app.on('plugins:refreshed', () => { if (page === 'market') market?.render(); }),
           app.on('plugins:diagnostics', renderDiagnostics),
-          app.on('themes:changed', renderThemes)
+          app.on('themes:changed', renderThemes),
+          app.on('appearance:changed', refreshThemeAppearance)
         ];
       } catch (cause) {
         hide();

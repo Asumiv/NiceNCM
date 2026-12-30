@@ -141,9 +141,14 @@ const appleMusicTheme = (() => {
     function closeComments() {
       if (!$('#comments-panel').hidden) comments?.close();
     }
+    function systemDark() {
+      if (window.__NiceNCMSystemTheme === 'light') return false;
+      if (window.__NiceNCMSystemTheme === 'dark') return true;
+      return !!scheme.matches;
+    }
     function appearance() {
       prefs = theme.settings.get();
-      const dark = prefs.appearance === 'dark' || (prefs.appearance === 'system' && scheme.matches);
+      const dark = prefs.appearance === 'dark' || (prefs.appearance === 'system' && systemDark());
       app.classList.toggle('dark', dark);
       const accent = ({blue:dark?'#52a8ff':'#007aff',violet:dark?'#bf5af2':'#af52de',peach:dark?'#ff7043':'#ff5722',green:dark?'#30d158':'#28cd41'})[prefs.accent] || (dark ? '#fa586a' : '#fa233b');
       currentAccent = accent;
@@ -845,6 +850,7 @@ const appleMusicTheme = (() => {
       reportView.update(snap, snap.playback.status === 'playing');
     }, 15000);
     const releases = [theme.settings.subscribe(appearance), player.subscribe(sync), music.onError(notice),
+      ...(typeof window.NiceNCM?.on === 'function' ? [window.NiceNCM.on('system-theme:changed', appearance)] : []),
       library.subscribe((next, patch) => {
         const accountChanged = next.account?.userId !== model.account?.userId;
         const likesChanged = next.likes.ids !== model.likes.ids;

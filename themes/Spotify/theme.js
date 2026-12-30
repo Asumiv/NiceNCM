@@ -36,8 +36,14 @@
     let route = { view: "discover", tab: "discover" }, navigation = 0;
     var themeSettings = options.theme && options.theme.settings;
 
+    function systemLight() {
+      if (root.__NiceNCMSystemTheme === "light") return true;
+      if (root.__NiceNCMSystemTheme === "dark") return false;
+      return !!scheme.matches;
+    }
+
     function appearance() {
-      const light = prefs.appearance === "light" || (prefs.appearance === "system" && scheme.matches);
+      const light = prefs.appearance === "light" || (prefs.appearance === "system" && systemLight());
       const colors = { green: ["#1ed760", "#087743"], blue: ["#74caff", "#0066ac"], violet: ["#c5a6ff", "#7640c1"], peach: ["#ffa487", "#b93918"] };
       const pair = colors[prefs.accent] || colors.green;
       app.classList.toggle("light", light);
@@ -61,6 +67,9 @@
     } else if (scheme.addListener) {
       scheme.addListener(appearance);
       shellReleases.push(() => scheme.removeListener(appearance));
+    }
+    if (typeof namespace.on === "function") {
+      shellReleases.push(namespace.on("system-theme:changed", appearance));
     }
 
     function localKey(kind) { return "nicencm.spotify." + (model.account?.userId || "guest") + "." + kind; }

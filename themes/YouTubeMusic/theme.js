@@ -195,9 +195,15 @@ const youtubeMusicTheme = (() => {
     });
     $('#queue').setAttribute('aria-controls', 'queue-panel');
 
+    function systemLight() {
+      if (window.__NiceNCMSystemTheme === 'light') return true;
+      if (window.__NiceNCMSystemTheme === 'dark') return false;
+      return !!scheme.matches;
+    }
+
     function appearance() {
       prefs = theme.settings.get();
-      const light = prefs.appearance === 'light' || (prefs.appearance === 'system' && scheme.matches);
+      const light = prefs.appearance === 'light' || (prefs.appearance === 'system' && systemLight());
       app.classList.toggle('light', light);
       const accents = light
         ? { red: '#cc0029', rose: '#d81b60', blue: '#065fd4', violet: '#6b21a8', amber: '#c26a00' }
@@ -1044,6 +1050,7 @@ const youtubeMusicTheme = (() => {
 
     const releases = [
       theme.settings.subscribe(appearance),
+      ...(typeof window.NiceNCM?.on === 'function' ? [window.NiceNCM.on('system-theme:changed', appearance)] : []),
       player.subscribe(sync),
       music.onError(notice),
       library.subscribe((next, patch) => {

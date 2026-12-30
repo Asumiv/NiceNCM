@@ -48,9 +48,30 @@
       });
     }));
   }
+  function systemColorScheme() {
+    const native = root.__NiceNCMSystemTheme;
+    if (native === 'light' || native === 'dark') return native;
+    return root.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
+  }
+  let systemThemePending = null;
+  function refreshSystemTheme() {
+    if (systemThemePending || !root.__NiceNCMToken || typeof root.fetch !== 'function' || typeof app._bridgeUrl !== 'function') return;
+    systemThemePending = root.fetch(app._bridgeUrl('system-theme'), {
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      headers: { 'X-NiceNCM-Token': root.__NiceNCMToken }
+    }).then(res => (res.ok ? res.json() : null)).then(data => {
+      const next = data?.scheme;
+      if ((next === 'light' || next === 'dark') && root.__NiceNCMSystemTheme !== next) {
+        root.__NiceNCMSystemTheme = next;
+        app._emit?.('system-theme:changed', next);
+      }
+    }).catch(() => {}).finally(() => { systemThemePending = null; });
+  }
   function colorScheme() {
     const appearance = settings.get().appearance;
-    if (appearance === 'system') return root.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    if (appearance === 'system') return systemColorScheme();
     return appearance === 'light' ? 'light' : 'dark';
   }
   function accentColor(scheme = colorScheme()) {
@@ -383,6 +404,13 @@
     }
     paint(settings.get());
     settings.subscribe(paint);
+    app.on?.('system-theme:changed', () => paint(settings.get()));
+    const mediaQuery = root.matchMedia?.('(prefers-color-scheme: light)');
+    const onDialogSchemeChange = () => paint(settings.get());
+    if (mediaQuery) {
+      if (mediaQuery.addEventListener) mediaQuery.addEventListener('change', onDialogSchemeChange);
+      else mediaQuery.addListener?.(onDialogSchemeChange);
+    }
     const webApiInput = shadow.getElementById('np-web');
     const portInput = shadow.getElementById('np-port');
     const urlLabel = shadow.getElementById('np-url');
@@ -594,20 +622,35 @@
     });
     const syncMiniAppearance = () => {
       const scheme = colorScheme(), accent = accentColor(scheme);
+      if (document.body) {
+        document.body.style.background = scheme === 'light' ? '#ffffff' : '#121212';
+        document.body.style.color = scheme === 'light' ? '#1c1e24' : '#ffffff';
+        document.body.style.colorScheme = scheme;
+      }
       app._mini?.setAppearance?.(scheme, accent);
       app._together?.setAppearance?.(scheme, accent);
       app._desktopLyrics?.setAppearance?.(mode, scheme, accent);
+      app._emit?.('appearance:changed', { scheme, accent, appearance: settings.get().appearance });
     };
     const unsubMiniSettings = settings.subscribe(syncMiniAppearance);
+    const unsubSystemTheme = app.on?.('system-theme:changed', syncMiniAppearance);
     const mediaQuery = root.matchMedia?.('(prefers-color-scheme: light)');
     const onSchemeChange = () => syncMiniAppearance();
     if (mediaQuery) {
       if (mediaQuery.addEventListener) mediaQuery.addEventListener('change', onSchemeChange);
       else mediaQuery.addListener?.(onSchemeChange);
     }
+    const onFocusRefreshTheme = () => refreshSystemTheme();
+    const onVisibilityRefreshTheme = () => { if (!document.hidden) refreshSystemTheme(); };
+    root.addEventListener?.('focus', onFocusRefreshTheme);
+    document.addEventListener?.('visibilitychange', onVisibilityRefreshTheme);
     syncMiniAppearance();
+    refreshSystemTheme();
     const tearDown = () => {
       unsubMiniSettings();
+      unsubSystemTheme?.();
+      root.removeEventListener?.('focus', onFocusRefreshTheme);
+      document.removeEventListener?.('visibilitychange', onVisibilityRefreshTheme);
       if (mediaQuery) {
         if (mediaQuery.removeEventListener) mediaQuery.removeEventListener('change', onSchemeChange);
         else mediaQuery.removeListener?.(onSchemeChange);
@@ -702,6 +745,17 @@
     });
     return app.start();
   }
+
+  app._themeAppearance = Object.freeze({
+    supported: () => mode() !== 'original' && !!settings?.fields?.appearance,
+    get: () => settings?.fields?.appearance ? settings.get().appearance : null,
+    options: () => settings?.fields?.appearance?.options || null,
+    set: value => {
+      if (!settings?.fields?.appearance) throw new Error('当前主题不支持外观切换');
+      settings.set('appearance', value);
+    },
+    subscribe: fn => settings.subscribe(() => fn(settings.get().appearance))
+  });
 
   app.ui = Object.freeze({
     start, setMode, openSettings, getCustomCss, setCustomCss,

@@ -144,6 +144,8 @@ public:
             KillTimer(hwnd_, kTimerFrame);
             KillTimer(hwnd_, kTimerLockProbe);
             KillTimer(hwnd_, kTimerWatchdog);
+            frameTimerOn_ = false;
+            lockProbeOn_ = false;
             DestroyWindow(hwnd_);
             hwnd_ = nullptr;
         }
@@ -241,6 +243,9 @@ public:
             SetWindowPos(hwnd_, HWND_TOPMOST, posX_, posY_, widthPx_, heightPx_,
                          SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
         }
+        if (state_.locked && unlockVisible_) {
+            showUnlockPill();
+        }
         updateTimers();
         return true;
     }
@@ -248,16 +253,21 @@ public:
     void hide() {
         visible_ = false;
         hovered_ = false;
+        trackingLeave_ = false;
         hoverAlpha_ = 0.0f;
         hoveredButton_ = ButtonId::None;
         pressedButton_ = ButtonId::None;
         dragging_ = false;
+        dragMoved_ = false;
+        lockLeaveTicks_ = 0;
         hideUnlockPill();
         if (hwnd_) {
             KillTimer(hwnd_, kTimerFrame);
             KillTimer(hwnd_, kTimerLockProbe);
             ShowWindow(hwnd_, SW_HIDE);
         }
+        frameTimerOn_ = false;
+        lockProbeOn_ = false;
     }
 
 private:
@@ -381,8 +391,7 @@ private:
         const bool animatingLine = isLineEntering();
         if (animatingHover || animatingWords || animatingLine) {
             if (!frameTimerOn_) {
-                SetTimer(hwnd_, kTimerFrame, 16, nullptr);
-                frameTimerOn_ = true;
+                if (SetTimer(hwnd_, kTimerFrame, 16, nullptr) != 0) frameTimerOn_ = true;
             }
         } else if (frameTimerOn_) {
             KillTimer(hwnd_, kTimerFrame);
@@ -391,8 +400,7 @@ private:
 
         if (state_.locked) {
             if (!lockProbeOn_) {
-                SetTimer(hwnd_, kTimerLockProbe, 100, nullptr);
-                lockProbeOn_ = true;
+                if (SetTimer(hwnd_, kTimerLockProbe, 100, nullptr) != 0) lockProbeOn_ = true;
             }
         } else if (lockProbeOn_) {
             KillTimer(hwnd_, kTimerLockProbe);
@@ -1058,6 +1066,7 @@ private:
         if (!unlockVisible_) return;
         unlockVisible_ = false;
         unlockHovered_ = false;
+        unlockTrackingLeave_ = false;
         if (unlockHwnd_) ShowWindow(unlockHwnd_, SW_HIDE);
     }
 
@@ -1411,7 +1420,10 @@ private:
                     widthPx_ = computePixelWidth();
                     heightPx_ = computePixelHeight();
                     setClampedPosition(posX_, posY_);
-                    if (visible_) renderMain();
+                    if (visible_) {
+                        renderMain();
+                        if (state_.locked && unlockVisible_) showUnlockPill();
+                    }
                 }
                 return 0;
             }

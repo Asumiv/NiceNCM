@@ -335,7 +335,7 @@
     function drawAlbums() {
       const model = getModel();
       $("#albums").innerHTML = model.recommended.items.slice(0, 12).map(function (item) {
-        return '<button class="album-card" data-playlist="' + escape(item.id) + '" data-playlist-name="' + escape(item.name) + '" aria-label="打开歌单 ' + escape(item.name) + '"><span class="album-art">' + cover({ al: { picUrl: item.coverImgUrl } }) + '<span class="album-play">' + icon("arrow") + '</span></span><strong>' + escape(item.name) + '</strong></button>';
+        return '<button class="album-card" data-playlist="' + escape(item.id) + '" data-playlist-name="' + escape(item.name) + '" title="' + escape(item.name) + '" aria-label="打开歌单 ' + escape(item.name) + '"><span class="album-art">' + cover({ al: { picUrl: item.coverImgUrl } }) + '<span class="album-play">' + icon("arrow") + '</span></span><strong>' + escape(item.name) + '</strong></button>';
       }).join("");
       $("#home-recommendation-status").textContent = model.recommended.error ? model.recommended.items.length ? "推荐歌单更新失败，已显示上次的内容。" : "推荐歌单加载失败，请点击刷新重试。" : model.recommended.loading ? model.recommended.items.length ? "正在更新推荐歌单…" : "正在加载推荐歌单…" : model.recommended.items.length ? "" : "暂无推荐歌单。";
       $("#home-recommendation-status").hidden = !$("#home-recommendation-status").textContent;
@@ -351,7 +351,7 @@
       section.hidden = !items.length;
       if (!items.length) return;
       grid.innerHTML = items.map(item =>
-        '<button class="album-card" data-playlist="' + escape(item.id) + '" data-playlist-name="' + escape(item.name) + '" aria-label="打开榜单 ' + escape(item.name) + '">' +
+        '<button class="album-card" data-playlist="' + escape(item.id) + '" data-playlist-name="' + escape(item.name) + '" title="' + escape(item.name) + '" aria-label="打开榜单 ' + escape(item.name) + '">' +
         '<span class="album-art">' + cover({ al: { picUrl: item.coverImgUrl } }) + '<span class="album-play">' + icon("arrow") + '</span></span>' +
         '<strong>' + escape(item.name) + '</strong>' +
         (item.updateFrequency ? '<small>' + escape(item.updateFrequency) + '</small>' : '') + '</button>'

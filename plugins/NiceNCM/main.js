@@ -266,6 +266,7 @@ plugin.onLoad(({ manifest, ui }) => new Promise((resolve, reject) => {
     savePreferences();
   };
   trigger.classList.toggle('highlight', preferences.highlight);
+  window.NiceNCM?.on?.('appearance:changed', applyPreferences);
 
   const updateCheck = window.NiceNCM?._updateCheck;
   const download = shadow.getElementById('download-update');

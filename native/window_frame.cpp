@@ -420,4 +420,19 @@ bool setCorners(std::string_view request) {
     return render(target, request == "round");
 }
 
+const char* systemTheme() {
+    DWORD value = 0;
+    DWORD size = sizeof(value);
+    const LSTATUS status = RegGetValueW(
+        HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme",
+        RRF_RT_REG_DWORD,
+        nullptr,
+        &value,
+        &size);
+    if (status != ERROR_SUCCESS || size != sizeof(value)) return "";
+    return value != 0 ? "light" : "dark";
+}
+
 }  // namespace nicencm::window_frame

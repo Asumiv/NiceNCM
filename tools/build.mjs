@@ -246,7 +246,7 @@ function main() {
     `/OUT:${outputDll}`,
     `/IMPLIB:${join(buildDirectory, 'msimg32.lib')}`,
     `/PDB:${join(buildDirectory, 'msimg32.pdb')}`,
-    'user32.lib', 'gdi32.lib', 'd2d1.lib', 'dwrite.lib', 'dwmapi.lib', 'ws2_32.lib', 'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib', 'shell32.lib', 'ole32.lib',
+    'user32.lib', 'gdi32.lib', 'advapi32.lib', 'd2d1.lib', 'dwrite.lib', 'dwmapi.lib', 'ws2_32.lib', 'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib', 'shell32.lib', 'ole32.lib',
     'cabinet.lib', ...nativeObjects,
     ...minhookObjects
   ], 'link-msimg32'), 'link msimg32.dll');
@@ -263,7 +263,7 @@ function main() {
     const dependencies = ['log', 'plugins', 'desktop_lyrics_model', 'desktop_lyrics', 'smtc', 'update_check', 'window_frame'];
     ensureSuccess(runTool(link, ['/nologo', '/LTCG', '/INCREMENTAL:NO', '/NODEFAULTLIB:libucrt.lib', '/DEFAULTLIB:ucrt.lib', '/OUT:' + check, object,
       ...dependencies.map(name => join(objDirectory, name + '.obj')),
-      'user32.lib', 'gdi32.lib', 'd2d1.lib', 'dwrite.lib', 'dwmapi.lib', 'ws2_32.lib',
+      'user32.lib', 'gdi32.lib', 'advapi32.lib', 'd2d1.lib', 'dwrite.lib', 'dwmapi.lib', 'ws2_32.lib',
       'winhttp.lib', 'bcrypt.lib', 'windowsapp.lib', 'shell32.lib', 'ole32.lib'],
       'now-playing-test-link'), 'link NowPlaying fixtures');
     const result = runTool(check, [], 'now-playing-test-run');
@@ -297,7 +297,7 @@ function main() {
     ensureSuccess(runTool(cl, [...nativeFlags, '/Fo' + object,
       join(root, 'test', 'native', 'window-frame-native.cpp')], 'window-frame-test'), 'compile window frame fixtures');
     ensureSuccess(runTool(link, ['/nologo', '/LTCG', '/INCREMENTAL:NO', '/NODEFAULTLIB:libucrt.lib', '/DEFAULTLIB:ucrt.lib', '/OUT:' + check, object,
-      join(objDirectory, 'window_frame.obj'), 'user32.lib', 'gdi32.lib', 'dwmapi.lib'], 'window-frame-test-link'), 'link window frame fixtures');
+      join(objDirectory, 'window_frame.obj'), 'user32.lib', 'gdi32.lib', 'advapi32.lib', 'dwmapi.lib'], 'window-frame-test-link'), 'link window frame fixtures');
     const result = runTool(check, [], 'window-frame-test-run');
     ensureSuccess(result, 'window frame fixtures');
     console.log(result.stdout.trim());

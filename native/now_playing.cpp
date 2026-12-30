@@ -641,6 +641,10 @@ void handleClient(SOCKET socket, bool internalBridge, uint64_t generation) {
                     respond(socket, 200, type, "{\"ok\":true,\"text\":" + jsonQuote(simplified) + "}");
                 }
             }
+        } else if (internalBridge && request.path == "/nicencm/system-theme" && request.method == "GET") {
+            const char* type = "application/json; charset=utf-8";
+            if (!internalAuthorized) respond(socket, 403, type, forbidden());
+            else respond(socket, 200, type, std::string(R"({"scheme":")") + window_frame::systemTheme() + "\"}");
         } else if (internalBridge && request.target == "/nicencm/window-corners" && request.method == "POST") {
             const char* type = "application/json; charset=utf-8";
             if (!internalAuthorized) respond(socket, 403, type, forbidden());
