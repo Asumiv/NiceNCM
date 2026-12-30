@@ -2,7 +2,7 @@
 
 **为 Windows 版网易云音乐换上 Spotify、Apple Music 或 YouTube Music 风格的界面。** 沿用网易云账号、歌单和播放服务，在同一个窗口里听歌、看歌词、读评论，也可以随时切回原版。
 
-**v1.3.0** · Windows x64 · 适配网易云音乐 `3.1.44.205670`（CEF 91）
+**v1.3.1** · Windows x64 · 适配网易云音乐 `3.1.44.205670`（CEF 91）
 
 [安装与切换](#安装与切换) · [播放与歌词](#播放与歌词) · [音乐库与评论](#音乐库与评论) · [听歌报告](#听歌报告) · [从源码构建](#从源码构建) · [开发指南](docs/development.md) · [更新日志](CHANGELOG.md)
 
@@ -13,7 +13,7 @@
 > [!IMPORTANT]
 > 安装前请保存未完成的内容。安装器会先尝试正常关闭所选目录里的网易云音乐，等待 4 秒后如果仍在运行，会自动强制退出。请勿替换 Windows 系统目录里的同名文件。
 
-1. **准备安装器。** 下载 [NiceNCM-v1.3.0-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v1.3.0/NiceNCM-v1.3.0-Installer.exe)，或前往 [GitHub 发布页](https://github.com/Asumiv/NiceNCM/releases/latest) 获取最新版本。如果下载的是仓库源码，请先[从源码构建](#从源码构建)。
+1. **准备安装器。** 下载 [NiceNCM-v1.3.1-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v1.3.1/NiceNCM-v1.3.1-Installer.exe)，或前往 [GitHub 发布页](https://github.com/Asumiv/NiceNCM/releases/latest) 获取最新版本。如果下载的是仓库源码，请先[从源码构建](#从源码构建)。
 2. **确认客户端目录。** 先保存工作，在任务栏右下角右键点击网易云图标，选择「退出」。打开安装器，核对自动识别的路径，或点击「浏览」选择 `cloudmusic.exe`。点击「安装」或「更新」，安装成功后客户端会自动重启。同一版本号的文件内容有变化时，按钮显示「重装」。
 3. **切换界面。** 在原版网易云音乐里登录，从顶栏声波菜单打开「控制中心 → 主题界面」，点击「Spotify」、「Apple Music」或「YouTube Music」卡片。首次使用若提示尚未取得启动配置，等原版加载完成后再试。下次启动会记住当前界面。
 

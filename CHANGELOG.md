@@ -1,5 +1,28 @@
 # 更新日志
 
+## [v1.3.1](https://github.com/Asumiv/NiceNCM/releases/tag/v1.3.1)
+
+### YouTube Music 主题体验完善
+
+- 完善曲库管理、探索榜单、私人漫游模式切换、批量操作、歌单编辑、网盘曲目删除与播放条悬停时间提示等交互细节。
+- 升级播放页专注歌词模式、低分辨率封面氛围背景与「相关内容」异步推荐（展示歌手更多专辑与相似艺人）。
+- 优化「Recap 回顾」听歌报告的平滑收听时长曲线、月历热力图对齐与海报导出绘制。
+- 修复侧边栏歌单较多时与底部账号栏重叠的问题。
+
+### Apple Music 与工程改进
+
+- Apple Music 主题打开时默认进入「主页」（点击底部播放栏歌名仍可随时打开当前歌曲专辑页）。
+- 新增每日定时发布 `Nightly` CI 预发布版本的 GitHub Actions 工作流（滚动更新 `nightly` Pre-release，不影响正式版应用内更新检查）。
+- 修复 Windows 无头 Edge 浏览器测试触发微软账号隐式登录与 Windows 安全中心 PIN 弹窗的问题。
+
+### 安装与更新
+
+下载 [NiceNCM-v1.3.1-Installer.exe](https://github.com/Asumiv/NiceNCM/releases/download/v1.3.1/NiceNCM-v1.3.1-Installer.exe)（Windows x64，适配网易云音乐 `3.1.44.205670`），确认客户端目录后点击「安装」或「更新」。
+
+请提前保存未完成的内容。安装器会先尝试正常关闭网易云音乐，4 秒后仍在运行就会自动强制退出。如果其他插件占用了同名文件 `msimg32.dll`，安装器会先备份并核对，之后可还原原文件。
+
+[查看自 v1.3.0 以来的更改](https://github.com/Asumiv/NiceNCM/compare/v1.3.0...v1.3.1)
+
 ## [v1.3.0](https://github.com/Asumiv/NiceNCM/releases/tag/v1.3.0)
 
 ### 新增 YouTube Music 主题
